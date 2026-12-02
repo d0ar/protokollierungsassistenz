@@ -703,7 +703,7 @@ do_start() {
     check_llm
 
     # Runtime directories (sessions, settings, speaker profiles)
-    mkdir -p uploads data
+    mkdir -p data
 
     # Start the application
     echo ""

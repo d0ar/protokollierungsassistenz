@@ -712,7 +712,6 @@ function Invoke-Start {
     Test-LLM
 
     # Runtime directories (sessions, settings, speaker profiles)
-    New-Item -ItemType Directory -Force -Path "uploads" | Out-Null
     New-Item -ItemType Directory -Force -Path "data" | Out-Null
 
     # Start the application

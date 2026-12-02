@@ -44,7 +44,7 @@ RUN uv pip install --system \
 COPY pyproject.toml ./
 RUN uv pip install --system -r pyproject.toml
 
-RUN mkdir -p uploads data
+RUN mkdir -p data
 
 ENV HF_HOME=/app/.cache/huggingface \
     TORCH_HOME=/app/.cache/torch

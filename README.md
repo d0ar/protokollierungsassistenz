@@ -350,15 +350,29 @@ System prompts live in `app/backend/prompt_*.txt`. The API key is held server-si
 
 ### API Endpoints
 
-| Endpoint                         | Method | Description                          |
-| -------------------------------- | ------ | ------------------------------------ |
-| `/health`                        | GET    | Health check                         |
-| `/api/llm-configs`               | GET    | List selectable model configurations |
-| `/api/transcribe`                | POST   | Upload audio and start transcription |
-| `/api/transcribe/{job_id}`       | GET    | Get transcription job status         |
-| `/api/audio/{job_id}`            | GET    | Stream audio file                    |
-| `/api/summarize`                 | POST   | Generate summary for a TOP segment   |
-| `/api/extract-tops`              | POST   | Extract TOPs from PDF                |
+Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr/0002` and `0005`).
+
+| Endpoint                                   | Method     | Description                                              |
+| ------------------------------------------ | ---------- | -------------------------------------------------------- |
+| `/health`                                  | GET        | Health check (200 once the models are loaded)            |
+| `/api/sessions`                            | GET / POST | List sessions / create one (`audio`, optional `invitation` PDF) and queue its transcription |
+| `/api/sessions/{id}`                       | GET / DELETE | Session with transcription job and active jobs / delete everything of it |
+| `/api/sessions/{id}/transcript`            | GET        | Sentence-level transcript (`sentences[]`)                |
+| `/api/sessions/{id}/audio`                 | GET        | Recording (supports Range requests)                      |
+| `/api/sessions/{id}/invitation`            | GET / PUT  | Invitation PDF                                           |
+| `/api/sessions/{id}/state`                 | GET / PUT  | Frontend working state with revision (409 on conflict)   |
+| `/api/sessions/{id}/jobs`                  | GET        | Jobs of the session                                      |
+| `/api/sessions/{id}/events`                | GET        | Server-Sent Events: job snapshots and streamed text      |
+| `/api/jobs/{id}` · `/api/jobs/{id}/cancel` | GET · POST | Job status · cancel                                      |
+| `/api/settings`                            | GET / PUT  | Prompts and highlight terms (central)                    |
+| `/api/summarize`                           | POST       | Generate summary for a TOP segment                       |
+| `/api/extract-tops`                        | POST       | Extract TOPs from PDF                                    |
+
+| Variable                 | Description                                      | Default |
+| ------------------------ | ------------------------------------------------ | ------- |
+| `DATA_DIR`               | Sessions, jobs, settings                         | `data`  |
+| `SESSION_RETENTION_DAYS` | Delete sessions this long after their last change | `7`     |
+| `LLM_CONCURRENCY`        | Parallel LLM jobs                                | `2`     |
 
 ### Technology Stack
 

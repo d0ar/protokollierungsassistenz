@@ -159,7 +159,8 @@ def _cleanup_memory(device: str) -> None:
 @dataclass
 class TranscriptionResult:
     """Result from transcription including metrics."""
-    transcript: List[Dict[str, Any]]
+    sentences: List[Dict[str, Any]]  # see transcript.sentences_from_segments
+    speaker_embeddings: Dict[str, List[float]]  # voice fingerprint per diarized speaker
     audio_duration_seconds: float
 
 
@@ -171,37 +172,34 @@ def transcribe_audio(
     """
     Transcribe audio file with speaker diarization using WhisperX.
 
+    Returns sentence-level output (WhisperX splits aligned segments into sentences) and
+    one voice embedding per diarized speaker, used for persistent speaker profiles.
+
     Args:
         file_path: Path to audio file (MP3, WAV, M4A)
         models: Pre-loaded TranscriptionModels from load_models()
         progress_callback: Optional callback for progress updates (progress%, message)
-
-    Returns:
-        TranscriptionResult with transcript and audio duration
     """
     import whisperx
+    from transcript import sentences_from_segments
 
     logger.info(f"Starting transcription for: {file_path}")
 
-    # Initialize variables for cleanup tracking
     audio = None
     result = None
     diarize_segments = None
 
-    try:
+    def report(progress: int, message: str) -> None:
         if progress_callback:
-            progress_callback(5, "Lade Audio...")
+            progress_callback(progress, message)
 
-        # Load audio
-        logger.info(f"Loading audio file: {file_path}")
+    try:
+        report(5, "Lade Audio...")
         audio = whisperx.load_audio(file_path)
         audio_duration_seconds = len(audio) / 16000
         logger.info(f"Audio loaded, duration: {audio_duration_seconds:.1f} seconds")
 
-        if progress_callback:
-            progress_callback(15, "Transkription läuft...")
-
-        # Transcribe using pre-loaded model
+        report(15, "Transkription läuft...")
         logger.info(f"Starting transcription with batch_size={WHISPER_BATCH_SIZE}...")
         result = models.whisper_model.transcribe(
             audio,
@@ -210,11 +208,7 @@ def transcribe_audio(
         )
         logger.info(f"Transcription complete, found {len(result.get('segments', []))} segments")
 
-        if progress_callback:
-            progress_callback(45, "Alignment läuft...")
-
-        # Align using pre-loaded model
-        logger.info("Running alignment...")
+        report(45, "Alignment läuft...")
         result = whisperx.align(
             result["segments"],
             models.align_model,
@@ -223,56 +217,26 @@ def transcribe_audio(
             models.device,
             return_char_alignments=False,
         )
-        logger.info("Alignment complete")
+        logger.info(f"Alignment complete, {len(result['segments'])} sentences")
 
-        if progress_callback:
-            progress_callback(65, "Sprechererkennung läuft...")
+        report(65, "Sprechererkennung läuft...")
+        diarize_segments, speaker_embeddings = models.diarize_pipeline(audio, return_embeddings=True)
+        speaker_embeddings = speaker_embeddings or {}
+        logger.info(f"Diarization complete, {len(speaker_embeddings)} speaker embeddings")
 
-        # Speaker diarization using pre-loaded pipeline
-        logger.info("Running speaker diarization...")
-        diarize_segments = models.diarize_pipeline(audio)
-        logger.info("Diarization complete")
-
-        if progress_callback:
-            progress_callback(85, "Segmente werden zusammengeführt...")
-
-        # Assign speakers to segments
-        logger.info("Assigning speakers to segments...")
+        report(85, "Segmente werden zusammengeführt...")
         result = whisperx.assign_word_speakers(diarize_segments, result)
-        logger.info("Speaker assignment complete")
 
-        if progress_callback:
-            progress_callback(95, "Transkript wird erstellt...")
-
-        # Convert to our format and merge consecutive segments from same speaker
-        # Keep timestamps for audio sync - extend end time when merging
-        logger.info("Creating transcript output...")
-        transcript = []
-        raw_segment_count = len(result["segments"])
-        for segment in result["segments"]:
-            speaker = segment.get("speaker", "UNKNOWN")
-            text = segment.get("text", "").strip()
-            if text:
-                # Merge with previous segment if same speaker
-                if transcript and transcript[-1]["speaker"] == speaker:
-                    transcript[-1]["text"] += " " + text
-                    transcript[-1]["end"] = segment.get("end", transcript[-1]["end"])
-                else:
-                    transcript.append({
-                        "speaker": speaker,
-                        "text": text,
-                        "start": segment.get("start", 0.0),
-                        "end": segment.get("end", 0.0),
-                    })
-
-        logger.info(f"Transcription finished: {len(transcript)} lines (merged from {raw_segment_count} segments)")
+        report(95, "Transkript wird erstellt...")
+        sentences = sentences_from_segments(result["segments"])
+        logger.info(f"Transcription finished: {len(sentences)} sentences")
         return TranscriptionResult(
-            transcript=transcript,
+            sentences=sentences,
+            speaker_embeddings=speaker_embeddings,
             audio_duration_seconds=audio_duration_seconds,
         )
 
     finally:
-        # Explicit memory cleanup
         logger.info("Cleaning up transcription memory...")
         del audio
         del result
