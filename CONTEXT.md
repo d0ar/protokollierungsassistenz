@@ -1,0 +1,26 @@
+# CONTEXT
+
+Glossar der Fachbegriffe für Backend und Frontend. Code, Issues, Tests und Commits
+verwenden diese Begriffe.
+
+| Begriff | Bedeutung | Nicht verwenden |
+|---|---|---|
+| **Sitzung** | Eine bearbeitete Gremiensitzung: Audio, Einladung, Transkript, Tagesordnung, Zuordnungen, Zusammenfassungen. Wird im Backend gespeichert und hat eine ID in der URL. | Session (im UI), Projekt |
+| **Einladung** | Das PDF mit der Tagesordnung, aus dem TOPs extrahiert werden. Gehört zur Sitzung. | Agenda-PDF |
+| **TOP** | Tagesordnungspunkt. Hat eine feste **ID** (intern, unveränderlich), eine **Nummer** (Text, editierbar, z. B. `3a`, `Ö 5`) und einen **Titel**. Die Position in der Liste ist unabhängig von der Nummer. | Index als Identität |
+| **Tagesordnung** | Die geordnete Liste der aktiven TOPs einer Sitzung. | |
+| **Papierkorb** | Gelöschte TOPs einer Sitzung, samt ursprünglicher Position, früheren Sätzen und Zusammenfassung; wiederherstellbar. | |
+| **Satz** | Kleinste Einheit des Transkripts (WhisperX-Segment nach dem Alignment) mit Sprecher, Text, Start und Ende. **Einheit der Zuordnung.** | Zeile, Segment (im UI) |
+| **Absatz** | Aufeinanderfolgende Sätze desselben Sprechers. Nur abgeleitet, nie gespeichert. | Zeile |
+| **Zuordnung** | Abbildung Satz → TOP-ID (oder keine). | Assignment-Index |
+| **Block** | Zusammenhängende Folge von Sätzen desselben TOP. Grundlage für Sprünge und Audio-Export. | |
+| **Zusammenfassung** | Vom LLM erzeugter (und ggf. von Hand bearbeiteter) Protokolltext zu einem TOP. Speichert den Fingerabdruck seiner Eingabe. | Summary (im UI), Protokollentwurf |
+| **Fingerabdruck (Eingabe)** | Hash aus Prompt, TOP-Nummer/-Titel und den Sätzen mit Sprechernamen, aus denen eine Zusammenfassung erzeugt wurde. Weicht er vom aktuellen ab, ist die Zusammenfassung **veraltet**. | |
+| **Prompt pro TOP / Prompt Gesamtgespräch** | Die beiden bearbeitbaren System-Prompts; der zweite gilt, wenn keine TOPs angegeben wurden. | |
+| **Sprecher** | Von der Diarisierung erkannte Stimme innerhalb einer Sitzung (`SPEAKER_07`), optional mit Namen. | |
+| **Stimm-Fingerabdruck** | Embedding-Vektor eines Sprechers aus der PyAnnote-Diarisierung. Biometrisches Datum. | Embedding (im UI) |
+| **Sprecherprofil** | Sitzungsübergreifend gespeicherter Name plus bis zu 10 Stimm-Fingerabdrücke. Entsteht nur ausdrücklich. | |
+| **Hörprobe** | Kurzer Audioausschnitt (max. 8 s) eines Sprechers zum Erkennen der Stimme. | Ausschnitt (intern) |
+| **Hervorhebungsbegriffe** | Zentral gespeicherte Liste von Begriffen, die in Transkriptansichten markiert werden. | Keywords |
+| **Job** | Gespeicherte Hintergrundarbeit im Backend (Transkription, Zusammenfassung). Läuft in einer **Warteschlange** (GPU oder LLM) und übersteht Neustarts. | Task |
+| **Einstellungen** | Zentral gespeicherte Prompts und Hervorhebungsbegriffe (`./data/settings.json`). Darstellungsvorlieben (Spaltenbreiten, Ansicht Absätze/Sätze) gehören nicht dazu, sie liegen im Browser. | |
