@@ -429,6 +429,10 @@ ensure_config() {
         set_env_value LLM_MODEL "$LLM_MODEL"
     fi
     success "LLM: ${LLM_MODEL} @ ${LLM_BASE_URL}"
+
+    # The backend container runs as this user, so ./data stays owned by it.
+    grep -q "^PUID=" .env || set_env_value PUID "$(id -u)"
+    grep -q "^PGID=" .env || set_env_value PGID "$(id -g)"
 }
 
 set_env_value() {

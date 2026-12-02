@@ -364,15 +364,28 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 | `/api/sessions/{id}/jobs`                  | GET        | Jobs of the session                                      |
 | `/api/sessions/{id}/events`                | GET        | Server-Sent Events: job snapshots and streamed text      |
 | `/api/jobs/{id}` · `/api/jobs/{id}/cancel` | GET · POST | Job status · cancel                                      |
-| `/api/settings`                            | GET / PUT  | Prompts and highlight terms (central)                    |
-| `/api/summarize`                           | POST       | Generate summary for a TOP segment                       |
-| `/api/extract-tops`                        | POST       | Extract TOPs from PDF                                    |
+| `/api/settings`                            | GET / PUT  | Prompts and highlight terms (central), prompt hashes     |
+| `/api/sessions/{id}/extract-tops`          | POST       | Agenda (number + title), committee and date from the stored invitation |
+| `/api/sessions/{id}/summaries`             | GET        | Summaries per TOP-ID (incl. previous version, live text) |
+| `/api/sessions/{id}/summaries/{top}/generate` | POST    | Queue a (re)generation with the current prompt (streamed via `/events`) |
+| `/api/sessions/{id}/summaries/{top}` · `…/restore` · `…/cancel` | PUT · POST · POST | Edit · restore previous version · cancel |
+| `/api/sessions/{id}/export/audio/{top}`    | GET        | MP3 of one TOP (assigned blocks, 64 kbit/s mono)         |
+| `/api/sessions/{id}/export/audio.zip`      | GET        | MP3s of all TOPs                                         |
+| `/api/sessions/{id}/export/protocol.{docx,md,txt}` | GET | Protocol                                                 |
+| `/api/sessions/{id}/speakers`              | GET        | Per speaker: linked profile and best profile match       |
+| `/api/sessions/{id}/speakers/{spk}/profile` | POST / DELETE | Save speaker as / add to a profile · unlink           |
+| `/api/speaker-profiles` · `/{id}` · `/{id}/merge` | GET · PATCH, DELETE · POST | Profile management         |
+| `/api/extract-tops`                        | POST       | Extract TOPs from an uploaded PDF                        |
 
 | Variable                 | Description                                      | Default |
 | ------------------------ | ------------------------------------------------ | ------- |
 | `DATA_DIR`               | Sessions, jobs, settings                         | `data`  |
 | `SESSION_RETENTION_DAYS` | Delete sessions this long after their last change | `7`     |
 | `LLM_CONCURRENCY`        | Parallel LLM jobs                                | `2`     |
+| `LLM_MAX_TOKENS`         | Completion budget (reasoning models think within it) | `8192` |
+| `LLM_EXTRA_BODY`         | JSON merged into LLM requests, e.g. `{"chat_template_kwargs": {"enable_thinking": false}}` | - |
+| `SPEAKER_AUTO_THRESHOLD` / `SPEAKER_SUGGEST_THRESHOLD` | Cosine similarity for automatic naming / suggestion | `0.80` / `0.60` |
+| `PUID` / `PGID`          | User the backend runs as (owner of `./data`)     | `1000`  |
 
 ### Technology Stack
 

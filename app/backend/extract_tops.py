@@ -1,16 +1,11 @@
 """
-PDF TOP extraction module for German municipal meeting invitations.
+PDF TOP extraction for German municipal meeting invitations.
 
-Extracts agenda items (Tagesordnungspunkte/TOPs) from PDF invitation documents
-using pdfplumber for text extraction and Ollama LLM for intelligent parsing.
-
-Configuration via environment variables:
-- LLM_BASE_URL: API endpoint (default: http://localhost:11434/v1 for Ollama)
-- LLM_MODEL: Model name (default: qwen3:8b)
+pdfplumber extracts the text, the external LLM (llm_client) finds the agenda items
+with their original numbering plus committee and meeting date.
 """
 
 import logging
-import os
 import re
 from typing import Optional
 
@@ -18,10 +13,6 @@ from llm_config import load_prompt
 
 logger = logging.getLogger(__name__)
 
-# LLM server configuration (same as summarize.py)
-LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "http://localhost:11434/v1")
-LLM_MODEL = os.environ.get("LLM_MODEL", "qwen3:8b")
-LLM_API_KEY = os.environ.get("LLM_API_KEY", "ollama")
 
 
 def extract_text_from_pdf(pdf_path: str) -> str:
@@ -70,141 +61,83 @@ def extract_tops_from_text(
     pdf_text: str,
     model: Optional[str] = None,
     system_prompt: Optional[str] = None,
-) -> list[str]:
+) -> dict:
     """
-    Extract TOPs from PDF text using LLM.
+    Extract TOPs (number + title), committee and meeting date from invitation text.
 
-    Args:
-        pdf_text: Full text extracted from the PDF
-        model: LLM model to use (default: from env or qwen3:8b)
-        system_prompt: Custom system prompt (default: prompt_extraction.txt)
-
-    Returns:
-        List of TOP titles (including numbering)
-
-    Raises:
-        RuntimeError: If OpenAI client is not installed or LLM call fails
+    Returns {"tops": [{"number": "1", "title": "..."}], "committee": str|None, "date": str|None}.
     """
-    try:
-        from openai import OpenAI
-    except ImportError:
-        raise RuntimeError(
-            "OpenAI client nicht installiert. Installieren Sie mit: uv add openai"
-        )
+    from llm_client import chat_completion
 
-    actual_model = model or LLM_MODEL
     actual_system_prompt = system_prompt or load_prompt("prompt_extraction.txt")
-
-    logger.info(f"Extracting TOPs using model: {actual_model}")
-
-    client = OpenAI(
-        base_url=LLM_BASE_URL,
-        api_key=LLM_API_KEY,
-    )
-
     user_prompt = f"""Extrahiere alle Tagesordnungspunkte aus diesem Einladungsdokument:
 
-{pdf_text}
-
-TOPs:"""
-
+{pdf_text}"""
     try:
-        response = client.chat.completions.create(
-            model=actual_model,
-            messages=[
+        raw_response = chat_completion(
+            [
                 {"role": "system", "content": actual_system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
-            max_tokens=2048,
-            temperature=0.1,  # Very low temperature for consistent extraction
+            model=model,
+            temperature=0.1,
         )
-
-        raw_response = response.choices[0].message.content or ""
-        logger.debug(f"LLM response:\n{raw_response}")
-
-        # Parse the response into individual TOPs
-        tops = parse_tops_response(raw_response)
-        logger.info(f"Extracted {len(tops)} TOPs")
-
-        return tops
-
     except Exception as e:
         logger.error(f"LLM extraction failed: {e}")
-        raise RuntimeError(f"TOP-Extraktion fehlgeschlagen: {str(e)}")
+        raise RuntimeError(f"TOP-Extraktion fehlgeschlagen: {e}")
+
+    logger.debug(f"LLM response:\n{raw_response}")
+    result = parse_tops_response(raw_response)
+    logger.info(f"Extracted {len(result['tops'])} TOPs")
+    return result
 
 
-def parse_tops_response(response_text: str) -> list[str]:
+_TOP_LINE = re.compile(r"^\s*TOP\s+(?P<number>[^|]+?)\s*\|\s*(?P<title>.+?)\s*$", re.IGNORECASE)
+_META_LINE = re.compile(r"^\s*(?P<key>GREMIUM|DATUM)\s*:\s*(?P<value>.*?)\s*$", re.IGNORECASE)
+# Fallback for models that ignore the format: "1. Title", "2.1. Title", "IV. Title", "3a) Title"
+_NUMBERED_LINE = re.compile(
+    r"^\s*(?:TOP\s*)?(?P<number>(?:\d+\.)*\d+[a-z]?|[IVX]+|[ÖN]\s*\d+[a-z]?)[.)]?\s+(?P<title>.+?)\s*$"
+)
+_SKIP_WORDS = ("beschlussvorlage", "antrag:", "drucksache", "seite")
+
+
+def parse_tops_response(response_text: str) -> dict:
     """
-    Parse the LLM response into a list of TOP titles.
-
-    Handles various numbering formats:
-    - "1. Title"
-    - "1.1. Title"
-    - "I. Title"
-    - "II. Title"
-
-    Args:
-        response_text: Raw LLM response text
-
-    Returns:
-        List of TOP titles (with numbering stripped)
+    Parse the LLM answer. Preferred format is "TOP <number> | <title>" plus
+    "GREMIUM:"/"DATUM:" lines; numbered lists ("1. Title") are accepted as fallback.
     """
-    tops = []
-    lines = response_text.strip().split("\n")
-
-    # Regex patterns for different numbering styles
-    # Matches: "1.", "1.1.", "1.2.3.", "I.", "II.", etc.
-    numbering_pattern = re.compile(
-        r"^\s*(?:"
-        r"(\d+\.)+|"  # Arabic numerals: 1., 1.1., 1.2.3.
-        r"([IVX]+\.)|"  # Roman numerals: I., II., III., IV.
-        r"(\d+\))|"  # Parenthetical: 1), 2)
-        r"([a-z]\))"  # Letter: a), b)
-        r")\s*"
-    )
-
-    for line in lines:
-        line = line.strip()
+    tops: list[dict] = []
+    meta = {"committee": None, "date": None}
+    for line in response_text.strip().splitlines():
+        line = line.strip().strip("*").strip()
         if not line:
             continue
-
-        # Check if line starts with numbering
-        match = numbering_pattern.match(line)
-        if match:
-            # Extract the title after the numbering
-            title = line[match.end() :].strip()
-            if title:
-                tops.append(title)
-        elif line and not line.startswith(("●", "•", "-", "*", "–")):
-            # Include non-numbered lines that aren't bullet points
-            # (in case LLM returns titles without numbers)
-            # But only if they look like titles (not too short, not metadata)
-            if len(line) > 5 and not any(
-                skip in line.lower()
-                for skip in ["beschlussvorlage", "antrag:", "drucksache", "seite"]
-            ):
-                tops.append(line)
-
-    return tops
+        m = _META_LINE.match(line)
+        if m:
+            value = m.group("value").strip().strip("<>").strip() or None
+            meta["committee" if m.group("key").upper() == "GREMIUM" else "date"] = value
+            continue
+        m = _TOP_LINE.match(line) or _NUMBERED_LINE.match(line)
+        if m:
+            number = m.group("number").strip().rstrip(".)")
+            title = m.group("title").strip()
+            if title and not title.lower().startswith(_SKIP_WORDS[:3]):
+                tops.append({"number": number, "title": title})
+            continue
+        if len(line) > 5 and not line.startswith(("●", "•", "-", "–")) and not any(
+            w in line.lower() for w in _SKIP_WORDS
+        ):
+            tops.append({"number": str(len(tops) + 1), "title": line})
+    return {"tops": tops, **meta}
 
 
 def extract_tops_from_pdf(
     pdf_path: str,
     model: Optional[str] = None,
     system_prompt: Optional[str] = None,
-) -> list[str]:
-    """
-    Extract TOPs from a PDF file (convenience function).
-
-    Combines text extraction and LLM parsing in one call.
-
-    Args:
-        pdf_path: Path to the PDF file
-        model: LLM model to use (optional)
-        system_prompt: Custom system prompt (optional)
-
-    Returns:
-        List of TOP titles
-    """
+) -> dict:
+    """Text extraction + LLM parsing; see extract_tops_from_text for the result."""
     pdf_text = extract_text_from_pdf(pdf_path)
+    if not pdf_text.strip():
+        raise RuntimeError("Die PDF enthält keinen auslesbaren Text (gescanntes Dokument?)")
     return extract_tops_from_text(pdf_text, model, system_prompt)

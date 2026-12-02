@@ -20,10 +20,13 @@ from typing import Any, List, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from starlette.background import BackgroundTask
 from pydantic import BaseModel
 
+import exports
 from extract_tops import extract_tops_from_pdf
+from llm_client import default_model
 from jobs import ACTIVE_STATES, JobContext, JobManager
 from llm_config import DEFAULT_CONFIG_ID, GENERIC_PROMPT_FILE, get_config, list_configs, load_prompt
 from sessions import (
@@ -33,9 +36,11 @@ from sessions import (
     SessionStore,
     StateConflict,
 )
-from settings_store import SettingsError, SettingsStore
+from settings_store import SettingsError, SettingsStore, default_settings
+from speakers import ProfileNotFound, ProfileStore
+from summaries import SummaryStore, prompt_hash
 from storage import data_dir
-from summarize import summarize_segment
+from summarize import stream_summary, summarize_segment, top_label
 from transcript import merge_paragraphs
 
 logging.basicConfig(
@@ -98,6 +103,52 @@ def make_transcription_handler(app: FastAPI):
     return run_transcription
 
 
+# ----- Summary job -----
+
+
+def make_summary_handler(app: FastAPI):
+    def run_summary(ctx: JobContext) -> dict[str, Any]:
+        summaries: SummaryStore = app.state.summaries
+        p = ctx.params
+        session_id, top_id, job_id = ctx.session_id, p["top_id"], ctx.job.id
+        last_report = [0.0]
+        writing = [False]
+
+        def on_thinking(chars: int) -> None:
+            if time.time() - last_report[0] >= 1.0:
+                last_report[0] = time.time()
+                ctx.progress(10, f"Modell überlegt … ({chars} Zeichen)")
+
+        def on_text(delta: str) -> None:
+            if not writing[0]:
+                writing[0] = True
+                ctx.progress(50, "Text wird geschrieben …")
+            ctx.append_text(delta)
+
+        ctx.progress(5, "Wartet auf das Sprachmodell …")
+        try:
+            result = stream_summary(
+                p["system_prompt"], top_label(p.get("top_number"), p["top_title"]), p["lines"],
+                on_text=on_text, on_thinking=on_thinking,
+            )
+            ctx.check_cancelled()
+            if not result.summary:
+                raise RuntimeError("Das Sprachmodell hat keinen Text geliefert"
+                                   + (" (Token-Budget erschöpft)" if result.finish_reason == "length" else ""))
+        except Exception as e:
+            summaries.fail(session_id, top_id, job_id, "Abgebrochen" if ctx.is_cancelled() else str(e))
+            raise
+        truncated = result.finish_reason == "length"
+        summaries.complete(
+            session_id, top_id, job_id, result.summary,
+            duration_seconds=round(result.duration_seconds, 1), truncated=truncated,
+        )
+        return {"chars": len(result.summary), "duration_seconds": round(result.duration_seconds, 1),
+                "truncated": truncated}
+
+    return run_summary
+
+
 # ----- Lifespan -----
 
 
@@ -120,6 +171,8 @@ async def lifespan(app: FastAPI):
     logger.info(f"Data directory: {root}")
     app.state.sessions = SessionStore(root)
     app.state.settings = SettingsStore(root)
+    app.state.summaries = SummaryStore(app.state.sessions)
+    app.state.profiles = ProfileStore(root)
     app.state.models = None
     app.state.models_loaded = False
 
@@ -138,6 +191,7 @@ async def lifespan(app: FastAPI):
     jobs = JobManager(root, {"gpu": 1, "llm": LLM_CONCURRENCY})
     jobs.session_exists = app.state.sessions.exists
     jobs.register("transcribe", "gpu", make_transcription_handler(app))
+    jobs.register("summarize", "llm", make_summary_handler(app))
     app.state.jobs = jobs
     jobs.start()
 
@@ -290,8 +344,46 @@ class SummarizeResponse(BaseModel):
     duration_seconds: float
 
 
+class AgendaItem(BaseModel):
+    number: str
+    title: str
+
+
 class ExtractTOPsResponse(BaseModel):
-    tops: List[str]
+    tops: List[str]  # titles only (legacy frontend)
+    items: List[AgendaItem]
+    committee: Optional[str] = None
+    date: Optional[str] = None
+
+
+class SummaryLine(BaseModel):
+    speaker: str
+    text: str
+
+
+class GenerateSummaryRequest(BaseModel):
+    mode: str = "top"  # "top" | "generic"
+    top_number: Optional[str] = None
+    top_title: str
+    lines: List[SummaryLine]
+    input_fingerprint: Optional[str] = None
+
+
+class EditSummaryRequest(BaseModel):
+    text: str
+
+
+class SpeakerProfileRequest(BaseModel):
+    name: Optional[str] = None
+    profile_id: Optional[str] = None
+
+
+class RenameProfileRequest(BaseModel):
+    name: str
+
+
+class MergeProfileRequest(BaseModel):
+    source_id: str
 
 
 class LLMConfigPublic(BaseModel):
@@ -355,9 +447,16 @@ def get_llm_configs():
 
 def _settings_view() -> dict[str, Any]:
     store: SettingsStore = app.state.settings
-    from settings_store import default_settings
-
-    return {"settings": store.get(), "defaults": default_settings(), "customized": store.is_customized()}
+    current = store.get()
+    return {
+        "settings": current,
+        "defaults": default_settings(),
+        "customized": store.is_customized(),
+        # compared with Summary.prompt_hash to flag "Prompt seit Erstellung geändert"
+        "prompt_hashes": {"top": prompt_hash(current["prompt_top"]),
+                          "generic": prompt_hash(current["prompt_generic"])},
+        "llm_model": default_model(),
+    }
 
 
 @app.get("/api/settings")
@@ -552,6 +651,277 @@ async def session_events(session_id: str, request: Request, close_when_idle: boo
     )
 
 
+# ----- Summaries -----
+
+
+def _summaries() -> SummaryStore:
+    return app.state.summaries
+
+
+def _summary_view(session_id: str, top_id: str, entry: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    if entry is None:
+        return None
+    view = dict(entry)
+    job = _jobs().get(entry["job_id"]) if entry.get("job_id") else None
+    view["job"] = _job_view(job) if job and entry.get("status") == "generating" else None
+    if view["job"] is not None:
+        view["live_text"] = job.text
+    return view
+
+
+@app.get("/api/sessions/{session_id}/summaries")
+def list_summaries(session_id: str):
+    _session_or_404(session_id)
+    data = _summaries().all(session_id)
+    return {"summaries": {top_id: _summary_view(session_id, top_id, e) for top_id, e in data.items()}}
+
+
+@app.post("/api/sessions/{session_id}/summaries/{top_id}/generate")
+def generate_top_summary(session_id: str, top_id: str, request: GenerateSummaryRequest):
+    """
+    Queue a (re)generation. The prompt is read from the settings NOW, so a prompt
+    changed just before the click is what the job uses. The previous text is kept as
+    `previous`; a running generation of the same TOP is cancelled.
+    """
+    _session_or_404(session_id)
+    if request.mode not in ("top", "generic"):
+        raise HTTPException(status_code=422, detail="mode muss 'top' oder 'generic' sein")
+    if not request.lines:
+        raise HTTPException(status_code=400, detail="Diesem TOP sind keine Sätze zugeordnet")
+    settings = app.state.settings.get()
+    system_prompt = settings["prompt_top" if request.mode == "top" else "prompt_generic"]
+
+    current = _summaries().get(session_id, top_id)
+    if current and current.get("status") == "generating" and current.get("job_id"):
+        _jobs().cancel(current["job_id"])
+
+    job = _jobs().submit(session_id, "summarize", {
+        "top_id": top_id,
+        "top_number": request.top_number,
+        "top_title": request.top_title,
+        "lines": [l.model_dump() for l in request.lines],
+        "system_prompt": system_prompt,
+    })
+    entry = _summaries().start_generation(session_id, top_id, job.id, {
+        "mode": request.mode,
+        "prompt_hash": prompt_hash(system_prompt),
+        "input_fingerprint": request.input_fingerprint,
+        "top_number": request.top_number,
+        "top_title": request.top_title,
+        "model": default_model(),
+    })
+    return _summary_view(session_id, top_id, entry)
+
+
+@app.put("/api/sessions/{session_id}/summaries/{top_id}")
+def edit_summary(session_id: str, top_id: str, request: EditSummaryRequest):
+    _session_or_404(session_id)
+    try:
+        entry = _summaries().edit(session_id, top_id, request.text)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return _summary_view(session_id, top_id, entry)
+
+
+@app.post("/api/sessions/{session_id}/summaries/{top_id}/restore")
+def restore_summary(session_id: str, top_id: str):
+    _session_or_404(session_id)
+    current = _summaries().get(session_id, top_id)
+    if current and current.get("status") == "generating" and current.get("job_id"):
+        _jobs().cancel(current["job_id"])
+    try:
+        entry = _summaries().restore_previous(session_id, top_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Keine vorherige Version vorhanden")
+    return _summary_view(session_id, top_id, entry)
+
+
+@app.post("/api/sessions/{session_id}/summaries/{top_id}/cancel")
+def cancel_summary(session_id: str, top_id: str):
+    _session_or_404(session_id)
+    current = _summaries().get(session_id, top_id)
+    if not current or current.get("status") != "generating":
+        raise HTTPException(status_code=409, detail="Keine laufende Erzeugung")
+    _jobs().cancel(current["job_id"])
+    return {"cancelled": current["job_id"]}
+
+
+# ----- Exports -----
+
+
+def _export_inputs(session_id: str) -> tuple[dict[str, Any], dict[str, Any], list[dict]]:
+    meta = _session_or_404(session_id)
+    state = _store().read_state(session_id).get("state") or {}
+    sentences = (_store().read_transcript(session_id) or {}).get("sentences", [])
+    return meta, state, sentences
+
+
+def _content_disposition(filename: str) -> dict[str, str]:
+    from urllib.parse import quote
+
+    return {"Content-Disposition": f"attachment; filename=\"{exports.safe_filename(Path(filename).stem)}"
+                                   f"{Path(filename).suffix}\"; filename*=UTF-8''{quote(filename)}"}
+
+
+def _cut_top(session_id: str, meta: dict, state: dict, sentences: list[dict], top: dict, target: Path) -> bool:
+    blocks = exports.blocks_for_top(sentences, state.get("assignments") or {}, top["id"])
+    if not blocks:
+        return False
+    padded = exports.pad_and_merge(blocks, meta.get("duration_seconds"))
+    exports.cut_audio(_store().audio_path(session_id), padded, target)
+    return True
+
+
+@app.get("/api/sessions/{session_id}/export/audio/{top_id}")
+def export_top_audio(session_id: str, top_id: str):
+    meta, state, sentences = _export_inputs(session_id)
+    top = next((t for t in state.get("tops") or [] if t.get("id") == top_id), None)
+    if top is None:
+        raise HTTPException(status_code=404, detail="TOP nicht gefunden")
+    tmp = Path(tempfile.mkdtemp(prefix="pa-audio-"))
+    target = tmp / exports.top_audio_filename(top)
+    try:
+        if not _cut_top(session_id, meta, state, sentences, top, target):
+            raise HTTPException(status_code=409, detail="Diesem TOP sind keine Sätze zugeordnet")
+    except Exception:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    return FileResponse(target, media_type="audio/mpeg", headers=_content_disposition(target.name),
+                        background=BackgroundTask(shutil.rmtree, tmp, ignore_errors=True))
+
+
+@app.get("/api/sessions/{session_id}/export/audio.zip")
+def export_all_audio(session_id: str):
+    import zipfile
+
+    meta, state, sentences = _export_inputs(session_id)
+    from concurrent.futures import ThreadPoolExecutor
+
+    tmp = Path(tempfile.mkdtemp(prefix="pa-audio-"))
+    try:
+        tops = state.get("tops") or []
+        targets = [tmp / exports.top_audio_filename(top) for top in tops]
+        # one ffmpeg per TOP, a few in parallel (each is single-threaded MP3 encoding)
+        with ThreadPoolExecutor(max_workers=max(1, min(6, (os.cpu_count() or 2) // 2))) as pool:
+            cut = list(pool.map(lambda tt: _cut_top(session_id, meta, state, sentences, *tt), zip(tops, targets)))
+        files = [t for t, ok in zip(targets, cut) if ok]
+        if not files:
+            raise HTTPException(status_code=409, detail="Keinem TOP sind Sätze zugeordnet")
+        zip_name = f"{exports.safe_filename(meta.get('title') or 'Sitzung')}_TOPs.zip"
+        zip_path = tmp / zip_name
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as zf:
+            for f in files:
+                zf.write(f, arcname=f.name)
+    except Exception:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    return FileResponse(zip_path, media_type="application/zip", headers=_content_disposition(zip_name),
+                        background=BackgroundTask(shutil.rmtree, tmp, ignore_errors=True))
+
+
+@app.get("/api/sessions/{session_id}/export/protocol.{fmt}")
+def export_protocol(session_id: str, fmt: str):
+    meta, state, _ = _export_inputs(session_id)
+    summaries = _summaries().all(session_id)
+    title = meta.get("title") or "Sitzung"
+    base = f"Protokoll_{exports.safe_filename((state.get('meta') or {}).get('committee') or title)}"
+    if fmt == "md":
+        body = exports.protocol_markdown(title, state, summaries)
+        return Response(body, media_type="text/markdown; charset=utf-8", headers=_content_disposition(base + ".md"))
+    if fmt == "txt":
+        body = exports.protocol_text(title, state, summaries)
+        return Response(body, media_type="text/plain; charset=utf-8", headers=_content_disposition(base + ".txt"))
+    if fmt == "docx":
+        tmp = Path(tempfile.mkdtemp(prefix="pa-docx-"))
+        target = tmp / (base + ".docx")
+        exports.protocol_docx(title, state, summaries, target)
+        return FileResponse(
+            target, headers=_content_disposition(target.name),
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            background=BackgroundTask(shutil.rmtree, tmp, ignore_errors=True),
+        )
+    raise HTTPException(status_code=404, detail="Format nicht unterstützt (md, txt, docx)")
+
+
+# ----- Speaker profiles -----
+
+
+def _profiles() -> ProfileStore:
+    return app.state.profiles
+
+
+@app.get("/api/speaker-profiles")
+def list_speaker_profiles():
+    return {"profiles": _profiles().list()}
+
+
+@app.patch("/api/speaker-profiles/{profile_id}")
+def rename_speaker_profile(profile_id: str, request: RenameProfileRequest):
+    try:
+        return _profiles().rename(profile_id, request.name)
+    except ProfileNotFound:
+        raise HTTPException(status_code=404, detail="Profil nicht gefunden")
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.delete("/api/speaker-profiles/{profile_id}")
+def delete_speaker_profile(profile_id: str):
+    try:
+        _profiles().delete(profile_id)
+    except ProfileNotFound:
+        raise HTTPException(status_code=404, detail="Profil nicht gefunden")
+    return {"deleted": profile_id}
+
+
+@app.post("/api/speaker-profiles/{profile_id}/merge")
+def merge_speaker_profiles(profile_id: str, request: MergeProfileRequest):
+    try:
+        return _profiles().merge(profile_id, request.source_id)
+    except ProfileNotFound:
+        raise HTTPException(status_code=404, detail="Profil nicht gefunden")
+
+
+@app.get("/api/sessions/{session_id}/speakers")
+def session_speakers(session_id: str):
+    """Per diarized speaker: linked profile (already stored) and best profile match."""
+    _session_or_404(session_id)
+    embeddings = _store().read_speaker_embeddings(session_id)
+    links = _profiles().linked_profiles(session_id)
+    matches = _profiles().match(embeddings, session_id=session_id)
+    profiles = {p["id"]: p for p in _profiles().list()}
+    return {"speakers": {
+        speaker: {
+            "has_embedding": True,
+            "linked_profile": profiles.get(links.get(speaker)) if speaker in links else None,
+            "match": matches.get(speaker),
+        }
+        for speaker in embeddings
+    }}
+
+
+@app.post("/api/sessions/{session_id}/speakers/{speaker}/profile")
+def save_speaker_profile(session_id: str, speaker: str, request: SpeakerProfileRequest):
+    """Create a profile from this session speaker (name) or add it to an existing one (profile_id)."""
+    _session_or_404(session_id)
+    embedding = _store().read_speaker_embeddings(session_id).get(speaker)
+    if embedding is None:
+        raise HTTPException(status_code=404, detail="Für diesen Sprecher gibt es keinen Stimm-Fingerabdruck")
+    try:
+        return _profiles().add_sample(embedding, session_id, speaker, name=request.name, profile_id=request.profile_id)
+    except ProfileNotFound:
+        raise HTTPException(status_code=404, detail="Profil nicht gefunden")
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.delete("/api/sessions/{session_id}/speakers/{speaker}/profile")
+def unlink_speaker_profile(session_id: str, speaker: str):
+    _session_or_404(session_id)
+    _profiles().remove_session_sample(session_id, speaker)
+    return {"unlinked": speaker}
+
+
 # ----- Legacy endpoints for the pre-session frontend (removed in the frontend rewrite) -----
 
 
@@ -634,13 +1004,33 @@ def extract_tops_endpoint(
         path = Path(tmp) / "einladung.pdf"
         with open(path, "wb") as f:
             shutil.copyfileobj(pdf.file, f, length=1024 * 1024)
-        try:
-            tops = extract_tops_from_pdf(str(path), model=resolved_model, system_prompt=resolved_prompt)
-        except Exception as e:  # noqa: BLE001
-            logger.error(f"TOP extraction failed: {e}", exc_info=True)
-            raise HTTPException(status_code=500, detail=f"Fehler bei der TOP-Extraktion: {e}")
-    logger.info(f"Extracted {len(tops)} TOPs from {pdf.filename}")
-    return ExtractTOPsResponse(tops=tops)
+        result = _extract(path, resolved_model, resolved_prompt)
+    logger.info(f"Extracted {len(result.items)} TOPs from {pdf.filename}")
+    return result
+
+
+def _extract(path: Path, model: Optional[str] = None, prompt: Optional[str] = None) -> ExtractTOPsResponse:
+    try:
+        result = extract_tops_from_pdf(str(path), model=model, system_prompt=prompt)
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"TOP extraction failed: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Fehler bei der TOP-Extraktion: {e}")
+    return ExtractTOPsResponse(
+        tops=[t["title"] for t in result["tops"]],
+        items=[AgendaItem(**t) for t in result["tops"]],
+        committee=result.get("committee"),
+        date=result.get("date"),
+    )
+
+
+@app.post("/api/sessions/{session_id}/extract-tops", response_model=ExtractTOPsResponse)
+def extract_session_tops(session_id: str):
+    """Extract the agenda from the invitation stored with the session."""
+    _session_or_404(session_id)
+    path = _store().invitation_path(session_id)
+    if path is None or not path.exists():
+        raise HTTPException(status_code=404, detail="Keine Einladung vorhanden")
+    return _extract(path)
 
 
 if __name__ == "__main__":

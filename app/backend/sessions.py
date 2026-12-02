@@ -65,7 +65,7 @@ class SessionStore:
 
     # ----- paths -----
 
-    def _lock(self, session_id: str) -> threading.RLock:
+    def lock(self, session_id: str) -> threading.RLock:
         with self._locks_guard:
             return self._locks[session_id]
 
@@ -133,7 +133,7 @@ class SessionStore:
         return meta
 
     def update(self, session_id: str, **fields: Any) -> dict[str, Any]:
-        with self._lock(session_id):
+        with self.lock(session_id):
             meta = self.get(session_id)
             meta.update(fields)
             meta["updated_at"] = time.time()
@@ -153,7 +153,7 @@ class SessionStore:
         return sessions
 
     def delete(self, session_id: str) -> None:
-        with self._lock(session_id):
+        with self.lock(session_id):
             directory = self.dir(session_id)
             if not directory.exists():
                 raise SessionNotFound(session_id)
@@ -175,7 +175,7 @@ class SessionStore:
     # ----- files -----
 
     def save_invitation(self, session_id: str, pdf: BinaryIO, filename: str) -> dict[str, Any]:
-        with self._lock(session_id):
+        with self.lock(session_id):
             directory = self.dir(session_id)
             self.get(session_id)
             tmp = directory / ".invitation.pdf.tmp"
@@ -185,7 +185,7 @@ class SessionStore:
             return self.update(session_id, invitation_filename=filename, invitation_file="invitation.pdf")
 
     def write_transcript(self, session_id: str, transcript: dict[str, Any]) -> None:
-        with self._lock(session_id):
+        with self.lock(session_id):
             if not self.exists(session_id):
                 raise SessionNotFound(session_id)
             write_json_atomic(self.dir(session_id) / "transcript.json", transcript)
@@ -195,7 +195,7 @@ class SessionStore:
         return read_json(self.dir(session_id) / "transcript.json")
 
     def write_speaker_embeddings(self, session_id: str, embeddings: dict[str, list[float]]) -> None:
-        with self._lock(session_id):
+        with self.lock(session_id):
             if not self.exists(session_id):
                 raise SessionNotFound(session_id)
             write_json_atomic(self.dir(session_id) / "speaker_embeddings.json", embeddings)
@@ -215,7 +215,7 @@ class SessionStore:
         Store the frontend state if base_revision matches the stored one.
         Returns the new revision; raises StateConflict otherwise (e.g. a second tab).
         """
-        with self._lock(session_id):
+        with self.lock(session_id):
             current = self.read_state(session_id)
             if current["revision"] != base_revision:
                 raise StateConflict(current["revision"])
