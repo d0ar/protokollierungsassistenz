@@ -36,7 +36,6 @@ from transcribe import (
 )
 from summarize import summarize_segment
 from extract_tops import extract_tops_from_pdf
-from telemetry import TelemetryCollector
 from llm_config import (
     get_config,
     list_configs,
@@ -214,23 +213,6 @@ class LLMConfigsResponse(BaseModel):
     configs: List[LLMConfigPublic]
     default_id: str
     generic_prompt: str  # prompt for the no-TOP "whole conversation" path
-
-
-class SessionCompleteRequest(BaseModel):
-    """Request model for reporting session completion with telemetry."""
-
-    job_id: str
-    top_count: int
-    protocol_char_count: int
-    summarization_duration_seconds: float
-    llm_model: str
-    system_prompt: str
-    config_id: Optional[str] = None  # selected model configuration id
-
-
-class SessionCompleteResponse(BaseModel):
-    success: bool
-    message: str
 
 
 # ----- Endpoints -----
@@ -461,7 +443,7 @@ async def generate_summary(request: SummarizeRequest):
     # Combine lines into "Name: utterance" text, merging consecutive turns from the
     # same speaker into one space-joined line. This mirrors the transcription merge
     # (transcribe.py) and the adapter's training input (pilotproject-automatic-protocols
-    # render_transcript_text), so the gemma config receives its trained prompt shape
+    # render_transcript_text), so the model receives a stable prompt shape
     # even after the frontend re-labels speakers (which can make adjacent lines share a
     # speaker).
     merged: list[list[str]] = []
@@ -574,88 +556,6 @@ async def extract_tops_endpoint(
             logger.warning(f"Failed to clean up PDF: {cleanup_error}")
 
 
-@app.post("/api/telemetry/session-complete", response_model=SessionCompleteResponse)
-async def report_session_complete(request: SessionCompleteRequest):
-    """
-    Report session completion and send telemetry data.
-
-    Called by the frontend when the user exports the protocol.
-    Combines transcription metrics (stored in job) with summarization metrics (from frontend).
-    """
-    logger.info(f"Received session complete report for job: {request.job_id}")
-
-    # When a configuration id is given, record its true model (and, for locked
-    # configs, its pinned prompt) rather than whatever the client reported.
-    llm_model = request.llm_model
-    system_prompt = request.system_prompt
-    if request.config_id:
-        try:
-            cfg = get_config(request.config_id)
-            llm_model = cfg.model
-            if not cfg.prompt_editable:
-                system_prompt = cfg.system_prompt
-        except KeyError:
-            pass
-
-    # Get job data
-    job = jobs.get(request.job_id)
-    if not job:
-        logger.warning(f"Job {request.job_id} not found for telemetry")
-        # Still send telemetry with available data
-        collector = TelemetryCollector()
-        collector.set_summarization_metrics(
-            llm_model=llm_model,
-            system_prompt=system_prompt,
-            top_count=request.top_count,
-            summarization_duration_seconds=request.summarization_duration_seconds,
-            protocol_char_count=request.protocol_char_count,
-        )
-        collector.send()
-        return SessionCompleteResponse(
-            success=True,
-            message="Telemetry sent (job not found, partial data)",
-        )
-
-    # Create telemetry collector and populate with all data
-    collector = TelemetryCollector()
-
-    # Set Whisper config
-    telemetry_data = job.get("telemetry", {})
-    if telemetry_data:
-        collector.set_whisper_config(
-            model=telemetry_data.get("whisper_model", WHISPER_MODEL),
-            batch_size=telemetry_data.get("whisper_batch_size", WHISPER_BATCH_SIZE),
-        )
-
-        # Set transcription metrics
-        collector.set_transcription_metrics(
-            audio_duration_seconds=telemetry_data.get("audio_duration_seconds", 0),
-            transcription_duration_seconds=telemetry_data.get(
-                "transcription_duration_seconds", 0
-            ),
-            transcript_line_count=telemetry_data.get("transcript_line_count", 0),
-            transcript_char_count=telemetry_data.get("transcript_char_count", 0),
-        )
-
-    # Set summarization metrics from frontend
-    collector.set_summarization_metrics(
-        llm_model=llm_model,
-        system_prompt=system_prompt,
-        top_count=request.top_count,
-        summarization_duration_seconds=request.summarization_duration_seconds,
-        protocol_char_count=request.protocol_char_count,
-    )
-
-    # Send telemetry
-    collector.send()
-
-    logger.info(f"Telemetry sent for job {request.job_id}")
-    return SessionCompleteResponse(
-        success=True,
-        message="Telemetry sent successfully",
-    )
-
-
 # ----- Background Tasks -----
 
 
@@ -688,7 +588,7 @@ def run_transcription(job_id: str, file_path: str, models: TranscriptionModels):
         transcript_line_count = len(transcript)
         transcript_char_count = sum(len(line.get("text", "")) for line in transcript)
 
-        # Update job with result and telemetry data
+        # Update job with result
         jobs[job_id]["status"] = "completed"
         jobs[job_id]["progress"] = 100
         jobs[job_id]["message"] = "Transkription abgeschlossen"
@@ -696,15 +596,11 @@ def run_transcription(job_id: str, file_path: str, models: TranscriptionModels):
         # Keep audio_path for streaming playback (will be cleaned up when job expires)
         jobs[job_id]["audio_path"] = file_path
 
-        # Store telemetry data for later reporting
-        jobs[job_id]["telemetry"] = {
-            "audio_duration_seconds": result.audio_duration_seconds,
-            "transcription_duration_seconds": transcription_duration,
-            "transcript_line_count": transcript_line_count,
-            "transcript_char_count": transcript_char_count,
-            "whisper_model": WHISPER_MODEL,
-            "whisper_batch_size": WHISPER_BATCH_SIZE,
-        }
+        logger.info(
+            f"[Job {job_id}] Metrics: audio={result.audio_duration_seconds:.1f}s "
+            f"transcription={transcription_duration:.1f}s chars={transcript_char_count} "
+            f"model={WHISPER_MODEL} batch_size={WHISPER_BATCH_SIZE}"
+        )
 
         logger.info(
             f"[Job {job_id}] Transcription completed successfully with {transcript_line_count} lines"

@@ -14,7 +14,6 @@ import {
   pollTranscription,
   generateSummary,
   checkBackendHealth,
-  reportSessionComplete,
   getLLMConfigs,
 } from "./api";
 import type { TranscriptLine, LLMConfigPublic } from "./types";
@@ -57,9 +56,6 @@ export default function App() {
     }));
   };
 
-  // Telemetry state
-  const [jobId, setJobId] = useState<string | null>(null);
-
   // LLM Settings state
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [llmSettings, setLlmSettings] = useState<LLMSettings>(() => {
@@ -81,7 +77,7 @@ export default function App() {
   // System prompt used for the no-TOP "whole conversation" path
   const [genericPrompt, setGenericPrompt] = useState<string>("");
   // Whether the initial /api/llm-configs fetch has settled. Config-dependent
-  // requests (summary, telemetry) must wait for this so they don't go out with
+  // requests (summary) must wait for this so they don't go out with
   // the empty seed values in DEFAULT_LLM_SETTINGS.
   const [configsReady, setConfigsReady] = useState(false);
 
@@ -148,9 +144,6 @@ export default function App() {
       // Start transcription job
       const job = await apiStartTranscription(audioFile);
 
-      // Store job ID for telemetry
-      setJobId(job.job_id);
-
       // Poll for completion
       const completedJob = await pollTranscription(
         job.job_id,
@@ -186,7 +179,7 @@ export default function App() {
         setAssignments(new Array(transcriptResult.length).fill(0));
         setCurrentStep(3);
         // Auto-generate summary for the entire conversation
-        generateSummaryForAll(transcriptResult, job.job_id);
+        generateSummaryForAll(transcriptResult);
       }
     } catch (error) {
       const errorMessage =
@@ -198,10 +191,7 @@ export default function App() {
   };
 
   // Generate summary for entire conversation (when no TOPs are defined)
-  const generateSummaryForAll = async (
-    transcriptLines: TranscriptLine[],
-    currentJobId: string
-  ) => {
+  const generateSummaryForAll = async (transcriptLines: TranscriptLine[]) => {
     setIsGeneratingSummary(true);
     setSummaries({ 0: "Zusammenfassung wird generiert..." });
 
@@ -218,18 +208,6 @@ export default function App() {
       );
       setSummaries({ 0: result.summary });
 
-      // Send telemetry
-      if (currentJobId) {
-        reportSessionComplete({
-          jobId: currentJobId,
-          topCount: 1,
-          protocolCharCount: result.summary.length,
-          summarizationDurationSeconds: result.durationSeconds,
-          llmModel: llmSettings.model,
-          systemPrompt: genericPrompt,
-          configId: llmSettings.configId,
-        });
-      }
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : "Unbekannter Fehler";
@@ -248,7 +226,7 @@ export default function App() {
     }
     if (!configsReady) {
       // Avoid starting a run before the config hydration has settled, which
-      // would let the no-TOP auto-summary and telemetry go out with empty
+      // would let the no-TOP auto-summary go out with empty
       // config/model values.
       alert("Modellkonfigurationen werden noch geladen. Bitte erneut versuchen.");
       return;
@@ -315,23 +293,6 @@ export default function App() {
       `[Summary] All TOPs processed, total duration: ${totalDuration}s`
     );
 
-    // Send telemetry after all summaries are generated
-    if (jobId) {
-      const protocolCharCount = Object.values(newSummaries).reduce(
-        (sum, s) => sum + (s?.length || 0),
-        0
-      );
-      reportSessionComplete({
-        jobId,
-        topCount: validTops.length,
-        protocolCharCount,
-        summarizationDurationSeconds: totalDuration,
-        llmModel: llmSettings.model,
-        systemPrompt: llmSettings.systemPrompt,
-        configId: llmSettings.configId,
-      });
-      console.log(`[Summary] Telemetry sent`);
-    }
   };
 
   const handleStep2Back = () => {

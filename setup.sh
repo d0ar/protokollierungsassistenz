@@ -24,27 +24,30 @@ BLUE='\033[0;34m'
 CYAN='\033[0;36m'
 NC='\033[0m' # No Color
 
-# Docker images
-FRONTEND_IMAGE="ghcr.io/aihpi/pilotproject-protokollierungsassistenz/frontend:latest"
-BACKEND_CPU_IMAGE="ghcr.io/aihpi/pilotproject-protokollierungsassistenz/backend:cpu-latest"
-BACKEND_GPU_IMAGE="ghcr.io/aihpi/pilotproject-protokollierungsassistenz/backend:gpu-latest"
-OLLAMA_IMAGE="ollama/ollama:latest"
-OLLAMA_MODEL="${LLM_MODEL:-qwen3:8b}"
+# Get the directory where this script is located
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+cd "$SCRIPT_DIR"
+
+# Non-secret configuration (.env) - created from .env.example on first start
+[ -f .env ] && { set -a; . ./.env; set +a; }
+
+# Secrets (HF_TOKEN for the build, LLM_API_KEY at runtime) live outside the project
+SECRETS_FILE="${SECRETS_FILE:-$HOME/.config/protokollierungsassistenz/secrets.env}"
+
+# Locally built Docker images (see docker-compose.yml)
+FRONTEND_IMAGE="${FRONTEND_IMAGE:-protokollierungsassistenz/frontend:local}"
+BACKEND_CPU_IMAGE="${BACKEND_IMAGE:-protokollierungsassistenz/backend:cpu}"
+BACKEND_GPU_IMAGE="${BACKEND_GPU_IMAGE:-protokollierungsassistenz/backend:gpu}"
 
 # Ports used by the application
-PORT_FRONTEND=3000
-PORT_BACKEND=8010
-PORT_OLLAMA=11434
+PORT_FRONTEND="${PORT_FRONTEND:-3000}"
+PORT_BACKEND="${PORT_BACKEND:-8010}"
 
 # Print colored messages (German)
 info() { echo -e "${BLUE}[INFO]${NC} $1"; }
 success() { echo -e "${GREEN}[OK]${NC} $1"; }
 warn() { echo -e "${YELLOW}[WARNUNG]${NC} $1"; }
 error() { echo -e "${RED}[FEHLER]${NC} $1"; }
-
-# Get the directory where this script is located
-SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
-cd "$SCRIPT_DIR"
 
 ########################################
 # Show help message
@@ -111,23 +114,6 @@ image_exists() {
 }
 
 ########################################
-# Check if Ollama model is downloaded
-########################################
-ollama_model_exists() {
-    local volume_name="${SCRIPT_DIR##*/}_ollama_data"
-    # Check if volume exists and has data
-    if docker volume inspect "$volume_name" &> /dev/null; then
-        # Volume exists, check if model is likely downloaded (volume has data)
-        local volume_size
-        volume_size=$(docker system df -v 2>/dev/null | grep "$volume_name" | awk '{print $3}' | head -1)
-        if [[ -n "$volume_size" && "$volume_size" != "0B" ]]; then
-            return 0
-        fi
-    fi
-    return 1
-}
-
-########################################
 # Smart disk space check
 ########################################
 check_disk_space() {
@@ -138,23 +124,13 @@ check_disk_space() {
     local missing_items=()
 
     if ! image_exists "$BACKEND_CPU_IMAGE" && ! image_exists "$BACKEND_GPU_IMAGE"; then
-        required_gb=$((required_gb + 9))
-        missing_items+=("Backend-Image (~9GB)")
+        required_gb=$((required_gb + 20))
+        missing_items+=("Backend-Image bauen (~15GB inkl. Build-Cache)")
     fi
 
     if ! image_exists "$FRONTEND_IMAGE"; then
         required_gb=$((required_gb + 1))
-        missing_items+=("Frontend-Image (~1GB)")
-    fi
-
-    if ! image_exists "$OLLAMA_IMAGE"; then
-        required_gb=$((required_gb + 2))
-        missing_items+=("Ollama-Image (~2GB)")
-    fi
-
-    if ! ollama_model_exists; then
-        required_gb=$((required_gb + 5))
-        missing_items+=("Sprachmodell (~5GB)")
+        missing_items+=("Frontend-Image bauen (~1GB)")
     fi
 
     # Get available disk space
@@ -166,12 +142,12 @@ check_disk_space() {
     fi
 
     if [ ${#missing_items[@]} -eq 0 ]; then
-        success "Alle Images bereits heruntergeladen"
+        success "Alle Images bereits gebaut"
         success "Verfuegbarer Speicherplatz: ${available_gb}GB (nur ~3GB benoetigt)"
         return 0
     fi
 
-    echo "  Noch herunterzuladen:"
+    echo "  Noch zu bauen:"
     for item in "${missing_items[@]}"; do
         echo "    - $item"
     done
@@ -278,7 +254,7 @@ check_ports() {
     local conflict_ports=()
 
     # Check each port (but ignore if our own containers are using them)
-    for port in $PORT_FRONTEND $PORT_BACKEND $PORT_OLLAMA; do
+    for port in $PORT_FRONTEND $PORT_BACKEND; do
         if port_in_use "$port"; then
             # Check if it's our own Docker container
             local is_our_container=false
@@ -296,7 +272,7 @@ check_ports() {
     done
 
     if [ ${#conflicts[@]} -eq 0 ]; then
-        success "Alle Ports verfuegbar (${PORT_FRONTEND}, ${PORT_BACKEND}, ${PORT_OLLAMA})"
+        success "Alle Ports verfuegbar (${PORT_FRONTEND}, ${PORT_BACKEND})"
         return 0
     fi
 
@@ -433,6 +409,85 @@ check_existing_installation() {
 }
 
 ########################################
+# Ensure .env with the LLM endpoint exists
+########################################
+ensure_config() {
+    if [ ! -f .env ]; then
+        cp .env.example .env
+        info ".env aus .env.example angelegt"
+    fi
+    set -a; . ./.env; set +a
+
+    if [ -z "${LLM_BASE_URL:-}" ] || [ -z "${LLM_MODEL:-}" ] || [ "${LLM_BASE_URL}" = "http://localhost:8080/v1" ]; then
+        echo ""
+        echo "Das Sprachmodell (LLM) laeuft separat, z. B. in Ollama, vLLM oder Strata."
+        read -r -p "URL des LLM-Endpunkts (OpenAI-kompatibel, z. B. http://192.168.1.10:8080/v1) [${LLM_BASE_URL}]: " input_url
+        read -r -p "Modellname [${LLM_MODEL}]: " input_model
+        LLM_BASE_URL="${input_url:-$LLM_BASE_URL}"
+        LLM_MODEL="${input_model:-$LLM_MODEL}"
+        set_env_value LLM_BASE_URL "$LLM_BASE_URL"
+        set_env_value LLM_MODEL "$LLM_MODEL"
+    fi
+    success "LLM: ${LLM_MODEL} @ ${LLM_BASE_URL}"
+}
+
+set_env_value() {
+    local key="$1" value="$2"
+    if grep -q "^${key}=" .env; then
+        local tmp; tmp=$(mktemp)
+        awk -v k="$key" -v v="$value" 'BEGIN{FS=OFS="="} $1==k {print k "=" v; next} {print}' .env > "$tmp" && mv "$tmp" .env
+    else
+        echo "${key}=${value}" >> .env
+    fi
+}
+
+########################################
+# Load secrets (HF_TOKEN, LLM_API_KEY)
+########################################
+ensure_secrets() {
+    if [ ! -f "$SECRETS_FILE" ]; then
+        echo ""
+        info "Geheimnisse werden in ${SECRETS_FILE} abgelegt (nur fuer Sie lesbar)."
+        echo "  HF_TOKEN: Hugging-Face-Token mit akzeptierten Bedingungen fuer"
+        echo "            pyannote/speaker-diarization-3.1 und pyannote/segmentation-3.0"
+        echo "  LLM_API_KEY: Schluessel des LLM-Endpunkts (leer lassen, falls keiner noetig)"
+        read -r -s -p "HF_TOKEN: " input_hf; echo ""
+        read -r -s -p "LLM_API_KEY: " input_key; echo ""
+        mkdir -p "$(dirname "$SECRETS_FILE")"
+        ( umask 077; printf 'HF_TOKEN=%s\nLLM_API_KEY=%s\n' "$input_hf" "$input_key" > "$SECRETS_FILE" )
+        success "Geheimnisse gespeichert"
+    fi
+    set -a; . "$SECRETS_FILE"; set +a
+    if [ -z "${HF_TOKEN:-}" ] && ! image_exists "$BACKEND_CPU_IMAGE" && ! image_exists "$BACKEND_GPU_IMAGE"; then
+        error "HF_TOKEN fehlt in ${SECRETS_FILE} - wird zum Bauen des Backend-Images benoetigt."
+        return 1
+    fi
+    return 0
+}
+
+########################################
+# Check that the LLM endpoint answers
+########################################
+check_llm() {
+    info "Ueberpruefe LLM-Endpunkt..."
+    local code
+    code=$(curl -s -m 10 -o /tmp/pa-llm-models.json -w "%{http_code}" \
+        -H "Authorization: Bearer ${LLM_API_KEY:-}" "${LLM_BASE_URL%/}/models")
+    if [ "$code" = "200" ]; then
+        if grep -q "\"${LLM_MODEL}\"" /tmp/pa-llm-models.json 2>/dev/null; then
+            success "LLM erreichbar, Modell ${LLM_MODEL} vorhanden"
+        else
+            warn "LLM erreichbar, aber Modell ${LLM_MODEL} nicht in /models gelistet"
+        fi
+    elif [ "$code" = "401" ] || [ "$code" = "403" ]; then
+        warn "LLM erreichbar, aber der API-Schluessel wird abgelehnt (HTTP ${code}). Pruefen Sie LLM_API_KEY in ${SECRETS_FILE}."
+    else
+        warn "LLM-Endpunkt ${LLM_BASE_URL} nicht erreichbar (HTTP ${code:-keine Antwort}). Zusammenfassungen funktionieren erst, wenn er laeuft."
+    fi
+    rm -f /tmp/pa-llm-models.json
+}
+
+########################################
 # Check for NVIDIA GPU
 ########################################
 check_gpu() {
@@ -449,7 +504,13 @@ check_gpu() {
         local nvidia_output
         nvidia_output=$(nvidia-smi 2>&1)
         if [ $? -eq 0 ]; then
-            success "NVIDIA GPU erkannt!"
+            local gpu_info driver_major
+            gpu_info=$(nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv,noheader 2>/dev/null | head -1)
+            success "NVIDIA GPU erkannt: ${gpu_info}"
+            driver_major=$(echo "$gpu_info" | awk -F', ' '{print $3}' | cut -d. -f1)
+            if [ -n "$driver_major" ] && [ "$driver_major" -lt 570 ] 2>/dev/null; then
+                warn "Treiber ${driver_major}.x ist zu alt: das GPU-Image braucht Treiber >= 570 (CUDA 12.8)."
+            fi
             echo ""
             echo "GPU-Modus bietet deutlich schnellere Transkription."
             read -p "Moechten Sie den GPU-Modus verwenden? (j/N): " -n 1 -r
@@ -563,7 +624,7 @@ show_failure_diagnostics() {
     echo ""
     echo "2. Netzwerkprobleme"
     echo "   -> Ueberpruefen Sie Ihre Internetverbindung"
-    echo "   -> Versuchen Sie: docker compose pull"
+    echo "   -> Der Build braucht Internetzugang (PyPI, Hugging Face)"
     echo ""
     echo "3. Docker-Ressourcen"
     echo "   -> Docker Desktop -> Einstellungen -> Resources"
@@ -637,33 +698,26 @@ do_start() {
     check_ports || exit 1
     check_gpu
 
-    # Create uploads directory
-    mkdir -p uploads
+    ensure_config || exit 1
+    ensure_secrets || exit 1
+    check_llm
+
+    # Runtime directories (sessions, settings, speaker profiles)
+    mkdir -p uploads data
 
     # Start the application
     echo ""
     info "Starte die Anwendung..."
 
-    if [ ${#missing_items[@]} -gt 0 ]; then
-        echo "Downloads koennen einige Minuten dauern."
-    fi
-    echo ""
-
-    # Always pull latest images to ensure municipalities get fixes
-    info "Pruefe auf Aktualisierungen..."
-    if [ "$USE_GPU" = true ]; then
-        docker compose -f docker-compose.yml -f docker-compose.gpu.yml pull 2>/dev/null || warn "Konnte nicht auf Updates pruefen - verwende lokale Images"
-    else
-        docker compose pull 2>/dev/null || warn "Konnte nicht auf Updates pruefen - verwende lokale Images"
-    fi
+    echo "Beim ersten Start werden die Images gebaut (15-40 Minuten)."
     echo ""
 
     if [ "$USE_GPU" = true ]; then
-        info "Starte im GPU-Modus..."
-        docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+        info "Baue und starte im GPU-Modus..."
+        docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build || { error "Build/Start fehlgeschlagen"; exit 1; }
     else
-        info "Starte im CPU-Modus..."
-        docker compose up -d
+        info "Baue und starte im CPU-Modus..."
+        docker compose up -d --build || { error "Build/Start fehlgeschlagen"; exit 1; }
     fi
 
     wait_for_services
@@ -715,10 +769,11 @@ do_status() {
         echo -e "${RED}Frontend: Nicht erreichbar${NC}"
     fi
 
-    if curl -s "http://localhost:${PORT_OLLAMA}/api/tags" > /dev/null 2>&1; then
-        echo -e "${GREEN}Ollama: Erreichbar${NC}"
+    [ -f "$SECRETS_FILE" ] && { set -a; . "$SECRETS_FILE"; set +a; }
+    if [ -n "${LLM_BASE_URL:-}" ] && curl -s -m 5 -o /dev/null -H "Authorization: Bearer ${LLM_API_KEY:-}" "${LLM_BASE_URL%/}/models"; then
+        echo -e "${GREEN}LLM (${LLM_BASE_URL}): Erreichbar${NC}"
     else
-        echo -e "${RED}Ollama: Nicht erreichbar${NC}"
+        echo -e "${RED}LLM (${LLM_BASE_URL:-nicht konfiguriert}): Nicht erreichbar${NC}"
     fi
 
     echo ""
@@ -760,8 +815,8 @@ do_cleanup() {
     echo ""
     echo "Folgendes wird entfernt:"
     echo "  - Alle Docker-Container"
-    echo "  - Alle Volumes (inkl. heruntergeladener Modelle)"
-    echo "  - Hochgeladene Dateien bleiben erhalten (uploads/)"
+    echo "  - Alle Volumes"
+    echo "  - Sitzungen, Einstellungen und Sprecherprofile (data/) bleiben erhalten"
     echo ""
     read -p "Sind Sie sicher? (j/N): " -n 1 -r
     echo ""

@@ -1,67 +1,57 @@
-# Backend Dockerfile for CPU-only deployment with pre-bundled ML models
-# For GPU support, use Dockerfile.gpu
+# syntax=docker/dockerfile:1.7
+# Backend image for CPU-only use (development, machines without an NVIDIA GPU).
+# For GPUs use Dockerfile.gpu.
 #
-# Build with: docker build --build-arg HF_TOKEN=your_token -t backend:cpu .
+# Build (HF_TOKEN only downloads the gated pyannote models; BuildKit secret, never
+# stored in a layer):
+#   HF_TOKEN=hf_... docker build --secret id=hf_token,env=HF_TOKEN -t backend:cpu .
 
 FROM python:3.10-slim
 
+ENV PYTHONUNBUFFERED=1 \
+    UV_NO_CACHE=1
+
 WORKDIR /app
 
-# Install system dependencies (ffmpeg required by whisperx, curl for health checks)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     curl \
-    git \
     && rm -rf /var/lib/apt/lists/*
 
-# Install uv for package management
-RUN pip install uv
+RUN pip install --no-cache-dir uv
 
-# Copy project files
+# CPU-only PyTorch keeps the image ~2 GB smaller than the default CUDA wheels.
+RUN uv pip install --system \
+    "torch>=2.7.0,<2.8.0" "torchaudio>=2.7.0,<2.8.0" \
+    --index-url https://download.pytorch.org/whl/cpu
+
 COPY pyproject.toml ./
-COPY *.py ./
+RUN uv pip install --system -r pyproject.toml
 
-# Create uploads directory
-RUN mkdir -p uploads
+RUN mkdir -p uploads data
 
-# Install dependencies
-RUN uv pip install --system -e .
+ENV HF_HOME=/app/.cache/huggingface \
+    TORCH_HOME=/app/.cache/torch
 
-# Build argument for HuggingFace token (used only during build to download models)
-ARG HF_TOKEN
-# Make ARG available as environment variable for Python to read
-ENV HF_TOKEN=${HF_TOKEN}
+ARG WHISPER_MODEL=large-v3-turbo
+ENV WHISPER_MODEL=${WHISPER_MODEL}
 
-# Set cache directories inside the container
-ENV HF_HOME=/app/.cache/huggingface
-ENV TORCH_HOME=/app/.cache/torch
+# Only transcribe.py is needed for the model download, so editing other modules
+# keeps this (large) layer cached.
+COPY transcribe.py ./
+RUN --mount=type=secret,id=hf_token,required=true \
+    HF_TOKEN="$(cat /run/secrets/hf_token)" \
+    python -c "from transcribe import load_models; load_models()"
 
-# Download all ML models at build time
-# This eliminates the need for HF_TOKEN at runtime
-# Reuses the load_models() function from transcribe.py
-RUN python -c "from transcribe import load_models; load_models()"
-
-# Prompt text files are runtime-only assets. Copy them after the expensive
-# dependency install and model prefetch so a prompt edit doesn't invalidate
-# those cached layers on rebuild.
-COPY *.txt *.md ./
-
-# Clear the HF_TOKEN from environment (security: don't leak token in final image)
-ENV HF_TOKEN=
-
-# Set flag indicating models are pre-cached (runtime won't require HF_TOKEN)
 ENV MODELS_PRECACHED=1
 
-# Telemetry webhook URL (injected at build time from GitHub secret)
-ARG TELEMETRY_WEBHOOK_URL
-ENV TELEMETRY_WEBHOOK_URL=${TELEMETRY_WEBHOOK_URL:-}
+# Application code and prompts last, so edits do not invalidate the dependency and
+# model layers.
+COPY *.py *.txt ./
 
-# Expose port
 EXPOSE 8010
 
-# Health check with reduced start_period since models are pre-loaded
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=120s \
     CMD curl -f http://localhost:8010/health || exit 1
 
-# Run the application
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8010"]

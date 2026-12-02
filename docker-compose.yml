@@ -1,67 +1,58 @@
 # Docker Compose for Protokollierungsassistenz
-# Uses pre-built images from GitHub Container Registry (ghcr.io)
-# No HuggingFace token required - models are pre-bundled in the images!
 #
-# Usage: docker compose up -d
-# GPU mode: docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+# Images are built locally. The LLM is an external OpenAI-compatible endpoint
+# (Ollama, vLLM, Strata, ...) configured via LLM_BASE_URL / LLM_MODEL / LLM_API_KEY.
+#
+# Usage (setup.sh / setup.ps1 do this for you):
+#   set -a; . ~/.config/protokollierungsassistenz/secrets.env; set +a   # HF_TOKEN, LLM_API_KEY
+#   docker compose up -d --build                                         # CPU
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build   # GPU
+#
+# HF_TOKEN is only needed while building (BuildKit secret, never stored in the image).
+
+name: protokollierungsassistenz
 
 services:
   frontend:
-    image: ghcr.io/aihpi/pilotproject-protokollierungsassistenz/frontend:latest
+    image: ${FRONTEND_IMAGE:-protokollierungsassistenz/frontend:local}
+    build:
+      context: ./app/frontend
     ports:
-      - "3000:80"
+      - "${PORT_FRONTEND:-3000}:80"
     depends_on:
       - backend
     restart: unless-stopped
 
   backend:
-    image: ghcr.io/aihpi/pilotproject-protokollierungsassistenz/backend:cpu-latest
+    image: ${BACKEND_IMAGE:-protokollierungsassistenz/backend:cpu}
+    build:
+      context: ./app/backend
+      dockerfile: Dockerfile
+      args:
+        WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo}
+      secrets:
+        - hf_token
     ports:
-      - "8010:8010"
+      - "${PORT_BACKEND:-8010}:8010"
     environment:
-      - WHISPER_MODEL=${WHISPER_MODEL:-large-v2}
+      - WHISPER_MODEL=${WHISPER_MODEL:-large-v3-turbo}
       - WHISPER_DEVICE=${WHISPER_DEVICE:-cpu}
       - WHISPER_BATCH_SIZE=${WHISPER_BATCH_SIZE:-16}
       - WHISPER_LANGUAGE=${WHISPER_LANGUAGE:-de}
-      - LLM_BASE_URL=${LLM_BASE_URL:-http://ollama:11434/v1}
-      - LLM_MODEL=${LLM_MODEL:-qwen3:8b}
-      - LLM_API_KEY=${LLM_API_KEY:-ollama}
-      # The local Ollama service below only provisions one model (OLLAMA_MODEL).
-      # The fine-tuned Gemma adapter is served by the LiteLLM hub in the cluster
-      # deployment, so the "Landtagstil" preset defaults to the same locally
-      # available model here to avoid failing on the first request. Set
-      # GEMMA_MODEL only if you have actually pulled that model into Ollama.
-      - GEMMA_MODEL=${GEMMA_MODEL:-${LLM_MODEL:-qwen3:8b}}
-      - LLM_DEFAULT_CONFIG=${LLM_DEFAULT_CONFIG:-standard}
+      - LLM_BASE_URL=${LLM_BASE_URL:-}
+      - LLM_MODEL=${LLM_MODEL:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
     volumes:
+      - ./data:/app/data
       - ./uploads:/app/uploads
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8010/health"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 120s # Reduced from 20 min - models are pre-loaded
-    depends_on:
-      - ollama
+      start_period: 120s
     restart: unless-stopped
 
-  ollama:
-    image: ollama/ollama:latest
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-      - ./scripts/ollama-entrypoint.sh:/ollama-entrypoint.sh:ro
-    environment:
-      - OLLAMA_MODEL=${LLM_MODEL:-qwen3:8b}
-    entrypoint: ["/bin/bash", "-c", "sed 's/\\r$//' /ollama-entrypoint.sh > /tmp/entrypoint.sh && /bin/bash /tmp/entrypoint.sh"]
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
-      interval: 10s
-      timeout: 5s
-      retries: 60
-      start_period: 300s # 5 min grace period for model download
-    restart: unless-stopped
-
-volumes:
-  ollama_data:
+secrets:
+  hf_token:
+    environment: HF_TOKEN

@@ -7,7 +7,7 @@ Setup:
 
 Configuration via environment variables:
 - HF_TOKEN: HuggingFace token for pyannote diarization (required)
-- WHISPER_MODEL: Whisper model size (default: large-v2)
+- WHISPER_MODEL: Whisper model size (default: large-v3-turbo)
 - WHISPER_DEVICE: Device to use - cuda/cpu (default: auto-detect)
 - WHISPER_BATCH_SIZE: Batch size for transcription (default: 16)
 - WHISPER_LANGUAGE: Language code (default: de)
@@ -43,7 +43,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # WhisperX configuration
-WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "large-v2")
+WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
 WHISPER_DEVICE = os.environ.get("WHISPER_DEVICE", "auto")
 WHISPER_BATCH_SIZE = int(os.environ.get("WHISPER_BATCH_SIZE", "16"))
 WHISPER_LANGUAGE = os.environ.get("WHISPER_LANGUAGE", "de")

@@ -19,17 +19,34 @@ param(
 
 $ErrorActionPreference = "Continue"
 
-# Docker images
-$FRONTEND_IMAGE = "ghcr.io/aihpi/pilotproject-protokollierungsassistenz/frontend:latest"
-$BACKEND_CPU_IMAGE = "ghcr.io/aihpi/pilotproject-protokollierungsassistenz/backend:cpu-latest"
-$BACKEND_GPU_IMAGE = "ghcr.io/aihpi/pilotproject-protokollierungsassistenz/backend:gpu-latest"
-$OLLAMA_IMAGE = "ollama/ollama:latest"
-$OLLAMA_MODEL = if ($env:LLM_MODEL) { $env:LLM_MODEL } else { "qwen3:8b" }
+# Get script directory
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location $ScriptDir
+
+# Read KEY=VALUE lines of an env file into the process environment
+function Import-EnvFile([string]$Path) {
+    if (-not (Test-Path $Path)) { return }
+    foreach ($line in Get-Content $Path) {
+        if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
+            [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], "Process")
+        }
+    }
+}
+
+# Non-secret configuration (.env) - created from .env.example on first start
+Import-EnvFile ".env"
+
+# Secrets (HF_TOKEN for the build, LLM_API_KEY at runtime) live outside the project
+$SECRETS_FILE = if ($env:SECRETS_FILE) { $env:SECRETS_FILE } else { Join-Path $env:USERPROFILE ".config\protokollierungsassistenz\secrets.env" }
+
+# Locally built Docker images (see docker-compose.yml)
+$FRONTEND_IMAGE = if ($env:FRONTEND_IMAGE) { $env:FRONTEND_IMAGE } else { "protokollierungsassistenz/frontend:local" }
+$BACKEND_CPU_IMAGE = if ($env:BACKEND_IMAGE) { $env:BACKEND_IMAGE } else { "protokollierungsassistenz/backend:cpu" }
+$BACKEND_GPU_IMAGE = if ($env:BACKEND_GPU_IMAGE) { $env:BACKEND_GPU_IMAGE } else { "protokollierungsassistenz/backend:gpu" }
 
 # Ports used by the application
-$PORT_FRONTEND = 3000
-$PORT_BACKEND = 8010
-$PORT_OLLAMA = 11434
+$PORT_FRONTEND = if ($env:PORT_FRONTEND) { $env:PORT_FRONTEND } else { 3000 }
+$PORT_BACKEND = if ($env:PORT_BACKEND) { $env:PORT_BACKEND } else { 8010 }
 
 # Global state
 $script:USE_GPU = $false
@@ -40,10 +57,6 @@ function Write-Info { Write-Host "[INFO] " -ForegroundColor Blue -NoNewline; Wri
 function Write-Success { Write-Host "[OK] " -ForegroundColor Green -NoNewline; Write-Host $args }
 function Write-Warn { Write-Host "[WARNUNG] " -ForegroundColor Yellow -NoNewline; Write-Host $args }
 function Write-Err { Write-Host "[FEHLER] " -ForegroundColor Red -NoNewline; Write-Host $args }
-
-# Get script directory
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $ScriptDir
 
 #######################################
 # Show help message
@@ -119,27 +132,6 @@ function Test-ImageExists {
 }
 
 #######################################
-# Check if Ollama model is downloaded
-#######################################
-function Test-OllamaModelExists {
-    $volumeName = (Split-Path -Leaf $ScriptDir) + "_ollama_data"
-
-    try {
-        $null = docker volume inspect $volumeName 2>&1
-        if ($LASTEXITCODE -eq 0) {
-            # Volume exists, assume model might be downloaded
-            $volumeInfo = docker system df -v 2>&1 | Select-String $volumeName
-            if ($volumeInfo -and $volumeInfo -notmatch "0B") {
-                return $true
-            }
-        }
-    } catch {
-        # Volume doesn't exist
-    }
-    return $false
-}
-
-#######################################
 # Smart disk space check
 #######################################
 function Test-DiskSpace {
@@ -150,23 +142,13 @@ function Test-DiskSpace {
     $script:MissingItems = @()
 
     if (-not (Test-ImageExists $BACKEND_CPU_IMAGE) -and -not (Test-ImageExists $BACKEND_GPU_IMAGE)) {
-        $requiredGB += 9
-        $script:MissingItems += "Backend-Image (~9GB)"
+        $requiredGB += 20
+        $script:MissingItems += "Backend-Image bauen (~15GB inkl. Build-Cache)"
     }
 
     if (-not (Test-ImageExists $FRONTEND_IMAGE)) {
         $requiredGB += 1
-        $script:MissingItems += "Frontend-Image (~1GB)"
-    }
-
-    if (-not (Test-ImageExists $OLLAMA_IMAGE)) {
-        $requiredGB += 2
-        $script:MissingItems += "Ollama-Image (~2GB)"
-    }
-
-    if (-not (Test-OllamaModelExists)) {
-        $requiredGB += 5
-        $script:MissingItems += "Sprachmodell (~5GB)"
+        $script:MissingItems += "Frontend-Image bauen (~1GB)"
     }
 
     # Get available disk space
@@ -178,12 +160,12 @@ function Test-DiskSpace {
     $availableGB = [math]::Floor($disk.FreeSpace / 1GB)
 
     if ($script:MissingItems.Count -eq 0) {
-        Write-Success "Alle Images bereits heruntergeladen"
+        Write-Success "Alle Images bereits gebaut"
         Write-Success "Verfuegbarer Speicherplatz: ${availableGB}GB (nur ~3GB benoetigt)"
         return $true
     }
 
-    Write-Host "  Noch herunterzuladen:"
+    Write-Host "  Noch zu bauen:"
     foreach ($item in $script:MissingItems) {
         Write-Host "    - $item"
     }
@@ -286,7 +268,7 @@ function Test-Ports {
     $conflictPorts = @()
 
     # Check each port (but ignore if our own containers are using them)
-    foreach ($port in @($PORT_FRONTEND, $PORT_BACKEND, $PORT_OLLAMA)) {
+    foreach ($port in @($PORT_FRONTEND, $PORT_BACKEND)) {
         if (Test-PortInUse $port) {
             # Check if it's our own Docker container
             $isOurContainer = $false
@@ -304,7 +286,7 @@ function Test-Ports {
     }
 
     if ($conflicts.Count -eq 0) {
-        Write-Success "Alle Ports verfuegbar ($PORT_FRONTEND, $PORT_BACKEND, $PORT_OLLAMA)"
+        Write-Success "Alle Ports verfuegbar ($PORT_FRONTEND, $PORT_BACKEND)"
         return $true
     }
 
@@ -432,6 +414,87 @@ function Test-ExistingInstallation {
     }
 
     return $true
+}
+
+#######################################
+# Ensure .env with the LLM endpoint exists
+#######################################
+function Set-EnvValue([string]$Key, [string]$Value) {
+    $lines = @(Get-Content ".env")
+    $found = $false
+    $lines = $lines | ForEach-Object {
+        if ($_ -match "^$Key=") { $found = $true; "$Key=$Value" } else { $_ }
+    }
+    if (-not $found) { $lines += "$Key=$Value" }
+    Set-Content -Path ".env" -Value $lines -Encoding UTF8
+}
+
+function Initialize-Config {
+    if (-not (Test-Path ".env")) {
+        Copy-Item ".env.example" ".env"
+        Write-Info ".env aus .env.example angelegt"
+    }
+    Import-EnvFile ".env"
+    if (-not $env:LLM_BASE_URL -or -not $env:LLM_MODEL -or $env:LLM_BASE_URL -eq "http://localhost:8080/v1") {
+        Write-Host ""
+        Write-Host "Das Sprachmodell (LLM) laeuft separat, z. B. in Ollama, vLLM oder Strata."
+        $url = Read-Host "URL des LLM-Endpunkts (OpenAI-kompatibel, z. B. http://192.168.1.10:8080/v1) [$($env:LLM_BASE_URL)]"
+        $model = Read-Host "Modellname [$($env:LLM_MODEL)]"
+        if ($url) { $env:LLM_BASE_URL = $url }
+        if ($model) { $env:LLM_MODEL = $model }
+        Set-EnvValue "LLM_BASE_URL" $env:LLM_BASE_URL
+        Set-EnvValue "LLM_MODEL" $env:LLM_MODEL
+    }
+    Write-Success "LLM: $($env:LLM_MODEL) @ $($env:LLM_BASE_URL)"
+}
+
+#######################################
+# Load secrets (HF_TOKEN, LLM_API_KEY)
+#######################################
+function Initialize-Secrets {
+    if (-not (Test-Path $SECRETS_FILE)) {
+        Write-Host ""
+        Write-Info "Geheimnisse werden in $SECRETS_FILE abgelegt."
+        Write-Host "  HF_TOKEN: Hugging-Face-Token mit akzeptierten Bedingungen fuer"
+        Write-Host "            pyannote/speaker-diarization-3.1 und pyannote/segmentation-3.0"
+        Write-Host "  LLM_API_KEY: Schluessel des LLM-Endpunkts (leer lassen, falls keiner noetig)"
+        $hf = Read-Host "HF_TOKEN" -AsSecureString
+        $key = Read-Host "LLM_API_KEY" -AsSecureString
+        $plainHf = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($hf))
+        $plainKey = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($key))
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $SECRETS_FILE) | Out-Null
+        Set-Content -Path $SECRETS_FILE -Value @("HF_TOKEN=$plainHf", "LLM_API_KEY=$plainKey") -Encoding UTF8
+        Write-Success "Geheimnisse gespeichert"
+    }
+    Import-EnvFile $SECRETS_FILE
+    if (-not $env:HF_TOKEN -and -not (Test-ImageExists $BACKEND_CPU_IMAGE) -and -not (Test-ImageExists $BACKEND_GPU_IMAGE)) {
+        Write-Err "HF_TOKEN fehlt in $SECRETS_FILE - wird zum Bauen des Backend-Images benoetigt."
+        return $false
+    }
+    return $true
+}
+
+#######################################
+# Check that the LLM endpoint answers
+#######################################
+function Test-LLM {
+    Write-Info "Ueberpruefe LLM-Endpunkt..."
+    $url = $env:LLM_BASE_URL.TrimEnd('/') + "/models"
+    try {
+        $resp = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 10 -Headers @{ Authorization = "Bearer $($env:LLM_API_KEY)" }
+        if ($resp.Content -match [regex]::Escape("`"$($env:LLM_MODEL)`"")) {
+            Write-Success "LLM erreichbar, Modell $($env:LLM_MODEL) vorhanden"
+        } else {
+            Write-Warn "LLM erreichbar, aber Modell $($env:LLM_MODEL) nicht in /models gelistet"
+        }
+    } catch {
+        $code = $_.Exception.Response.StatusCode.value__
+        if ($code -eq 401 -or $code -eq 403) {
+            Write-Warn "LLM erreichbar, aber der API-Schluessel wird abgelehnt (HTTP $code)."
+        } else {
+            Write-Warn "LLM-Endpunkt $($env:LLM_BASE_URL) nicht erreichbar. Zusammenfassungen funktionieren erst, wenn er laeuft."
+        }
+    }
 }
 
 #######################################
@@ -576,7 +639,7 @@ function Show-FailureDiagnostics {
     Write-Host ""
     Write-Host "2. Netzwerkprobleme"
     Write-Host "   -> Ueberpruefen Sie Ihre Internetverbindung"
-    Write-Host "   -> Versuchen Sie: docker compose pull"
+    Write-Host "   -> Der Build braucht Internetzugang (PyPI, Hugging Face)"
     Write-Host ""
     Write-Host "3. Docker-Ressourcen"
     Write-Host "   -> Docker Desktop -> Einstellungen -> Resources"
@@ -641,36 +704,35 @@ function Invoke-Start {
 
     Test-GPU
 
-    # Create uploads directory
+    Initialize-Config
+    if (-not (Initialize-Secrets)) {
+        Read-Host "Druecken Sie Enter zum Beenden"
+        exit 1
+    }
+    Test-LLM
+
+    # Runtime directories (sessions, settings, speaker profiles)
     New-Item -ItemType Directory -Force -Path "uploads" | Out-Null
+    New-Item -ItemType Directory -Force -Path "data" | Out-Null
 
     # Start the application
     Write-Host ""
     Write-Info "Starte die Anwendung..."
 
-    if ($script:MissingItems.Count -gt 0) {
-        Write-Host "Downloads koennen einige Minuten dauern."
-    }
+    Write-Host "Beim ersten Start werden die Images gebaut (15-40 Minuten)."
     Write-Host ""
 
-    # Always pull latest images to ensure municipalities get fixes
-    Write-Info "Pruefe auf Aktualisierungen..."
     if ($script:USE_GPU) {
-        docker compose -f docker-compose.yml -f docker-compose.gpu.yml pull 2>&1 | Out-Null
+        Write-Info "Baue und starte im GPU-Modus..."
+        docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
     } else {
-        docker compose pull 2>&1 | Out-Null
+        Write-Info "Baue und starte im CPU-Modus..."
+        docker compose up -d --build
     }
     if ($LASTEXITCODE -ne 0) {
-        Write-Warning "Konnte nicht auf Updates pruefen - verwende lokale Images"
-    }
-    Write-Host ""
-
-    if ($script:USE_GPU) {
-        Write-Info "Starte im GPU-Modus..."
-        docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
-    } else {
-        Write-Info "Starte im CPU-Modus..."
-        docker compose up -d
+        Write-Err "Build/Start fehlgeschlagen"
+        Read-Host "Druecken Sie Enter zum Beenden"
+        exit 1
     }
 
     $success = Wait-ForServices
@@ -732,11 +794,12 @@ function Show-Status {
         Write-Host "Frontend: Nicht erreichbar" -ForegroundColor Red
     }
 
+    Import-EnvFile $SECRETS_FILE
     try {
-        $response = Invoke-WebRequest -Uri "http://localhost:$PORT_OLLAMA/api/tags" -UseBasicParsing -TimeoutSec 2 -ErrorAction SilentlyContinue
-        Write-Host "Ollama: Erreichbar" -ForegroundColor Green
+        $null = Invoke-WebRequest -Uri ($env:LLM_BASE_URL.TrimEnd('/') + "/models") -UseBasicParsing -TimeoutSec 5 -Headers @{ Authorization = "Bearer $($env:LLM_API_KEY)" } -ErrorAction Stop
+        Write-Host "LLM ($($env:LLM_BASE_URL)): Erreichbar" -ForegroundColor Green
     } catch {
-        Write-Host "Ollama: Nicht erreichbar" -ForegroundColor Red
+        Write-Host "LLM ($($env:LLM_BASE_URL)): Nicht erreichbar" -ForegroundColor Red
     }
 
     Write-Host ""
@@ -778,8 +841,8 @@ function Invoke-Cleanup {
     Write-Host ""
     Write-Host "Folgendes wird entfernt:"
     Write-Host "  - Alle Docker-Container"
-    Write-Host "  - Alle Volumes (inkl. heruntergeladener Modelle)"
-    Write-Host "  - Hochgeladene Dateien bleiben erhalten (uploads/)"
+    Write-Host "  - Alle Volumes"
+    Write-Host "  - Sitzungen, Einstellungen und Sprecherprofile (data/) bleiben erhalten"
     Write-Host ""
     $response = Read-Host "Sind Sie sicher? (j/N)"
 

@@ -1,25 +1,15 @@
-# Docker Compose override for GPU deployment
-# Usage: docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+# Docker Compose override for NVIDIA GPUs (Turing up to Blackwell / RTX 50xx).
+# Usage: docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
 #
-# Requirements:
-# - NVIDIA GPU
-# - NVIDIA Container Toolkit (nvidia-docker2)
-# - Docker configured to use nvidia runtime
+# Requirements: NVIDIA driver >= 570, NVIDIA Container Toolkit.
 
 services:
   backend:
-    image: ghcr.io/aihpi/pilotproject-protokollierungsassistenz/backend:gpu-latest
+    image: ${BACKEND_GPU_IMAGE:-protokollierungsassistenz/backend:gpu}
+    build:
+      dockerfile: Dockerfile.gpu
     environment:
       - WHISPER_DEVICE=cuda
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
-
-  ollama:
     deploy:
       resources:
         reservations:

@@ -51,7 +51,7 @@ def summarize_segment(
         transcript_text: Full transcript text for this TOP
         model: LLM model to use (default: from env or qwen3:8b)
         system_prompt: Custom system prompt (default: prompt_llama.txt)
-        top_index: 1-based number of this TOP. Some prompts (e.g. prompt_gemma.txt)
+        top_index: 1-based number of this TOP. Some prompts
             format their heading as "## Zu TOP N:" and read N from the "TOP:" field,
             so the number must be carried into the prompt; numbering is stripped
             during extraction and can no longer be recovered from the title alone.

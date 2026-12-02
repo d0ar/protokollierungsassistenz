@@ -4,8 +4,7 @@ LLM configuration registry and prompt loading.
 Defines the named model configurations the frontend can switch between and loads
 their system prompts from .txt files in this directory. All configurations share
 the same OpenAI-compatible endpoint (LLM_BASE_URL / LLM_API_KEY, defined in
-summarize.py / extract_tops.py); they differ only in the model name and the
-system prompt.
+summarize.py / extract_tops.py).
 """
 
 import os
@@ -16,10 +15,8 @@ from typing import Optional
 
 _PROMPT_DIR = Path(__file__).parent
 
-# Default model names. Both configurations talk to the same server, so only the
-# model and the prompt differ between them.
+# Model served by the external OpenAI-compatible endpoint (LLM_BASE_URL).
 DEFAULT_MODEL = os.environ.get("LLM_MODEL", "qwen3:8b")
-GEMMA_MODEL = os.environ.get("GEMMA_MODEL", "gemma-4-31b")
 
 # Prompt files that are not tied to a single configuration.
 EXTRACTION_PROMPT_FILE = "prompt_extraction.txt"
@@ -60,18 +57,6 @@ _CONFIGS: dict[str, LLMConfig] = {
         model=DEFAULT_MODEL,
         prompt_file="prompt_llama.txt",
         prompt_editable=True,
-    ),
-    # prompt_gemma.txt is pinned to the gemma-4-31b LoRA adapter's training prompt
-    # (single source of truth: scripts/utils/prompt_summarize.txt in
-    # pilotproject-automatic-protocols; stripped sha256 46aa5c0b0587). Keep the two in
-    # sync — a different prompt degrades the fine-tuned output. See issue #6.
-    "gemma": LLMConfig(
-        id="gemma",
-        label="Landtagstil",
-        model=GEMMA_MODEL,
-        prompt_file="prompt_gemma.txt",
-        prompt_editable=False,
-        notes_file="notes_gemma.md",
     ),
 }
 
