@@ -1,105 +1,185 @@
 /**
- * Shared type definitions for the Protokollierungsassistenz
+ * Domain types. Terms follow CONTEXT.md (Sitzung, TOP, Satz, Absatz, Block, Zuordnung …).
  */
 
-// API Types
-export interface TranscriptLine {
+// ----- Backend data -----
+
+export interface Sentence {
+  id: string;
   speaker: string;
   text: string;
-  start: number;  // Start time in seconds
-  end: number;    // End time in seconds
+  start: number;
+  end: number;
 }
 
-export interface TranscriptionJob {
-  job_id: string;
-  status: 'pending' | 'processing' | 'completed' | 'failed';
+export type JobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+export interface Job {
+  id: string;
+  session_id: string;
+  kind: 'transcribe' | 'summarize';
+  params: Record<string, unknown>;
+  status: JobStatus;
   progress: number;
   message: string;
-  transcript?: TranscriptLine[];
-  audio_url?: string;  // URL to stream audio for playback
-  error?: string;
+  error: string | null;
+  result: Record<string, unknown> | null;
+  created_at: number;
+  started_at: number | null;
+  finished_at: number | null;
+  attempts: number;
+  queue_position: number | null;
 }
 
-export interface SummarizeRequest {
-  top_title: string;
-  lines: TranscriptLine[];
-}
-
-export interface SummarizeResponse {
-  summary: string;
-}
-
-// Component Props Types
-export interface LayoutProps {
-  children: React.ReactNode;
-  onSettingsClick?: () => void;
-}
-
-export interface StepIndicatorProps {
-  currentStep: number;
-}
-
-export interface LLMSettings {
-  configId: string;
-  model: string;
-  systemPrompt: string;
-}
-
-// Browser-safe model configuration, as returned by GET /api/llm-configs.
-export interface LLMConfigPublic {
+export interface Session {
   id: string;
-  label: string;
-  model: string;
-  prompt_editable: boolean;
-  system_prompt: string;
+  created_at: number;
+  updated_at: number;
+  title: string;
+  audio_filename: string;
+  audio_bytes: number;
+  duration_seconds: number | null;
+  invitation_filename: string | null;
+  has_invitation: boolean;
+  transcription_job_id: string | null;
+  sentence_count: number;
+  speaker_count: number;
+  top_count: number;
+  audio_url: string;
+  transcription: Job | null;
+  active_jobs: Job[];
 }
 
-export interface LLMConfigsResponse {
-  configs: LLMConfigPublic[];
-  default_id: string;
-  generic_prompt: string;
+export interface AgendaItem {
+  number: string;
+  title: string;
 }
 
-export interface UploadStepProps {
-  onNext: () => void;
-  audioFile: File | null;
-  setAudioFile: (file: File | null) => void;
-  tops: string[];
-  setTops: (tops: string[]) => void;
-  llmSettings?: LLMSettings;
+export interface ExtractResult {
+  items: AgendaItem[];
+  committee: string | null;
+  date: string | null;
 }
 
-export interface ProcessingStepProps {
-  progress: number;
-  status: string;
+export type SummaryMode = 'top' | 'generic';
+
+export interface SummarySnapshot {
+  text: string;
+  edited: boolean;
+  mode: SummaryMode;
+  prompt_hash: string | null;
+  input_fingerprint: string | null;
+  top_number: string | null;
+  top_title: string | null;
+  generated_at: number | null;
 }
 
-export interface AssignmentStepProps {
-  onNext: () => void;
-  onBack: () => void;
-  tops: string[];
-  transcript: TranscriptLine[];
-  assignments: (number | null)[];
-  setAssignments: (assignments: (number | null)[]) => void;
-  audioUrl?: string;  // URL to stream audio for playback
+export interface Summary extends SummarySnapshot {
+  status: 'generating' | 'done' | 'failed';
+  job_id: string | null;
+  error: string | null;
+  truncated: boolean;
+  duration_seconds: number | null;
+  model: string | null;
+  previous: SummarySnapshot | null;
+  job: Job | null;
+  live_text?: string;
+}
+
+export interface Settings {
+  prompt_top: string;
+  prompt_generic: string;
+  highlight_terms: string[];
+}
+
+export interface SettingsView {
+  settings: Settings;
+  defaults: Settings;
+  customized: Record<keyof Settings, boolean>;
+  prompt_hashes: Record<SummaryMode, string>;
+  llm_model: string;
+}
+
+export interface SpeakerProfile {
+  id: string;
+  name: string;
+  sample_count: number;
+  created_at: number;
+  updated_at: number;
+  last_used_at: number | null;
+}
+
+export interface SpeakerMatch {
+  profile_id: string;
+  name: string;
+  similarity: number;
+  decision: 'auto' | 'suggest';
+}
+
+export interface SessionSpeaker {
+  has_embedding: boolean;
+  linked_profile: SpeakerProfile | null;
+  match: SpeakerMatch | null;
+}
+
+// ----- Frontend working state (persisted as state.json, see docs/state-schema.md) -----
+
+export interface Top {
+  id: string;
+  number: string;
+  title: string;
+}
+
+export interface TrashItem {
+  top: Top;
+  /** id of the TOP that stood directly before it, null if it was the first */
+  previousTopId: string | null;
+  sentenceIds: string[];
+  deletedAt: number;
+}
+
+export interface ProtocolMeta {
+  committee?: string;
+  date?: string;
+  location?: string;
+}
+
+export interface WorkState {
+  version: 1;
+  tops: Top[];
+  trash: TrashItem[];
+  /** sentence id -> TOP id */
+  assignments: Record<string, string>;
   speakerNames: Record<string, string>;
-  setSpeakerNames: (names: Record<string, string>) => void;
+  /** speakers whose name was filled in automatically from a profile: speaker -> profile id */
+  autoNamed: Record<string, string>;
+  meta: ProtocolMeta;
+  invitationTops?: AgendaItem[];
+  /** "generic": no agenda, one implicit TOP for the whole conversation */
+  mode?: SummaryMode;
+  ui: { speakerOverlaySeen?: boolean };
 }
 
-export interface SummaryStepProps {
-  onBack: () => void;
-  tops: string[];
-  transcript: TranscriptLine[];
-  assignments: (number | null)[];
-  summaries: Record<number, string>;
-  setSummaries: (summaries: Record<number, string>) => void;
-  onRegenerateSummary: (topIndex: number) => Promise<void>;
-  isGenerating: boolean;
-  audioUrl?: string;  // URL to stream audio for playback
-  speakerNames: Record<string, string>;
+export const EMPTY_STATE: WorkState = {
+  version: 1,
+  tops: [],
+  trash: [],
+  assignments: {},
+  speakerNames: {},
+  autoNamed: {},
+  meta: {},
+  ui: {},
+};
+
+// ----- Derived -----
+
+export interface Paragraph {
+  speaker: string;
+  sentences: Sentence[];
+  start: number;
+  end: number;
 }
 
-// Color palette type for TOPs
 export interface TopColor {
   bg: string;
   border: string;

@@ -1,84 +1,19 @@
 """
-LLM configuration registry and prompt loading.
+Prompt files shipped with the backend (prompt_*.txt in this directory).
 
-Defines the named model configurations the frontend can switch between and loads
-their system prompts from .txt files in this directory. All configurations share
-the same OpenAI-compatible endpoint (LLM_BASE_URL / LLM_API_KEY, defined in
-summarize.py / extract_tops.py).
+The editable prompts live in the central settings (settings_store.py); these files
+are their defaults. The extraction prompt is curated and not user-editable.
 """
 
-import os
-from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional
 
 _PROMPT_DIR = Path(__file__).parent
 
-# Model served by the external OpenAI-compatible endpoint (LLM_BASE_URL).
-DEFAULT_MODEL = os.environ.get("LLM_MODEL", "qwen3:8b")
-
-# Prompt files that are not tied to a single configuration.
 EXTRACTION_PROMPT_FILE = "prompt_extraction.txt"
-GENERIC_PROMPT_FILE = "prompt_generic.txt"
 
 
 @lru_cache(maxsize=None)
 def load_prompt(name: str) -> str:
-    """Read a prompt or notes file from the backend directory (cached per process)."""
+    """Read a prompt file from the backend directory (cached per process)."""
     return (_PROMPT_DIR / name).read_text(encoding="utf-8").strip()
-
-
-@dataclass(frozen=True)
-class LLMConfig:
-    """A named model configuration the frontend can select by id."""
-
-    id: str
-    label: str
-    model: str
-    prompt_file: str
-    prompt_editable: bool
-    # Optional markdown shown to the user as "Hinweise zur Nutzung" for this config.
-    notes_file: Optional[str] = None
-
-    @property
-    def system_prompt(self) -> str:
-        return load_prompt(self.prompt_file)
-
-    @property
-    def usage_notes(self) -> Optional[str]:
-        return load_prompt(self.notes_file) if self.notes_file else None
-
-
-_CONFIGS: dict[str, LLMConfig] = {
-    "standard": LLMConfig(
-        id="standard",
-        label="Standard",
-        model=DEFAULT_MODEL,
-        prompt_file="prompt_llama.txt",
-        prompt_editable=True,
-    ),
-}
-
-DEFAULT_CONFIG_ID = os.environ.get("LLM_DEFAULT_CONFIG", "standard")
-
-# Fail fast at import time: /api/llm-configs advertises DEFAULT_CONFIG_ID and
-# get_config(None) dereferences it, so a mis-set LLM_DEFAULT_CONFIG must surface
-# as a startup error rather than a broken default on the first request.
-if DEFAULT_CONFIG_ID not in _CONFIGS:
-    raise RuntimeError(
-        f"Unknown LLM_DEFAULT_CONFIG '{DEFAULT_CONFIG_ID}'. "
-        f"Expected one of: {', '.join(_CONFIGS)}"
-    )
-
-
-def get_config(config_id: Optional[str]) -> LLMConfig:
-    """Resolve a config id. Empty/None -> default config; unknown -> KeyError."""
-    if not config_id:
-        return _CONFIGS[DEFAULT_CONFIG_ID]
-    return _CONFIGS[config_id]
-
-
-def list_configs() -> list[LLMConfig]:
-    """All configurations, in registration order, for the discovery endpoint."""
-    return list(_CONFIGS.values())

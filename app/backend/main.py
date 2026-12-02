@@ -18,7 +18,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, List, Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
@@ -28,7 +28,6 @@ import exports
 from extract_tops import extract_tops_from_pdf
 from llm_client import default_model
 from jobs import ACTIVE_STATES, JobContext, JobManager
-from llm_config import DEFAULT_CONFIG_ID, GENERIC_PROMPT_FILE, get_config, list_configs, load_prompt
 from sessions import (
     AUDIO_EXTENSIONS,
     MAX_STATE_BYTES,
@@ -40,8 +39,7 @@ from settings_store import SettingsError, SettingsStore, default_settings
 from speakers import ProfileNotFound, ProfileStore
 from summaries import SummaryStore, prompt_hash
 from storage import data_dir
-from summarize import stream_summary, summarize_segment, top_label
-from transcript import merge_paragraphs
+from summarize import stream_summary, top_label
 
 logging.basicConfig(
     level=logging.INFO,
@@ -311,46 +309,12 @@ def _create_session(audio: UploadFile, invitation: Optional[UploadFile]) -> dict
 # ----- Models -----
 
 
-class TranscriptLine(BaseModel):
-    speaker: str
-    text: str
-    start: float
-    end: float
-
-
-class TranscriptionJob(BaseModel):
-    """Legacy shape for the pre-session frontend (removed with the frontend rewrite)."""
-
-    job_id: str
-    status: str
-    progress: int
-    message: str
-    transcript: Optional[List[TranscriptLine]] = None
-    audio_url: Optional[str] = None
-    error: Optional[str] = None
-
-
-class SummarizeRequest(BaseModel):
-    top_title: str
-    lines: List[TranscriptLine]
-    top_index: Optional[int] = None
-    config_id: Optional[str] = None
-    model: Optional[str] = None
-    system_prompt: Optional[str] = None
-
-
-class SummarizeResponse(BaseModel):
-    summary: str
-    duration_seconds: float
-
-
 class AgendaItem(BaseModel):
     number: str
     title: str
 
 
 class ExtractTOPsResponse(BaseModel):
-    tops: List[str]  # titles only (legacy frontend)
     items: List[AgendaItem]
     committee: Optional[str] = None
     date: Optional[str] = None
@@ -386,20 +350,6 @@ class MergeProfileRequest(BaseModel):
     source_id: str
 
 
-class LLMConfigPublic(BaseModel):
-    id: str
-    label: str
-    model: str
-    prompt_editable: bool
-    system_prompt: str
-
-
-class LLMConfigsResponse(BaseModel):
-    configs: List[LLMConfigPublic]
-    default_id: str
-    generic_prompt: str
-
-
 class StateUpdate(BaseModel):
     revision: int
     state: Any
@@ -425,21 +375,6 @@ def health_check():
     if not getattr(app.state, "models_loaded", False):
         raise HTTPException(status_code=503, detail="Models not loaded yet - server starting up")
     return {"status": "healthy", "models_loaded": True, "version": app.version}
-
-
-@app.get("/api/llm-configs", response_model=LLMConfigsResponse)
-def get_llm_configs():
-    return LLMConfigsResponse(
-        configs=[
-            LLMConfigPublic(
-                id=cfg.id, label=cfg.label, model=cfg.model,
-                prompt_editable=cfg.prompt_editable, system_prompt=cfg.system_prompt,
-            )
-            for cfg in list_configs()
-        ],
-        default_id=DEFAULT_CONFIG_ID,
-        generic_prompt=load_prompt(GENERIC_PROMPT_FILE),
-    )
 
 
 # ----- Settings -----
@@ -922,89 +857,19 @@ def unlink_speaker_profile(session_id: str, speaker: str):
     return {"unlinked": speaker}
 
 
-# ----- Legacy endpoints for the pre-session frontend (removed in the frontend rewrite) -----
-
-
-@app.post("/api/transcribe", response_model=TranscriptionJob)
-def legacy_start_transcription(audio: UploadFile = File(...)):
-    meta = _create_session(audio, None)
-    return TranscriptionJob(job_id=meta["id"], status="pending", progress=0, message="Transkription gestartet")
-
-
-@app.get("/api/transcribe/{session_id}", response_model=TranscriptionJob)
-def legacy_transcription_status(session_id: str):
-    meta = _session_or_404(session_id)
-    job = _jobs().get(meta.get("transcription_job_id") or "")
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job nicht gefunden")
-    status = {"queued": "pending", "running": "processing"}.get(job.status, job.status)
-    transcript = None
-    if job.status == "completed":
-        sentences = (_store().read_transcript(session_id) or {}).get("sentences", [])
-        transcript = [TranscriptLine(**{k: p[k] for k in ("speaker", "text", "start", "end")})
-                      for p in merge_paragraphs(sentences)]
-    return TranscriptionJob(
-        job_id=session_id, status=status, progress=job.progress, message=job.message,
-        transcript=transcript, audio_url=f"/api/sessions/{session_id}/audio" if transcript else None,
-        error=job.error,
-    )
-
-
-# ----- LLM endpoints (blocking calls run in the threadpool, not on the event loop) -----
-
-
-@app.post("/api/summarize", response_model=SummarizeResponse)
-def generate_summary(request: SummarizeRequest):
-    if not request.lines:
-        raise HTTPException(status_code=400, detail="Keine Zeilen zum Zusammenfassen")
-
-    # "Name: utterance" lines, consecutive turns of one speaker merged, so relabelled
-    # speakers (several diarized ids mapped to one name) still give a clean prompt.
-    merged: list[list[str]] = []
-    for line in request.lines:
-        if merged and merged[-1][0] == line.speaker:
-            merged[-1][1] += " " + line.text
-        else:
-            merged.append([line.speaker, line.text])
-    text = "\n".join(f"{spk}: {txt}" if spk else txt for spk, txt in merged)
-
-    try:
-        cfg = get_config(request.config_id)
-    except KeyError:
-        raise HTTPException(status_code=400, detail="Unbekannte Modellkonfiguration")
-    model = request.model if (request.config_id is None and request.model) else cfg.model
-    system_prompt = request.system_prompt or cfg.system_prompt
-
-    try:
-        result = summarize_segment(
-            request.top_title, text, model=model, system_prompt=system_prompt, top_index=request.top_index,
-        )
-        return SummarizeResponse(summary=result.summary, duration_seconds=result.duration_seconds)
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=f"Fehler bei der Zusammenfassung: {e}")
+# ----- Agenda extraction (blocking LLM call runs in the threadpool, not on the event loop) -----
 
 
 @app.post("/api/extract-tops", response_model=ExtractTOPsResponse)
-def extract_tops_endpoint(
-    pdf: UploadFile = File(...),
-    config_id: Optional[str] = Form(None),
-    model: Optional[str] = Form(None),
-    system_prompt: Optional[str] = Form(None),
-):
-    """Extract TOPs from an invitation PDF with the curated extraction prompt."""
+def extract_tops_endpoint(pdf: UploadFile = File(...)):
+    """Extract TOPs from an uploaded invitation PDF with the curated extraction prompt."""
     _validate_pdf(pdf)
-    try:
-        cfg = get_config(config_id)
-    except KeyError:
-        raise HTTPException(status_code=400, detail="Unbekannte Modellkonfiguration")
-    resolved_model = model if (config_id is None and model) else cfg.model
-    resolved_prompt = system_prompt if (config_id is None and system_prompt) else None
 
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "einladung.pdf"
         with open(path, "wb") as f:
             shutil.copyfileobj(pdf.file, f, length=1024 * 1024)
-        result = _extract(path, resolved_model, resolved_prompt)
+        result = _extract(path)
     logger.info(f"Extracted {len(result.items)} TOPs from {pdf.filename}")
     return result
 
@@ -1016,7 +881,6 @@ def _extract(path: Path, model: Optional[str] = None, prompt: Optional[str] = No
         logger.error(f"TOP extraction failed: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Fehler bei der TOP-Extraktion: {e}")
     return ExtractTOPsResponse(
-        tops=[t["title"] for t in result["tops"]],
         items=[AgendaItem(**t) for t in result["tops"]],
         committee=result.get("committee"),
         date=result.get("date"),

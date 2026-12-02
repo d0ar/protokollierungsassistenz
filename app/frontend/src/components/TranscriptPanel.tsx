@@ -1,0 +1,152 @@
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useLocalStorage } from '../hooks/useLocalStorage';
+import { sentenceAt } from '../lib/transcript';
+import type { Sentence } from '../types';
+import AudioPlayer, { type AudioPlayerHandle } from './AudioPlayer';
+import { useTranscriptSearch } from '../hooks/useTranscriptSearch';
+import SearchBar from './SearchBar';
+import TranscriptView, { type TranscriptMode } from './TranscriptView';
+
+export interface TranscriptPanelHandle {
+  /** Scroll to a sentence; with remember=true a "back" chip returns to the old position. */
+  jumpTo: (sentenceId: string, remember?: boolean) => void;
+  playFrom: (time: number) => void;
+}
+
+interface TranscriptPanelProps {
+  title: ReactNode;
+  audioSrc: string;
+  sentences: Sentence[];
+  assignments: Record<string, string>;
+  topIndex: Record<string, number>;
+  speakerNames: Record<string, string>;
+  highlightTerms: string[];
+  /** localStorage key for the paragraph/sentence switch */
+  modeKey: string;
+  onUnitClick?: (sentenceIds: string[], unitIndex: number, e: MouseEvent, mode: TranscriptMode) => void;
+  headerExtra?: ReactNode;
+  emptyText?: string;
+}
+
+const TranscriptPanel = forwardRef<TranscriptPanelHandle, TranscriptPanelProps>(function TranscriptPanel(props, ref) {
+  const { sentences } = props;
+  const [mode, setMode] = useLocalStorage<TranscriptMode>(props.modeKey, 'paragraphs');
+  const [playing, setPlaying] = useState<string | null>(null);
+  const [follow, setFollow] = useState(true);
+  const [back, setBack] = useState<number | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const player = useRef<AudioPlayerHandle>(null);
+  const search = useTranscriptSearch(sentences);
+
+  const scrollToSid = useCallback((sid: string, smooth = true) => {
+    const el = list.current?.querySelector<HTMLElement>(`[data-sid="${CSS.escape(sid)}"]`);
+    el?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'center' });
+  }, []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      jumpTo: (sid, remember = false) => {
+        if (remember && list.current) setBack(list.current.scrollTop);
+        setFollow(false);
+        scrollToSid(sid);
+      },
+      playFrom: (t) => player.current?.playFrom(t),
+    }),
+    [scrollToSid],
+  );
+
+  // current search hit into view
+  const { currentMatch } = search;
+  const navRequested = useRef(false);
+  useEffect(() => {
+    if (currentMatch && navRequested.current) {
+      setFollow(false);
+      scrollToSid(currentMatch.sentenceId);
+    }
+  }, [currentMatch, scrollToSid]);
+
+  const onTime = useCallback(
+    (t: number) => {
+      const i = sentenceAt(sentences, t);
+      const sid = i >= 0 ? sentences[i]!.id : null;
+      setPlaying((prev) => (prev === sid ? prev : sid));
+    },
+    [sentences],
+  );
+
+  // follow playback
+  useEffect(() => {
+    if (follow && playing) scrollToSid(playing);
+  }, [playing, follow, scrollToSid]);
+
+  return (
+    <div className="h-full min-h-0 flex flex-col bg-white rounded-lg border border-gray-200 overflow-hidden">
+      <div className="px-3 py-2 border-b border-gray-200 bg-gray-50 space-y-2">
+        <div className="flex items-center gap-2 flex-wrap pr-6">
+          <h3 className="font-medium text-gray-900 text-sm mr-auto">{props.title}</h3>
+          {props.headerExtra}
+          <div className="flex rounded-lg border border-gray-300 overflow-hidden text-xs" role="group" aria-label="Ansicht">
+            {(['paragraphs', 'sentences'] as const).map((m) => (
+              <button
+                key={m}
+                onClick={() => setMode(m)}
+                className={`px-2 py-1 ${mode === m ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-100'}`}
+                aria-pressed={mode === m}
+              >
+                {m === 'paragraphs' ? 'Absätze' : 'Sätze'}
+              </button>
+            ))}
+          </div>
+          <SearchBar search={search} onNavigate={() => (navRequested.current = true)} />
+        </div>
+        <AudioPlayer ref={player} src={props.audioSrc} onTimeUpdate={onTime} />
+      </div>
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        {(back !== null || !follow) && (
+          <div className="absolute top-2 right-4 z-10 flex gap-2">
+            {back !== null && (
+              <button
+                onClick={() => {
+                  if (list.current) list.current.scrollTo({ top: back, behavior: 'smooth' });
+                  setBack(null);
+                }}
+                className="px-3 py-1 text-xs bg-gray-800 text-white rounded-full shadow hover:bg-gray-700"
+              >
+                ↩ Zurück zur vorherigen Stelle
+              </button>
+            )}
+            {!follow && playing && (
+              <button
+                onClick={() => setFollow(true)}
+                className="px-3 py-1 text-xs bg-blue-600 text-white rounded-full shadow hover:bg-blue-700"
+              >
+                ▶ Wiedergabe folgen
+              </button>
+            )}
+          </div>
+        )}
+        <TranscriptView
+          ref={list}
+          sentences={sentences}
+          mode={mode}
+          assignments={props.assignments}
+          topIndex={props.topIndex}
+          speakerNames={props.speakerNames}
+          highlightTerms={props.highlightTerms}
+          matches={search.matches}
+          currentMatch={search.currentMatch}
+          playingSentenceId={playing}
+          onUnitClick={props.onUnitClick ? (ids, idx, e) => props.onUnitClick!(ids, idx, e, mode) : undefined}
+          onPlay={(s) => {
+            setFollow(true);
+            player.current?.playFrom(s.start);
+          }}
+          emptyText={props.emptyText}
+        />
+      </div>
+    </div>
+  );
+});
+
+export default TranscriptPanel;

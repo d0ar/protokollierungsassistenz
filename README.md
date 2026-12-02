@@ -221,6 +221,31 @@ docker compose down -v
 
 ---
 
+## Denkmodus des Sprachmodells / LLM thinking mode
+
+Reasoning models such as Qwen3 "think" before answering. The thinking tokens count
+against `LLM_MAX_TOKENS` and delay the first visible text. Measured on an RTX 5090
+test setup (Strata, `qwen3.8-flash-next-iq3_s`, 15 minutes of a real council session,
+128 sentences):
+
+| Thinking | first text after | finished after |
+|----------|------------------|----------------|
+| on       | 27 s             | 29 s           |
+| off      | 2 s              | 6 s            |
+
+The summaries were of comparable quality. **Current setting: thinking off**, set in `.env`:
+
+```bash
+LLM_EXTRA_BODY='{"chat_template_kwargs": {"enable_thinking": false}}'
+```
+
+Remove the line (or leave it empty) to let the model think again. The parameter is
+understood by vLLM, llama.cpp-based servers and Strata; other servers may ignore it.
+
+Reasoning-Modelle wie Qwen3 „denken“ vor der Antwort. Auf dem Testsystem ist das
+Denken **ausgeschaltet** (siehe oben): erster Text nach 2 s statt 27 s bei vergleichbarer
+Qualität. Zum Wieder-Einschalten die Zeile `LLM_EXTRA_BODY` aus der `.env` entfernen.
+
 ## GPU Mode (Windows/Linux)
 
 1. Install NVIDIA driver ≥ 570 and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html)

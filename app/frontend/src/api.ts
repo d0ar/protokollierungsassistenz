@@ -1,186 +1,66 @@
 /**
- * API client for the Protokollierungsassistenz backend
+ * API client for the Protokollierungsassistenz backend.
  */
 
 import type {
-  TranscriptLine,
-  TranscriptionJob,
-  LLMConfigsResponse,
-} from "./types";
+  ExtractResult,
+  Job,
+  Sentence,
+  Session,
+  SessionSpeaker,
+  Settings,
+  SettingsView,
+  SpeakerProfile,
+  Summary,
+  SummaryMode,
+  WorkState,
+} from './types';
 
-const API_BASE = import.meta.env.VITE_API_URL || "";
+export const API_BASE = import.meta.env.VITE_API_URL || '';
 
-/**
- * Start a transcription job by uploading an audio file.
- */
-export async function startTranscription(
-  audioFile: File
-): Promise<TranscriptionJob> {
-  const formData = new FormData();
-  formData.append("audio", audioFile);
-
-  const response = await fetch(`${API_BASE}/api/transcribe`, {
-    method: "POST",
-    body: formData,
-  });
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.detail || "Fehler beim Starten der Transkription");
+export class ApiError extends Error {
+  status: number;
+  detail: unknown;
+  constructor(status: number, message: string, detail?: unknown) {
+    super(message);
+    this.status = status;
+    this.detail = detail;
   }
-
-  return response.json();
 }
 
-/**
- * Get the status of a transcription job.
- */
-export async function getTranscriptionStatus(
-  jobId: string
-): Promise<TranscriptionJob> {
-  const response = await fetch(`${API_BASE}/api/transcribe/${jobId}`);
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.detail || "Fehler beim Abrufen des Status");
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, init);
+  } catch {
+    throw new ApiError(0, 'Backend nicht erreichbar');
   }
-
-  return response.json();
-}
-
-/**
- * Poll for transcription completion.
- * Returns the full TranscriptionJob including audio_url for playback.
- */
-export async function pollTranscription(
-  jobId: string,
-  onProgress?: (progress: number, message: string) => void
-): Promise<TranscriptionJob> {
-  while (true) {
-    const status = await getTranscriptionStatus(jobId);
-
-    if (onProgress) {
-      onProgress(status.progress, status.message);
+  if (!response.ok) {
+    let detail: unknown = undefined;
+    try {
+      detail = (await response.json()).detail;
+    } catch {
+      /* no JSON body */
     }
-
-    if (status.status === "completed") {
-      return status;
-    }
-
-    if (status.status === "failed") {
-      throw new Error(status.error || "Transkription fehlgeschlagen");
-    }
-
-    // Wait before polling again
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const message =
+      typeof detail === 'string'
+        ? detail
+        : detail && typeof detail === 'object' && 'message' in detail
+          ? String((detail as { message: unknown }).message)
+          : `Fehler ${response.status}`;
+    throw new ApiError(response.status, message, detail);
   }
+  return response.json() as Promise<T>;
 }
 
-/**
- * Options for summary generation.
- */
-export interface SummarizeOptions {
-  configId?: string;
-  model?: string;
-  systemPrompt?: string;
-  // 1-based TOP number. Carried into the prompt so configs whose prompt builds a
-  // "## Zu TOP N:" heading (e.g. the Gemma preset) can recover N.
-  topIndex?: number;
+function json(method: string, body: unknown): RequestInit {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
 
-/**
- * Result from summary generation including timing.
- */
-export interface SummarizeResult {
-  summary: string;
-  durationSeconds: number;
-}
+// ----- Health -----
 
-/**
- * Generate a summary for a TOP segment.
- */
-export async function generateSummary(
-  topTitle: string,
-  lines: TranscriptLine[],
-  options?: SummarizeOptions
-): Promise<SummarizeResult> {
-  const response = await fetch(`${API_BASE}/api/summarize`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      top_title: topTitle,
-      lines: lines,
-      top_index: options?.topIndex,
-      config_id: options?.configId,
-      model: options?.model,
-      system_prompt: options?.systemPrompt,
-    }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.detail || "Fehler bei der Zusammenfassung");
-  }
-
-  const data = await response.json();
-  return {
-    summary: data.summary,
-    durationSeconds: data.duration_seconds,
-  };
-}
-
-/**
- * Options for TOP extraction from PDF.
- */
-export interface ExtractTOPsOptions {
-  configId?: string;
-  model?: string;
-  systemPrompt?: string;
-}
-
-/**
- * Extract TOPs (agenda items) from a PDF meeting invitation.
- */
-export async function extractTOPsFromPDF(
-  pdfFile: File,
-  options?: ExtractTOPsOptions
-): Promise<string[]> {
-  const formData = new FormData();
-  formData.append("pdf", pdfFile);
-
-  // Add optional parameters as form fields
-  if (options?.configId) {
-    formData.append("config_id", options.configId);
-  }
-  if (options?.model) {
-    formData.append("model", options.model);
-  }
-  if (options?.systemPrompt) {
-    formData.append("system_prompt", options.systemPrompt);
-  }
-
-  const response = await fetch(`${API_BASE}/api/extract-tops`, {
-    method: "POST",
-    body: formData,
-  });
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.detail || "Fehler beim Extrahieren der TOPs");
-  }
-
-  const data = await response.json();
-  return data.tops;
-}
-
-/**
- * Check if the backend is available.
- */
 export async function checkBackendHealth(): Promise<boolean> {
   try {
-    console.log("Checking backend health at", API_BASE || "(relative)");
     const response = await fetch(`${API_BASE}/health`);
     return response.ok;
   } catch {
@@ -188,15 +68,115 @@ export async function checkBackendHealth(): Promise<boolean> {
   }
 }
 
-/**
- * Fetch the selectable model configurations from the backend.
- */
-export async function getLLMConfigs(): Promise<LLMConfigsResponse> {
-  const response = await fetch(`${API_BASE}/api/llm-configs`);
+// ----- Sessions -----
 
-  if (!response.ok) {
-    throw new Error("Fehler beim Laden der Modellkonfigurationen");
-  }
+export const listSessions = () =>
+  request<{ sessions: Session[]; retention_days: number }>('/api/sessions');
 
-  return response.json();
+export const getSession = (id: string) => request<Session>(`/api/sessions/${id}`);
+
+export function createSession(audio: File, invitation: File | null): Promise<Session> {
+  const form = new FormData();
+  form.append('audio', audio);
+  if (invitation) form.append('invitation', invitation);
+  return request<Session>('/api/sessions', { method: 'POST', body: form });
 }
+
+export const deleteSession = (id: string) =>
+  request<{ deleted: string }>(`/api/sessions/${id}`, { method: 'DELETE' });
+
+export const getTranscript = (id: string) =>
+  request<{ sentences: Sentence[] }>(`/api/sessions/${id}/transcript`);
+
+export const audioUrl = (id: string) => `${API_BASE}/api/sessions/${id}/audio`;
+
+export function uploadInvitation(id: string, pdf: File): Promise<Session> {
+  const form = new FormData();
+  form.append('invitation', pdf);
+  return request<Session>(`/api/sessions/${id}/invitation`, { method: 'PUT', body: form });
+}
+
+export const extractSessionTops = (id: string) =>
+  request<ExtractResult>(`/api/sessions/${id}/extract-tops`, { method: 'POST' });
+
+// ----- Working state -----
+
+export const getState = (id: string) =>
+  request<{ revision: number; state: WorkState | null }>(`/api/sessions/${id}/state`);
+
+export const putState = (id: string, revision: number, state: WorkState, keepalive = false) =>
+  request<{ revision: number }>(`/api/sessions/${id}/state`, {
+    ...json('PUT', { revision, state }),
+    keepalive,
+  });
+
+// ----- Summaries -----
+
+export const listSummaries = (id: string) =>
+  request<{ summaries: Record<string, Summary> }>(`/api/sessions/${id}/summaries`);
+
+export interface GenerateRequest {
+  mode: SummaryMode;
+  top_number: string | null;
+  top_title: string;
+  lines: { speaker: string; text: string }[];
+  input_fingerprint: string;
+}
+
+export const generateSummary = (id: string, topId: string, body: GenerateRequest) =>
+  request<Summary>(`/api/sessions/${id}/summaries/${topId}/generate`, json('POST', body));
+
+export const editSummary = (id: string, topId: string, text: string) =>
+  request<Summary>(`/api/sessions/${id}/summaries/${topId}`, json('PUT', { text }));
+
+export const restoreSummary = (id: string, topId: string) =>
+  request<Summary>(`/api/sessions/${id}/summaries/${topId}/restore`, { method: 'POST' });
+
+export const cancelSummary = (id: string, topId: string) =>
+  request<{ cancelled: string }>(`/api/sessions/${id}/summaries/${topId}/cancel`, { method: 'POST' });
+
+// ----- Exports (plain links, the browser downloads) -----
+
+export const exportUrls = (id: string) => ({
+  topAudio: (topId: string) => `${API_BASE}/api/sessions/${id}/export/audio/${topId}`,
+  audioZip: `${API_BASE}/api/sessions/${id}/export/audio.zip`,
+  protocol: (fmt: 'docx' | 'md' | 'txt') => `${API_BASE}/api/sessions/${id}/export/protocol.${fmt}`,
+});
+
+// ----- Settings -----
+
+export const getSettings = () => request<SettingsView>('/api/settings');
+
+export const putSettings = (changes: Partial<Settings> & { reset?: (keyof Settings)[] }) =>
+  request<SettingsView>('/api/settings', json('PUT', changes));
+
+// ----- Speakers -----
+
+export const getSessionSpeakers = (id: string) =>
+  request<{ speakers: Record<string, SessionSpeaker> }>(`/api/sessions/${id}/speakers`);
+
+export const saveSpeakerProfile = (
+  id: string,
+  speaker: string,
+  body: { name?: string; profile_id?: string },
+) => request<SpeakerProfile>(`/api/sessions/${id}/speakers/${speaker}/profile`, json('POST', body));
+
+export const unlinkSpeakerProfile = (id: string, speaker: string) =>
+  request<{ unlinked: string }>(`/api/sessions/${id}/speakers/${speaker}/profile`, { method: 'DELETE' });
+
+export const listProfiles = () => request<{ profiles: SpeakerProfile[] }>('/api/speaker-profiles');
+
+export const renameProfile = (profileId: string, name: string) =>
+  request<SpeakerProfile>(`/api/speaker-profiles/${profileId}`, json('PATCH', { name }));
+
+export const deleteProfile = (profileId: string) =>
+  request<{ deleted: string }>(`/api/speaker-profiles/${profileId}`, { method: 'DELETE' });
+
+export const mergeProfiles = (targetId: string, sourceId: string) =>
+  request<SpeakerProfile>(`/api/speaker-profiles/${targetId}/merge`, json('POST', { source_id: sourceId }));
+
+// ----- Jobs / events -----
+
+export const cancelJob = (jobId: string) => request<Job>(`/api/jobs/${jobId}/cancel`, { method: 'POST' });
+
+export const eventsUrl = (id: string) => `${API_BASE}/api/sessions/${id}/events`;

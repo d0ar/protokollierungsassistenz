@@ -1,164 +1,203 @@
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { formatTime } from '../lib/transcript';
+
+export interface AudioPlayerHandle {
+  /** Jump to time and start playing (until paused). */
+  playFrom: (time: number) => void;
+  /** Play [start, end] and stop automatically; every call restarts, even for the same segment. */
+  playSegment: (start: number, end: number) => void;
+  stop: () => void;
+}
 
 interface AudioPlayerProps {
-  audioUrl: string;
-  currentTime?: number;
+  src: string;
   onTimeUpdate?: (time: number) => void;
+  /** Fires when a segment started with playSegment ends or is interrupted. */
+  onSegmentEnd?: () => void;
+  compact?: boolean;
 }
 
-function formatTime(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
-}
+const RATES = [0.75, 1, 1.25, 1.5, 2] as const;
 
-export default function AudioPlayer({
-  audioUrl,
-  currentTime,
-  onTimeUpdate,
-}: AudioPlayerProps) {
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
+/**
+ * Audio player controlled imperatively (requirement 10). The old player reacted to a
+ * changed `currentTime` prop, so asking for the same position twice (e.g. the same
+ * speaker sample after pressing stop) did nothing. Here every call acts.
+ */
+const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(function AudioPlayer(
+  { src, onTimeUpdate, onSegmentEnd, compact = false },
+  ref,
+) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const stopAt = useRef<number | null>(null);
+  const raf = useRef<number | null>(null);
+  // every start() bumps the generation; late play() promises of older calls are ignored
+  const generation = useRef(0);
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [internalTime, setInternalTime] = useState(0);
-  const [playbackRate, setPlaybackRate] = useState(1);
-
-  // Handle external seek requests (e.g., when user clicks a transcript line)
+  const [rate, setRate] = useState(1);
+  const onSegmentEndRef = useRef(onSegmentEnd);
   useEffect(() => {
-    if (currentTime !== undefined && audioRef.current) {
-      audioRef.current.currentTime = currentTime;
-    }
-  }, [currentTime]);
+    onSegmentEndRef.current = onSegmentEnd;
+  });
 
-  const handleTimeUpdate = useCallback(() => {
-    if (audioRef.current) {
-      setInternalTime(audioRef.current.currentTime);
-      onTimeUpdate?.(audioRef.current.currentTime);
-    }
-  }, [onTimeUpdate]);
+  const endSegment = useCallback(() => {
+    if (stopAt.current === null) return;
+    stopAt.current = null;
+    if (raf.current !== null) cancelAnimationFrame(raf.current);
+    raf.current = null;
+    onSegmentEndRef.current?.();
+  }, []);
 
-  const handleLoadedMetadata = () => {
-    if (audioRef.current) {
-      setDuration(audioRef.current.duration);
-    }
-  };
-
-  const togglePlayPause = () => {
-    if (audioRef.current) {
-      if (isPlaying) {
-        audioRef.current.pause();
-      } else {
-        audioRef.current.play();
+  // precise stop: check every frame while a segment plays (timeupdate is only ~4 Hz)
+  const watch = useCallback(() => {
+    const tick = () => {
+      const el = audio.current;
+      if (!el || stopAt.current === null) return;
+      if (el.currentTime >= stopAt.current) {
+        el.pause();
+        endSegment();
+        return;
       }
-      setIsPlaying(!isPlaying);
+      raf.current = requestAnimationFrame(tick);
+    };
+    tick();
+  }, [endSegment]);
+
+  const start = useCallback(
+    (from: number, until: number | null) => {
+      const el = audio.current;
+      if (!el) return;
+      // replace a running segment silently: the caller already knows what plays next
+      stopAt.current = null;
+      if (raf.current !== null) cancelAnimationFrame(raf.current);
+      raf.current = null;
+      const gen = ++generation.current;
+      const go = () => {
+        if (gen !== generation.current) return;
+        el.currentTime = from;
+        stopAt.current = until;
+        el.play()
+          .then(() => {
+            if (gen === generation.current && stopAt.current !== null) watch();
+          })
+          .catch(() => {
+            // blocked or interrupted; only relevant if no newer call took over
+            if (gen === generation.current) endSegment();
+          });
+      };
+      if (el.readyState >= 1) go();
+      else {
+        el.addEventListener('loadedmetadata', go, { once: true });
+        el.load();
+      }
+    },
+    [endSegment, watch],
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      playFrom: (t) => start(t, null),
+      playSegment: (s, e) => start(s, e),
+      stop: () => {
+        audio.current?.pause();
+        endSegment();
+      },
+    }),
+    [start, endSegment],
+  );
+
+  useEffect(() => () => {
+    if (raf.current !== null) cancelAnimationFrame(raf.current);
+  }, []);
+
+  const toggle = () => {
+    const el = audio.current;
+    if (!el) return;
+    if (el.paused) void el.play().catch(() => undefined);
+    else {
+      el.pause();
+      endSegment();
     }
   };
 
-  const handleSeekBar = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const newTime = parseFloat(e.target.value);
-    if (audioRef.current) {
-      audioRef.current.currentTime = newTime;
-      setInternalTime(newTime);
-    }
+  const skip = (delta: number) => {
+    const el = audio.current;
+    if (el) el.currentTime = Math.max(0, Math.min(el.duration || 0, el.currentTime + delta));
   };
 
-  const skipBackward = () => {
-    if (audioRef.current) {
-      audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime - 10);
-    }
-  };
-
-  const skipForward = () => {
-    if (audioRef.current) {
-      audioRef.current.currentTime = Math.min(duration, audioRef.current.currentTime + 10);
-    }
-  };
-
-  const changePlaybackRate = () => {
-    const rates = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
-    const currentIndex = rates.indexOf(playbackRate as typeof rates[number]);
-    const nextIndex = (currentIndex + 1) % rates.length;
-    const nextRate = rates[nextIndex] ?? 1;
-    setPlaybackRate(nextRate);
-    if (audioRef.current) {
-      audioRef.current.playbackRate = nextRate;
-    }
+  const cycleRate = () => {
+    const next = RATES[(RATES.indexOf(rate as (typeof RATES)[number]) + 1) % RATES.length] ?? 1;
+    setRate(next);
+    if (audio.current) audio.current.playbackRate = next;
   };
 
   return (
-    <div className="bg-gray-100 rounded-lg p-3 flex items-center gap-3">
+    <div className={`flex items-center gap-2 ${compact ? '' : 'bg-gray-100 rounded-lg p-2'}`}>
       <audio
-        ref={audioRef}
-        src={audioUrl}
-        onTimeUpdate={handleTimeUpdate}
-        onLoadedMetadata={handleLoadedMetadata}
-        onPlay={() => setIsPlaying(true)}
-        onPause={() => setIsPlaying(false)}
-        onEnded={() => setIsPlaying(false)}
+        ref={audio}
+        src={src}
         preload="metadata"
+        onTimeUpdate={(e) => {
+          const t = e.currentTarget.currentTime;
+          setTime(t);
+          onTimeUpdate?.(t);
+        }}
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+        onPlay={() => setPlaying(true)}
+        onPause={() => {
+          setPlaying(false);
+          endSegment();
+        }}
+        onEnded={() => {
+          setPlaying(false);
+          endSegment();
+        }}
       />
-
-      {/* Skip backward button */}
+      {!compact && (
+        <button onClick={() => skip(-10)} className="p-1.5 hover:bg-gray-200 rounded-full text-gray-600" title="10 Sekunden zurück">
+          ⏪
+        </button>
+      )}
       <button
-        onClick={skipBackward}
-        className="p-2 hover:bg-gray-200 rounded-full text-gray-600"
-        title="10 Sekunden zurueck"
+        onClick={toggle}
+        className="w-9 h-9 shrink-0 bg-blue-600 text-white rounded-full hover:bg-blue-700 flex items-center justify-center"
+        title={playing ? 'Pause' : 'Abspielen'}
+        aria-label={playing ? 'Pause' : 'Abspielen'}
       >
-        <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-          <path d="M8.445 14.832A1 1 0 0010 14v-2.798l5.445 3.63A1 1 0 0017 14V6a1 1 0 00-1.555-.832L10 8.798V6a1 1 0 00-1.555-.832l-6 4a1 1 0 000 1.664l6 4z" />
-        </svg>
+        {playing ? '❚❚' : '▶'}
       </button>
-
-      {/* Play/Pause button */}
-      <button
-        onClick={togglePlayPause}
-        className="p-2 bg-blue-600 text-white rounded-full hover:bg-blue-700 w-10 h-10 flex items-center justify-center"
-      >
-        {isPlaying ? (
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-            <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zM7 8a1 1 0 012 0v4a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v4a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" />
-          </svg>
-        ) : (
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-            <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clipRule="evenodd" />
-          </svg>
-        )}
-      </button>
-
-      {/* Skip forward button */}
-      <button
-        onClick={skipForward}
-        className="p-2 hover:bg-gray-200 rounded-full text-gray-600"
-        title="10 Sekunden vor"
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-          <path d="M4.555 5.168A1 1 0 003 6v8a1 1 0 001.555.832L10 11.202V14a1 1 0 001.555.832l6-4a1 1 0 000-1.664l-6-4A1 1 0 0010 6v2.798l-5.445-3.63z" />
-        </svg>
-      </button>
-
-      {/* Time display */}
-      <span className="text-sm text-gray-600 w-24 text-center">
-        {formatTime(internalTime)} / {formatTime(duration)}
+      {!compact && (
+        <button onClick={() => skip(10)} className="p-1.5 hover:bg-gray-200 rounded-full text-gray-600" title="10 Sekunden vor">
+          ⏩
+        </button>
+      )}
+      <span className="text-xs text-gray-600 tabular-nums whitespace-nowrap">
+        {formatTime(time)} / {formatTime(duration)}
       </span>
-
-      {/* Progress bar */}
       <input
         type="range"
         min={0}
         max={duration || 0}
-        value={internalTime}
-        onChange={handleSeekBar}
-        className="flex-1 h-2 bg-gray-300 rounded-lg appearance-none cursor-pointer accent-blue-600"
+        step={0.1}
+        value={time}
+        onChange={(e) => {
+          const t = parseFloat(e.target.value);
+          if (audio.current) audio.current.currentTime = t;
+          setTime(t);
+        }}
+        className="flex-1 min-w-16 h-2 accent-blue-600 cursor-pointer"
+        aria-label="Position"
       />
-
-      {/* Playback rate button */}
-      <button
-        onClick={changePlaybackRate}
-        className="px-2 py-1 text-sm bg-gray-200 rounded hover:bg-gray-300 min-w-[3rem]"
-        title="Wiedergabegeschwindigkeit"
-      >
-        {playbackRate}x
-      </button>
+      {!compact && (
+        <button onClick={cycleRate} className="px-2 py-1 text-xs bg-gray-200 rounded hover:bg-gray-300 tabular-nums" title="Wiedergabegeschwindigkeit">
+          {rate}×
+        </button>
+      )}
     </div>
   );
-}
+});
+
+export default AudioPlayer;

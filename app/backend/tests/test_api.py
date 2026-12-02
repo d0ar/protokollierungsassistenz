@@ -122,17 +122,6 @@ def test_settings_defaults_update_and_reset(client):
     assert r.json()["settings"]["highlight_terms"] == ["Haushalt", "Bebauungsplan Nr. 12"]
 
 
-def test_legacy_endpoints_still_serve_old_frontend(client, audio_bytes):
-    r = client.post("/api/transcribe", files={"audio": ("a.mp3", audio_bytes, "audio/mpeg")})
-    sid = r.json()["job_id"]
-    status = wait_for(lambda: (j := client.get(f"/api/transcribe/{sid}").json())["status"] == "completed" and j)
-    assert [(l["speaker"], l["text"]) for l in status["transcript"]] == [
-        ("SPEAKER_00", "Ich eröffne die Sitzung. Wir kommen zu TOP 1."),
-        ("SPEAKER_01", "Keine Einwände."),
-    ]
-    assert status["audio_url"] == f"/api/sessions/{sid}/audio"
-
-
 def test_retention_purges_old_sessions(client, audio_bytes, data_dir):
     import main
 

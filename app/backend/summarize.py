@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Iterable, Optional
 
-from llm_client import chat_completion, stream_chat
+from llm_client import stream_chat
 
 
 @dataclass
@@ -68,22 +68,3 @@ def stream_summary(
         on_thinking=on_thinking,
     )
     return SummarizationResult(text, time.time() - start, finish_reason)
-
-
-def summarize_segment(
-    top_title: str,
-    transcript_text: str,
-    model: Optional[str] = None,
-    system_prompt: Optional[str] = None,
-    top_index: Optional[int] = None,
-) -> SummarizationResult:
-    """Blocking variant for the legacy /api/summarize endpoint."""
-    from llm_config import load_prompt
-
-    start = time.time()
-    label = top_label(str(top_index) if top_index is not None else None, top_title)
-    summary = chat_completion(
-        build_messages(system_prompt or load_prompt("prompt_llama.txt"), label, transcript_text),
-        model=model,
-    )
-    return SummarizationResult(summary=summary, duration_seconds=time.time() - start)

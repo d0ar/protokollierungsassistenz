@@ -1,56 +1,50 @@
-import type { LayoutProps } from '../types';
+import type { ReactNode } from 'react';
 
-export default function Layout({ children, onSettingsClick }: LayoutProps) {
+interface LayoutProps {
+  children: ReactNode;
+  onSettingsClick?: () => void;
+  onHome?: () => void;
+  /** full-width workspace without footer (assignment / protocol) */
+  wide?: boolean;
+  subtitle?: ReactNode;
+}
+
+export default function Layout({ children, onSettingsClick, onHome, wide, subtitle }: LayoutProps) {
   return (
-    <div className="min-h-screen flex flex-col bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b border-gray-200 px-6 py-4">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
-          <h1 className="text-xl font-semibold text-gray-800">
+    <div className={`flex flex-col bg-gray-50 ${wide ? 'h-screen' : 'min-h-screen'}`}>
+      <header className="bg-white border-b border-gray-200 px-4 py-3 shrink-0">
+        <div className={`${wide ? '' : 'max-w-6xl'} mx-auto flex items-center gap-4`}>
+          <button onClick={onHome} className="text-lg font-semibold text-gray-800 hover:text-blue-700" title="Zur Sitzungsliste">
             Protokollierungsassistenz
-          </h1>
+          </button>
+          <div className="flex-1 min-w-0">{subtitle}</div>
           {onSettingsClick && (
             <button
               onClick={onSettingsClick}
-              className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-              title="KI-Einstellungen"
+              className="px-3 py-1.5 text-sm text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg"
+              title="Prompts, Hervorhebungen, Sprecherprofile"
             >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-              </svg>
+              ⚙ Einstellungen
             </button>
           )}
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 px-6 py-8">
-        <div className="max-w-6xl mx-auto">{children}</div>
+      <main className={`flex-1 min-h-0 ${wide ? 'px-4 py-3 overflow-y-auto' : 'px-6 py-8'}`}>
+        <div className={`${wide ? 'h-full' : 'max-w-6xl'} mx-auto`}>{children}</div>
       </main>
 
-      {/* Footer */}
-      <footer className="bg-white border-t border-gray-200 px-6 py-6">
-        <div className="max-w-6xl mx-auto">
-          <div className="flex flex-col items-center gap-4">
+      {!wide && (
+        <footer className="bg-white border-t border-gray-200 px-6 py-6">
+          <div className="max-w-6xl mx-auto flex flex-col items-center gap-4">
             <div className="flex items-center gap-8">
-              <img
-                src="/logos/logo_bmftr_de.png"
-                alt="BMFTR Logo"
-                className="h-10 object-contain"
-              />
-              <img
-                src="/logos/logo_aisc_150dpi.png"
-                alt="AISC Logo"
-                className="h-10 object-contain"
-              />
+              <img src="/logos/logo_bmftr_de.png" alt="BMFTR Logo" className="h-10 object-contain" />
+              <img src="/logos/logo_aisc_150dpi.png" alt="AISC Logo" className="h-10 object-contain" />
             </div>
-            <p className="text-sm text-gray-500">
-              Entwickelt am KI-Servicezentrum Berlin-Brandenburg
-            </p>
+            <p className="text-sm text-gray-500">Entwickelt am KI-Servicezentrum Berlin-Brandenburg</p>
           </div>
-        </div>
-      </footer>
+        </footer>
+      )}
     </div>
   );
 }

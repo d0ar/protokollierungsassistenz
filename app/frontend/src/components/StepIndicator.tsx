@@ -1,60 +1,47 @@
-import type { StepIndicatorProps } from '../types';
+export type Step = 'upload' | 'assign' | 'protocol';
 
-const steps = [
-  { id: 1, name: 'Hochladen' },
-  { id: 2, name: 'Zuordnen' },
-  { id: 3, name: 'Exportieren' },
+const STEPS: { id: Step; name: string }[] = [
+  { id: 'upload', name: 'Hochladen' },
+  { id: 'assign', name: 'Zuordnen' },
+  { id: 'protocol', name: 'Protokoll & Export' },
 ];
 
-export default function StepIndicator({ currentStep }: StepIndicatorProps) {
-  return (
-    <div className="mb-8">
-      <div className="flex items-center justify-center">
-        {steps.map((step, index) => (
-          <div key={step.id} className="flex items-center">
-            {/* Step circle */}
-            <div className="flex flex-col items-center">
-              <div
-                className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-medium transition-colors ${
-                  step.id < currentStep
-                    ? 'bg-green-500 text-white'
-                    : step.id === currentStep
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-gray-200 text-gray-500'
-                }`}
-              >
-                {step.id < currentStep ? (
-                  <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                    <path
-                      fillRule="evenodd"
-                      d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
-                ) : (
-                  step.id
-                )}
-              </div>
-              <span
-                className={`mt-2 text-sm font-medium ${
-                  step.id === currentStep ? 'text-blue-600' : 'text-gray-500'
-                }`}
-              >
-                {step.name}
-              </span>
-            </div>
+interface StepIndicatorProps {
+  current: Step;
+  /** steps that may be clicked */
+  enabled: Step[];
+  onSelect: (step: Step) => void;
+}
 
-            {/* Connector line */}
-            {index < steps.length - 1 && (
-              <div
-                className={`w-24 h-1 mx-4 rounded ${
-                  step.id < currentStep ? 'bg-green-500' : 'bg-gray-200'
+export default function StepIndicator({ current, enabled, onSelect }: StepIndicatorProps) {
+  const currentIndex = STEPS.findIndex((s) => s.id === current);
+  return (
+    <nav className="flex items-center gap-2 text-sm" aria-label="Schritte">
+      {STEPS.map((step, i) => {
+        const done = i < currentIndex;
+        const isCurrent = i === currentIndex;
+        const clickable = enabled.includes(step.id) && !isCurrent;
+        return (
+          <div key={step.id} className="flex items-center gap-2">
+            <button
+              disabled={!clickable}
+              onClick={() => onSelect(step.id)}
+              aria-current={isCurrent ? 'step' : undefined}
+              className={`flex items-center gap-2 px-2 py-1 rounded-lg ${clickable ? 'hover:bg-gray-100' : 'cursor-default'}`}
+            >
+              <span
+                className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium ${
+                  done ? 'bg-green-500 text-white' : isCurrent ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-500'
                 }`}
-              />
-            )}
+              >
+                {done ? '✓' : i + 1}
+              </span>
+              <span className={isCurrent ? 'text-blue-700 font-medium' : 'text-gray-600'}>{step.name}</span>
+            </button>
+            {i < STEPS.length - 1 && <span className="w-6 h-0.5 bg-gray-200" />}
           </div>
-        ))}
-      </div>
-    </div>
+        );
+      })}
+    </nav>
   );
 }

@@ -1,436 +1,268 @@
-import { useState, useEffect } from "react";
-import Layout from "./components/Layout";
-import StepIndicator from "./components/StepIndicator";
-import UploadStep from "./components/UploadStep";
-import ProcessingStep from "./components/ProcessingStep";
-import AssignmentStep from "./components/AssignmentStep";
-import SummaryStep from "./components/SummaryStep";
-import LLMSettingsPanel, {
-  DEFAULT_LLM_SETTINGS,
-  type LLMSettings,
-} from "./components/LLMSettingsPanel";
-import {
-  startTranscription as apiStartTranscription,
-  pollTranscription,
-  generateSummary,
-  checkBackendHealth,
-  getLLMConfigs,
-} from "./api";
-import type { TranscriptLine, LLMConfigPublic } from "./types";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { audioUrl, checkBackendHealth, deleteSession, extractSessionTops, getSession, getTranscript } from './api';
+import AssignmentPage from './components/AssignmentPage';
+import Layout from './components/Layout';
+import ProcessingView from './components/ProcessingView';
+import ProtocolPage from './components/ProtocolPage';
+import SettingsDrawer from './components/SettingsDrawer';
+import StartPage from './components/StartPage';
+import StepIndicator from './components/StepIndicator';
+import { useToast, type ToastMessage } from './components/Toast';
+import { useSessionEvents } from './hooks/useSessionEvents';
+import { useSettings } from './hooks/useSettings';
+import { topSummaryInfo, useSummaries } from './hooks/useSummaries';
+import { useWorkState, type SaveStatus } from './hooks/useWorkState';
+import { newId } from './lib/agenda';
+import type { Sentence, Session, SettingsView } from './types';
 
-// LocalStorage key for LLM settings
-const LLM_SETTINGS_KEY = "llm-settings";
+type View = 'assign' | 'protocol';
+interface Route {
+  session: string | null;
+  view: View;
+}
 
-// Implicit TOP title when no TOPs are defined
-const DEFAULT_TOP_TITLE = "Gesamtes Gespräch";
+function readRoute(): Route {
+  const p = new URLSearchParams(window.location.search);
+  return { session: p.get('s'), view: p.get('v') === 'protocol' ? 'protocol' : 'assign' };
+}
+
+function useRoute(): [Route, (r: Route) => void] {
+  const [route, setRoute] = useState(readRoute);
+  useEffect(() => {
+    const onPop = () => setRoute(readRoute());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const navigate = useCallback((r: Route) => {
+    const p = new URLSearchParams();
+    if (r.session) p.set('s', r.session);
+    if (r.session && r.view === 'protocol') p.set('v', 'protocol');
+    const qs = p.toString();
+    window.history.pushState(null, '', qs ? `?${qs}` : window.location.pathname);
+    setRoute(r);
+  }, []);
+  return [route, navigate];
+}
 
 export default function App() {
-  // Current step in wizard
-  const [currentStep, setCurrentStep] = useState(1);
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [processingProgress, setProcessingProgress] = useState(0);
-  const [processingStatus, setProcessingStatus] = useState("");
-  const [processingError, setProcessingError] = useState<string | null>(null);
+  const [route, navigate] = useRoute();
+  const [backendAvailable, setBackendAvailable] = useState<boolean | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settings = useSettings();
+  const { show: toast, view: toastView } = useToast();
 
-  // Backend status
-  const [backendAvailable, setBackendAvailable] = useState<boolean | null>(
-    null
-  );
-
-  // Data state
-  const [audioFile, setAudioFile] = useState<File | null>(null);
-  const [tops, setTops] = useState<string[]>(["", "", ""]);
-  const [transcript, setTranscript] = useState<TranscriptLine[]>([]);
-  const [assignments, setAssignments] = useState<(number | null)[]>([]);
-  const [summaries, setSummaries] = useState<Record<number, string>>({});
-  const [isGeneratingSummary, setIsGeneratingSummary] = useState(false);
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
-  const [speakerNames, setSpeakerNames] = useState<Record<string, string>>({});
-  const [skippedAssignment, setSkippedAssignment] = useState(false);
-
-  // Helper to apply speaker name mappings to transcript lines for summarization
-  const applySpeakerNames = (lines: TranscriptLine[]): TranscriptLine[] => {
-    return lines.map((line) => ({
-      ...line,
-      speaker: speakerNames[line.speaker]?.trim() || line.speaker,
-    }));
-  };
-
-  // LLM Settings state
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [llmSettings, setLlmSettings] = useState<LLMSettings>(() => {
-    // Load from localStorage on initial render
-    try {
-      const saved = localStorage.getItem(LLM_SETTINGS_KEY);
-      if (saved) {
-        // Merge over defaults so older entries gain new fields (e.g. configId)
-        return { ...DEFAULT_LLM_SETTINGS, ...JSON.parse(saved) };
-      }
-    } catch (e) {
-      console.error("Failed to load LLM settings from localStorage:", e);
-    }
-    return DEFAULT_LLM_SETTINGS;
-  });
-
-  // Available model configurations, fetched from the backend
-  const [llmConfigs, setLlmConfigs] = useState<LLMConfigPublic[]>([]);
-  // System prompt used for the no-TOP "whole conversation" path
-  const [genericPrompt, setGenericPrompt] = useState<string>("");
-  // Whether the initial /api/llm-configs fetch has settled. Config-dependent
-  // requests (summary) must wait for this so they don't go out with
-  // the empty seed values in DEFAULT_LLM_SETTINGS.
-  const [configsReady, setConfigsReady] = useState(false);
-
-  // Check backend availability on mount
   useEffect(() => {
-    checkBackendHealth().then(setBackendAvailable);
+    void checkBackendHealth().then(setBackendAvailable);
   }, []);
-
-  // Load model configurations on mount and seed the prompt/model if unset
-  useEffect(() => {
-    getLLMConfigs()
-      .then((data) => {
-        setLlmConfigs(data.configs);
-        setGenericPrompt(data.generic_prompt);
-        setLlmSettings((prev) => {
-          // Validate the stored configId: if it is unset or no longer offered
-          // by the backend, fall back to the backend default_id rather than
-          // sending an unknown id (the backend rejects unknown ids with KeyError).
-          const known = data.configs.some((c) => c.id === prev.configId);
-          const configId = known ? prev.configId : data.default_id;
-          const active = data.configs.find((c) => c.id === configId);
-          // Only keep the stored prompt when the user explicitly edited it for a
-          // config that is still offered and still editable. Otherwise reseed from
-          // the config so backend prompt-file updates reach users and a removed
-          // preset's prompt is never sent under a different config.
-          const keepPrompt =
-            known && prev.promptModified && (active?.prompt_editable ?? false);
-          return {
-            ...prev,
-            configId,
-            model: active?.model || prev.model || "",
-            systemPrompt: keepPrompt
-              ? prev.systemPrompt
-              : active?.system_prompt ?? "",
-            promptModified: keepPrompt ? prev.promptModified : false,
-          };
-        });
-      })
-      .catch((e) => console.error("Failed to load LLM configs:", e))
-      // Mark hydration as settled either way: on failure the backend still
-      // resolves an empty config_id to its default, so the flow should proceed.
-      .finally(() => setConfigsReady(true));
-  }, []);
-
-  // Save LLM settings to localStorage when they change
-  useEffect(() => {
-    try {
-      localStorage.setItem(LLM_SETTINGS_KEY, JSON.stringify(llmSettings));
-    } catch (e) {
-      console.error("Failed to save LLM settings to localStorage:", e);
-    }
-  }, [llmSettings]);
-
-  // Start transcription via backend API
-  const startTranscription = async () => {
-    if (!audioFile) return;
-
-    setIsProcessing(true);
-    setProcessingProgress(0);
-    setProcessingStatus("Audio wird hochgeladen...");
-    setProcessingError(null);
-
-    try {
-      // Start transcription job
-      const job = await apiStartTranscription(audioFile);
-
-      // Poll for completion
-      const completedJob = await pollTranscription(
-        job.job_id,
-        (progress, message) => {
-          setProcessingProgress(progress);
-          setProcessingStatus(message);
-        }
-      );
-
-      // Set transcript and audio URL
-      const transcriptResult = completedJob.transcript ?? [];
-      setTranscript(transcriptResult);
-
-      // Set audio URL for playback (use relative URL to go through nginx proxy)
-      if (completedJob.audio_url) {
-        const baseUrl = import.meta.env.VITE_API_URL || "";
-        setAudioUrl(`${baseUrl}${completedJob.audio_url}`);
-      }
-
-      setIsProcessing(false);
-
-      // Check if TOPs were defined
-      const hasTops = tops.some((t) => t.trim() !== "");
-      if (hasTops) {
-        // Normal flow: go to assignment step
-        setSkippedAssignment(false);
-        setAssignments(new Array(transcriptResult.length).fill(null));
-        setCurrentStep(2);
-      } else {
-        // No TOPs: create a single implicit TOP and auto-assign all lines
-        setSkippedAssignment(true);
-        setTops([DEFAULT_TOP_TITLE]);
-        setAssignments(new Array(transcriptResult.length).fill(0));
-        setCurrentStep(3);
-        // Auto-generate summary for the entire conversation
-        generateSummaryForAll(transcriptResult);
-      }
-    } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Unbekannter Fehler";
-      setProcessingError(errorMessage);
-      setProcessingStatus(`Fehler: ${errorMessage}`);
-      // Keep processing screen to show error
-    }
-  };
-
-  // Generate summary for entire conversation (when no TOPs are defined)
-  const generateSummaryForAll = async (transcriptLines: TranscriptLine[]) => {
-    setIsGeneratingSummary(true);
-    setSummaries({ 0: "Zusammenfassung wird generiert..." });
-
-    try {
-      const result = await generateSummary(
-        DEFAULT_TOP_TITLE,
-        applySpeakerNames(transcriptLines),
-        {
-          configId: llmSettings.configId,
-          model: llmSettings.model,
-          systemPrompt: genericPrompt,
-          topIndex: 1,
-        }
-      );
-      setSummaries({ 0: result.summary });
-
-    } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Unbekannter Fehler";
-      setSummaries({ 0: `Fehler: ${errorMessage}` });
-    } finally {
-      setIsGeneratingSummary(false);
-    }
-  };
-
-  // Handle step navigation
-  const handleStep1Next = () => {
-    if (!backendAvailable) {
-      // Show error - backend not available
-      alert("Backend nicht erreichbar.");
-      return;
-    }
-    if (!configsReady) {
-      // Avoid starting a run before the config hydration has settled, which
-      // would let the no-TOP auto-summary go out with empty
-      // config/model values.
-      alert("Modellkonfigurationen werden noch geladen. Bitte erneut versuchen.");
-      return;
-    }
-    startTranscription();
-  };
-
-  const handleStep2Next = async () => {
-    // Move to step 3 first
-    setCurrentStep(3);
-
-    let totalDuration = 0;
-
-    // Generate summaries for each TOP with assigned lines
-    const validTops = tops.filter((t) => t.trim() !== "");
-    const newSummaries: Record<number, string> = {};
-
-    console.log(`[Summary] Starting generation for ${validTops.length} TOPs`);
-
-    for (let index = 0; index < validTops.length; index++) {
-      const topLines = transcript.filter((_, i) => assignments[i] === index);
-      console.log(
-        `[Summary] TOP ${index + 1}: ${topLines.length} lines assigned`
-      );
-
-      if (topLines.length > 0) {
-        // Set placeholder while generating
-        newSummaries[index] = "Zusammenfassung wird generiert...";
-        setSummaries({ ...newSummaries });
-
-        try {
-          console.log(`[Summary] Generating summary for TOP ${index + 1}...`);
-          const result = await generateSummary(
-            validTops[index]!,
-            applySpeakerNames(topLines),
-            {
-              configId: llmSettings.configId,
-              model: llmSettings.model,
-              systemPrompt: llmSettings.systemPrompt,
-              topIndex: index + 1,
-            }
-          );
-          console.log(
-            `[Summary] TOP ${index + 1} complete, length: ${
-              result.summary.length
-            }, duration: ${result.durationSeconds}s`
-          );
-          newSummaries[index] = result.summary;
-          totalDuration += result.durationSeconds;
-          setSummaries({ ...newSummaries });
-        } catch (error) {
-          console.error(`[Summary] TOP ${index + 1} failed:`, error);
-          const errorMessage =
-            error instanceof Error ? error.message : "Unbekannter Fehler";
-          newSummaries[index] = `Fehler: ${errorMessage}`;
-          setSummaries({ ...newSummaries });
-        }
-      } else {
-        console.log(`[Summary] TOP ${index + 1}: skipped (no lines)`);
-      }
-    }
-
-    console.log(
-      `[Summary] All TOPs processed, total duration: ${totalDuration}s`
-    );
-
-  };
-
-  const handleStep2Back = () => {
-    setCurrentStep(1);
-    setTranscript([]);
-    setAssignments([]);
-    setProcessingError(null);
-    setAudioUrl(null);
-  };
-
-  const handleStep3Back = () => {
-    if (skippedAssignment) {
-      // Go back to upload step, reset auto-created TOP
-      setCurrentStep(1);
-      setTops(["", "", ""]);
-      setTranscript([]);
-      setAssignments([]);
-      setSummaries({});
-      setAudioUrl(null);
-      setSkippedAssignment(false);
-      setIsGeneratingSummary(false);
-    } else {
-      setCurrentStep(2);
-    }
-  };
-
-  const handleRegenerateSummary = async (topIndex: number) => {
-    setIsGeneratingSummary(true);
-
-    const validTops = tops.filter((t) => t.trim() !== "");
-    const topLines = transcript.filter((_, i) => assignments[i] === topIndex);
-    const prompt = skippedAssignment ? genericPrompt : llmSettings.systemPrompt;
-
-    try {
-      const result = await generateSummary(
-        validTops[topIndex]!,
-        applySpeakerNames(topLines),
-        {
-          configId: llmSettings.configId,
-          model: llmSettings.model,
-          systemPrompt: prompt,
-          topIndex: topIndex + 1,
-        }
-      );
-      setSummaries((prev) => ({ ...prev, [topIndex]: result.summary }));
-    } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Unbekannter Fehler";
-      setSummaries((prev) => ({
-        ...prev,
-        [topIndex]: `Fehler: ${errorMessage}`,
-      }));
-    }
-
-    setIsGeneratingSummary(false);
-  };
-
-  const handleRetry = () => {
-    setProcessingError(null);
-    setIsProcessing(false);
-  };
-
-  // Filter out empty TOPs for display
-  const validTops = tops.filter((t) => t.trim() !== "");
 
   return (
-    <Layout onSettingsClick={() => setIsSettingsOpen(true)}>
-      {/* LLM Settings Panel */}
-      <LLMSettingsPanel
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        settings={llmSettings}
-        onSettingsChange={setLlmSettings}
-        configs={llmConfigs}
-      />
-
-      {/* Backend status indicator */}
+    <Layout
+      wide={!!route.session}
+      onHome={() => navigate({ session: null, view: 'assign' })}
+      onSettingsClick={() => setSettingsOpen(true)}
+    >
       {backendAvailable === false && (
         <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg text-sm text-yellow-800">
-          Backend nicht erreichbar.
+          Backend nicht erreichbar oder startet noch (Modelle werden geladen).
         </div>
       )}
-
-      {!isProcessing && <StepIndicator currentStep={currentStep} />}
-
-      {isProcessing ? (
-        <div>
-          <ProcessingStep
-            progress={processingProgress}
-            status={processingStatus}
-          />
-          {processingError && (
-            <div className="mt-4 text-center">
-              <p className="text-red-600 mb-4">{processingError}</p>
-              <button
-                onClick={handleRetry}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
-              >
-                Erneut versuchen
-              </button>
-            </div>
-          )}
-        </div>
-      ) : currentStep === 1 ? (
-        <UploadStep
-          onNext={handleStep1Next}
-          audioFile={audioFile}
-          setAudioFile={setAudioFile}
-          tops={tops}
-          setTops={setTops}
-          llmSettings={llmSettings}
-        />
-      ) : currentStep === 2 ? (
-        <AssignmentStep
-          onNext={handleStep2Next}
-          onBack={handleStep2Back}
-          tops={validTops}
-          transcript={transcript}
-          assignments={assignments}
-          setAssignments={setAssignments}
-          audioUrl={audioUrl ?? undefined}
-          speakerNames={speakerNames}
-          setSpeakerNames={setSpeakerNames}
+      {route.session ? (
+        <SessionScreen
+          key={route.session}
+          sessionId={route.session}
+          view={route.view}
+          navigate={(view) => navigate({ session: route.session, view })}
+          goHome={() => navigate({ session: null, view: 'assign' })}
+          settings={settings.view}
+          toast={toast}
         />
       ) : (
-        <SummaryStep
-          onBack={handleStep3Back}
-          tops={validTops}
-          transcript={transcript}
-          assignments={assignments}
-          summaries={summaries}
-          setSummaries={setSummaries}
-          onRegenerateSummary={handleRegenerateSummary}
-          isGenerating={isGeneratingSummary}
-          audioUrl={audioUrl ?? undefined}
-          speakerNames={speakerNames}
-        />
+        <StartPage backendAvailable={backendAvailable} onOpen={(id) => navigate({ session: id, view: 'assign' })} />
       )}
+      <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} view={settings.view} update={settings.update} />
+      {toastView}
     </Layout>
+  );
+}
+
+const SAVE_TEXT: Record<SaveStatus, string> = {
+  idle: '',
+  pending: 'Änderungen …',
+  saving: 'speichert …',
+  saved: '✓ gespeichert',
+  error: '⚠ Speichern fehlgeschlagen – wird wiederholt',
+  conflict: '',
+};
+
+interface SessionScreenProps {
+  sessionId: string;
+  view: View;
+  navigate: (view: View) => void;
+  goHome: () => void;
+  settings: SettingsView | null;
+  toast: (t: ToastMessage) => void;
+}
+
+function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: SessionScreenProps) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [sentences, setSentences] = useState<Sentence[] | null>(null);
+  const [extracting, setExtracting] = useState(false);
+  const events = useSessionEvents(sessionId);
+  const { state, setState, saveStatus, flush, getState } = useWorkState(sessionId);
+  const summaries = useSummaries(sessionId, events.jobs);
+
+  useEffect(() => {
+    getSession(sessionId)
+      .then(setSession)
+      .catch((e: Error) => setLoadError(e.message));
+  }, [sessionId]);
+
+  const transcriptionJob = session?.transcription_job_id
+    ? (events.jobs[session.transcription_job_id] ?? session.transcription)
+    : null;
+  const transcribed = transcriptionJob?.status === 'completed';
+
+  useEffect(() => {
+    if (!transcribed || sentences) return;
+    getTranscript(sessionId)
+      .then((t) => setSentences(t.sentences))
+      .catch((e: Error) => setLoadError(e.message));
+    void getSession(sessionId).then(setSession);
+  }, [transcribed, sentences, sessionId]);
+
+  // read the agenda from the invitation once, in parallel to the transcription
+  const extractStarted = useRef(false);
+  useEffect(() => {
+    if (!session?.has_invitation || !state || extractStarted.current) return;
+    if (state.tops.length > 0 || state.invitationTops) return;
+    extractStarted.current = true;
+    setExtracting(true);
+    extractSessionTops(sessionId)
+      .then((r) =>
+        setState((prev) =>
+          prev.tops.length > 0
+            ? prev
+            : {
+                ...prev,
+                tops: r.items.map((item) => ({ id: newId(), number: item.number, title: item.title })),
+                invitationTops: r.items,
+                meta: { ...prev.meta, committee: prev.meta.committee || r.committee || undefined, date: prev.meta.date || r.date || undefined },
+              },
+        ),
+      )
+      .catch((e: Error) => toast({ text: `Tagesordnung konnte nicht gelesen werden: ${e.message}`, duration: 8000 }))
+      .finally(() => setExtracting(false));
+  }, [session?.has_invitation, state, sessionId, setState, toast]);
+
+  // "nur fehlende erzeugen" when moving on to the protocol (decision 15)
+  const goToProtocol = useCallback(async () => {
+    const state = getState();
+    if (!state || !sentences) return;
+    await flush();
+    navigate('protocol');
+    for (const top of state.tops) {
+      const info = topSummaryInfo(top, summaries.summaries[top.id] ?? null, state, sentences, settings);
+      if (info.status === 'empty' || (info.status === 'failed' && !info.summary?.text)) {
+        try {
+          await summaries.generate(top, state, sentences);
+        } catch (e) {
+          toast({ text: `Zusammenfassung für „${top.title}“ konnte nicht gestartet werden: ${e instanceof Error ? e.message : e}` });
+        }
+      }
+    }
+  }, [getState, sentences, summaries, settings, navigate, toast, flush]);
+
+  const highlightTerms = useMemo(() => settings?.settings.highlight_terms ?? [], [settings]);
+
+  if (loadError) {
+    return (
+      <div className="max-w-xl mx-auto mt-10 p-4 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+        Sitzung konnte nicht geladen werden: {loadError}{' '}
+        <button onClick={goHome} className="underline">
+          Zur Sitzungsliste
+        </button>
+      </div>
+    );
+  }
+  if (events.deleted) {
+    return (
+      <p className="mt-10 text-center text-sm text-gray-600">
+        Diese Sitzung wurde gelöscht.{' '}
+        <button onClick={goHome} className="underline">
+          Zur Sitzungsliste
+        </button>
+      </p>
+    );
+  }
+  if (!session || !state) return <p className="mt-10 text-center text-sm text-gray-400">Sitzung wird geladen …</p>;
+
+  const ready = transcribed && sentences !== null;
+  const step = !ready ? 'upload' : view;
+
+  return (
+    <div className="h-full min-h-0 flex flex-col gap-3">
+      <div className="flex items-center gap-4 flex-wrap shrink-0">
+        <StepIndicator
+          current={step}
+          enabled={ready ? ['upload', 'assign', 'protocol'] : ['upload']}
+          onSelect={(s) => (s === 'upload' ? goHome() : s === 'protocol' ? void goToProtocol() : navigate('assign'))}
+        />
+        <span className="text-sm text-gray-700 font-medium truncate max-w-md" title={session.audio_filename}>
+          {session.title}
+        </span>
+        <span className="text-xs text-gray-500 ml-auto">{SAVE_TEXT[saveStatus]}</span>
+      </div>
+      {saveStatus === 'conflict' && (
+        <div className="p-3 bg-amber-50 border border-amber-300 rounded-lg text-sm text-amber-900">
+          Diese Sitzung wurde in einem anderen Fenster geändert. Ihre letzten Änderungen hier wurden nicht gespeichert.{' '}
+          <button onClick={() => window.location.reload()} className="underline font-medium">
+            Neu laden
+          </button>
+        </div>
+      )}
+      <div className="flex-1 min-h-0">
+        {!ready ? (
+          <ProcessingView
+            session={session}
+            job={transcriptionJob}
+            state={state}
+            extracting={extracting}
+            onDelete={async () => {
+              if (!window.confirm('Sitzung löschen?')) return;
+              await deleteSession(sessionId).catch(() => undefined);
+              goHome();
+            }}
+          />
+        ) : view === 'assign' ? (
+          <AssignmentPage
+            session={session}
+            sentences={sentences}
+            audioSrc={audioUrl(sessionId)}
+            state={state}
+            setState={setState}
+            highlightTerms={highlightTerms}
+            toast={toast}
+            onSessionChanged={setSession}
+            onNext={() => void goToProtocol()}
+          />
+        ) : (
+          <ProtocolPage
+            session={session}
+            sentences={sentences}
+            audioSrc={audioUrl(sessionId)}
+            state={state}
+            setState={setState}
+            settings={settings}
+            summaries={summaries}
+            jobs={events.jobs}
+            texts={events.texts}
+            toast={toast}
+            flush={flush}
+            onBack={() => navigate('assign')}
+          />
+        )}
+      </div>
+    </div>
   );
 }
