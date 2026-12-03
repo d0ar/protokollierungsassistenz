@@ -5,11 +5,11 @@ from test_api import create_session, wait_transcribed
 def test_upload_with_invitation_extracts_agenda_and_assigns_automatically(client, audio_bytes):
     sid = create_session(client, audio_bytes, invitation=b"%PDF-1.4 test")["id"]
     wait_transcribed(client, sid)
-    agenda = wait_for(lambda: (r := client.get(f"/api/sessions/{sid}/agenda-extraction")).status_code == 200 and r.json())
+    agenda = wait_for(lambda: client.get(f"/api/sessions/{sid}/agenda-extraction").json())
     assert [t["number"] for t in agenda["tops"]] == ["1", "2"]
     assert agenda["committee"] == "Bauausschuss"
     ids = [t["id"] for t in agenda["tops"]]
-    result = wait_for(lambda: (r := client.get(f"/api/sessions/{sid}/auto-assignment")).status_code == 200 and r.json())
+    result = wait_for(lambda: client.get(f"/api/sessions/{sid}/auto-assignment").json())
     assert result["trigger"] == "auto" and result["mode"] == "fill"
     assert result["assignments"] == {"s00000": ids[0], "s00001": ids[0], "s00002": ids[1]}
     assert [b["sentence_id"] for b in result["boundaries"]] == ["s00000", "s00002"]
@@ -26,11 +26,12 @@ def test_upload_with_invitation_extracts_agenda_and_assigns_automatically(client
 def test_manual_auto_assign_with_current_tops(client, audio_bytes):
     sid = create_session(client, audio_bytes)["id"]
     wait_transcribed(client, sid)
-    assert client.get(f"/api/sessions/{sid}/agenda-extraction").status_code == 404
+    assert client.get(f"/api/sessions/{sid}/agenda-extraction").json() is None
+    assert client.get(f"/api/sessions/{sid}/auto-assignment").json() is None
     tops = [{"id": "a", "number": "1", "title": "A"}, {"id": "b", "number": "2", "title": "B"}]
     job = client.post(f"/api/sessions/{sid}/auto-assign", json={"tops": tops, "mode": "replace"}).json()
     assert job["kind"] == "auto_assign"
-    result = wait_for(lambda: (r := client.get(f"/api/sessions/{sid}/auto-assignment")).status_code == 200 and r.json())
+    result = wait_for(lambda: client.get(f"/api/sessions/{sid}/auto-assignment").json())
     assert result["mode"] == "replace" and result["trigger"] == "manual"
     assert result["assignments"]["s00002"] == "b"
 

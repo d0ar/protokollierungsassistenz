@@ -224,9 +224,9 @@ export function releaseLockBeacon(id: string): void {
 
 // ----- Agenda extraction and automatic assignment (requirement 17) -----
 
-export const getAgendaExtraction = (id: string) => request<AgendaExtraction>(`/api/sessions/${id}/agenda-extraction`);
+export const getAgendaExtraction = (id: string) => request<AgendaExtraction | null>(`/api/sessions/${id}/agenda-extraction`);
 
-export const getAutoAssignment = (id: string) => request<AutoAssignment>(`/api/sessions/${id}/auto-assignment`);
+export const getAutoAssignment = (id: string) => request<AutoAssignment | null>(`/api/sessions/${id}/auto-assignment`);
 
 export const startAutoAssign = (id: string, tops: Top[], mode: 'fill' | 'replace') =>
   request<Job>(`/api/sessions/${id}/auto-assign`, json('POST', { tops, mode }));

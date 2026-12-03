@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ApiError,
   audioUrl,
   checkBackendHealth,
   deleteSession,
@@ -251,19 +250,23 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
       try {
         const r = await getAgendaExtraction(sessionId);
         if (cancelled || agendaDone.current) return;
-        agendaDone.current = true;
-        take(r.tops, r.committee, r.date);
-      } catch (e) {
-        if (!(e instanceof ApiError && e.status === 404) || session.extraction_job_id || legacyExtract.current) return;
-        // sessions created before the extraction job existed: extract synchronously once
-        legacyExtract.current = true;
-        try {
-          const r = await extractSessionTops(sessionId);
+        if (r) {
           agendaDone.current = true;
-          take(r.items.map((item) => ({ id: newId(), number: item.number, title: item.title })), r.committee, r.date);
-        } catch (err) {
-          toast({ text: `Tagesordnung konnte nicht gelesen werden: ${err instanceof Error ? err.message : err}`, duration: 8000 });
+          take(r.tops, r.committee, r.date);
+          return;
         }
+        if (session.extraction_job_id || legacyExtract.current) return; // job still running
+      } catch {
+        return;
+      }
+      // sessions created before the extraction job existed: extract synchronously once
+      legacyExtract.current = true;
+      try {
+        const r = await extractSessionTops(sessionId);
+        agendaDone.current = true;
+        take(r.items.map((item) => ({ id: newId(), number: item.number, title: item.title })), r.committee, r.date);
+      } catch (err) {
+        toast({ text: `Tagesordnung konnte nicht gelesen werden: ${err instanceof Error ? err.message : err}`, duration: 8000 });
       }
     };
     void attempt();
@@ -286,7 +289,7 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
     } catch {
       return;
     }
-    if (result.applied_at !== null || appliedJob.current === result.job_id) return;
+    if (!result || result.applied_at !== null || appliedJob.current === result.job_id) return;
     appliedJob.current = result.job_id;
     const latest = getState();
     if (!latest) return;

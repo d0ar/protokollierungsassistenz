@@ -18,10 +18,19 @@ KI-Zusammenfassung pro TOP → **Export**.
   gleicht alte und neue TOPs ab, damit keine Zuordnung verloren geht. TOPs lassen sich hinzufügen, umbenennen,
   verschieben (Ziehen oder ▲▼), neu durchnummerieren und löschen; gelöschte TOPs liegen im Papierkorb und lassen
   sich wiederherstellen.
+- **Automatische Zuordnung**: Sobald Transkript und Tagesordnung vorliegen, ordnet das Sprachmodell die Sätze
+  den TOPs zu (ein Aufruf liefert die Satz-IDs, an denen ein TOP beginnt). Eingetragen wird nur in Sätze ohne
+  Zuordnung; jede gesetzte Grenze ist markiert (⚠ = ohne Beleg in der Nähe, bitte prüfen). Gemessen an einer
+  Handzuordnung (3:56 h, 1728 Sätze): 99,7–99,9 % in ca. 20 s. Erneut auslösbar über „🤖 Automatisch zuordnen“.
 - **Zuordnen**: Ansicht nach Absätzen (Sprecherbeiträgen) oder nach **Sätzen**, damit ein TOP-Wechsel mitten im
   Redebeitrag markiert werden kann. Suche mit Trefferzähler, Hervorhebung von Begriffen (Einstellungen),
   Klick auf einen TOP springt zu seinen Abschnitten, Doppelklick spielt ab. Spaltenbreiten sind verschiebbar.
-- **Sprecher**: Seitenleiste mit Namen, Hörprobe pro Sprecher und Redezeit. Stimmen können als
+  ↶/↷ (Strg+Z / Strg+Y) machen Zuordnungen und TOP-Änderungen rückgängig; „Kopieren ▾“ kopiert das Transkript
+  eines TOP oder das ganze Transkript.
+- **Sperre**: Eine Sitzung bearbeitet immer nur ein Browserfenster; andere sehen sie schreibgeschützt (mit Gerät
+  und Uhrzeit) und können die Bearbeitung übernehmen.
+- **Sprecher**: Seitenleiste mit Namen, Hörprobe pro Sprecher und Redezeit; unbenannte Sprecher sind markiert und
+  im Transkript anklickbar. Stimmen können als
   **Sprecherprofil** gespeichert und in späteren Sitzungen automatisch erkannt werden (biometrische Daten –
   siehe unten).
 - **Protokoll**: Zusammenfassungen erscheinen live, Status pro TOP, „Neu generieren“ nutzt immer den aktuellen
@@ -371,7 +380,7 @@ cd app/frontend && npm ci && npm run lint && npm run typecheck && npm test
 # GPU smoke test against the running stack
 scripts/smoke-test-gpu.sh path/to/recording.mp3
 
-# Browser test of the whole workflow (see header of scripts/e2e/browser_flow.py)
+# Browser tests (see the headers of scripts/e2e/browser_flow.py and features_17_21.py)
 ```
 
 ### Updating dependencies
@@ -471,6 +480,10 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 | `/api/sessions/{id}/speakers`              | GET        | Per speaker: linked profile and best profile match       |
 | `/api/sessions/{id}/speakers/{spk}/profile` | POST / DELETE | Save speaker as / add to a profile · unlink           |
 | `/api/speaker-profiles` · `/{id}` · `/{id}/merge` | GET · PATCH, DELETE · POST | Profile management         |
+| `/api/sessions/{id}/agenda-extraction`     | GET        | Agenda extracted by the backend job after the upload (or null) |
+| `/api/sessions/{id}/auto-assign`           | POST       | Start an automatic assignment (`mode`: fill / replace)   |
+| `/api/sessions/{id}/auto-assignment` · `…/applied` | GET · POST | Latest result (or null) · mark as applied        |
+| `/api/sessions/{id}/lock` · `…/lock/release` | POST · POST | Acquire / heartbeat / takeover · release (session lock) |
 | `/api/extract-tops`                        | POST       | Extract TOPs from an uploaded PDF                        |
 
 | Variable                 | Description                                      | Default |
@@ -481,6 +494,7 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 | `LLM_MAX_TOKENS`         | Completion budget (reasoning models think within it) | `8192` |
 | `LLM_EXTRA_BODY`         | JSON merged into LLM requests, e.g. `{"chat_template_kwargs": {"enable_thinking": false}}` | - |
 | `SPEAKER_AUTO_THRESHOLD` / `SPEAKER_SUGGEST_THRESHOLD` | Cosine similarity for automatic naming / suggestion | `0.80` / `0.60` |
+| `LLM_CONTEXT_TOKENS`     | Context window for the automatic assignment (else read from `/v1/models`) | auto / `32768` |
 | `PUID` / `PGID`          | User the backend runs as (owner of `./data`)     | `1000`  |
 
 ### Technology Stack

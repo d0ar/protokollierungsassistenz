@@ -121,7 +121,7 @@ with sync_playwright() as p:
     page.get_by_role("button", name="TOP löschen").nth(1).click()
     expect(page.get_by_role("status").filter(has_text="gelöscht")).to_be_visible()
     page.screenshot(path=f"{OUT}/06-deleted-toast.png")
-    page.get_by_role("button", name="Rückgängig").click()
+    page.get_by_role("status").filter(has_text="gelöscht").get_by_role("button", name="Rückgängig").click()
     expect(page.get_by_role("button", name="2. Bestätigung der Tagesordnung").first).to_be_visible()
     step("delete + undo ok: " + page.get_by_text("TOP wiederhergestellt").inner_text())
 

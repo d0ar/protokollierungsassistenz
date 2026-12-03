@@ -211,3 +211,18 @@ Sätze (12 von 14 Abschnittsanfängen exakt) in 18 s; Abschnitte zu 300 Sätzen 
 
 ### 22. Standardmäßig Sätze
 - Entfällt: Die Ansicht wird bereits pro Seite im Browser gemerkt.
+
+### Stand der Umsetzung 17–21 (2026-12-03)
+
+Umgesetzt in Commit `e9315ae` (Feinschliff danach). Nachweise auf dem Testrechner:
+
+| # | Nachweis |
+|---|---|
+| 17 | Browser-Test: Upload einer Testsitzung (3:10 h) + Einladung → Extraktion, Transkription und automatische Zuordnung ohne weiteres Zutun; 1588/1597 Sätze, 10 Grenzen. Messung an der Handzuordnung der ersten Testsitzung: 99,7–99,9 % (ein Aufruf), 99,7 % (4 Abschnitte). Doppelte TOP-Nummern (nichtöffentlicher Teil) über eindeutige Referenzen gelöst (an einer weiteren Testsitzung sichtbar geworden). |
+| 18 | pytest (Sperre, 423, Übernahme) + Browser-Test mit zwei Browsern: Nur-Ansehen mit Gerät, Übernahme in 5 s, abgelöste Seite mit Hinweis |
+| 19 | Vitest + Browser-Test: Klick auf `SPEAKER_16` öffnet die Seitenleiste mit Fokus auf dessen Namensfeld |
+| 20 | Vitest + Browser-Test: gesamtes Transkript mit TOP-Überschriften in der Zwischenablage |
+| 21 | Vitest + Browser-Test: Strg+Z nimmt die automatische Zuordnung zurück (0/1597), Strg+Y stellt sie her; ↶ für einzelne Klicks |
+
+Hinweis: Sitzungen, die vor diesem Stand angelegt wurden, haben keinen Extraktions-Job; dort startet die
+automatische Zuordnung nur über den Knopf „🤖 Automatisch zuordnen“.

@@ -759,19 +759,15 @@ async def release_lock(session_id: str, request: Request):
 @app.get("/api/sessions/{session_id}/agenda-extraction")
 def get_agenda_extraction(session_id: str):
     _session_or_404(session_id)
-    data = _store().read_extra(session_id, "agenda_extraction")
-    if data is None:
-        raise HTTPException(status_code=404, detail="Keine extrahierte Tagesordnung")
-    return data
+    # null while nothing was extracted (yet): polling clients need no error
+    return _store().read_extra(session_id, "agenda_extraction")
 
 
 @app.get("/api/sessions/{session_id}/auto-assignment")
 def get_auto_assignment(session_id: str):
     _session_or_404(session_id)
-    data = _store().read_extra(session_id, "auto_assignment")
-    if data is None:
-        raise HTTPException(status_code=404, detail="Keine automatische Zuordnung")
-    return data
+    # null while there is no result (yet)
+    return _store().read_extra(session_id, "auto_assignment")
 
 
 @app.post("/api/sessions/{session_id}/auto-assign")
