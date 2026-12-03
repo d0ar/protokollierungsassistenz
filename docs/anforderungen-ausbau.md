@@ -166,3 +166,48 @@ Bekannte Grenzen:
 - Die Screenshots in `docs/screenshots/` zeigen noch die alte Oberfläche (neue Aufnahmen würden echte
   Namen aus dem Testmitschnitt enthalten).
 - README-Links für den Download zeigen weiterhin auf das `aihpi`-Repository, bis das Ziel-Repository feststeht.
+
+## Erweiterung (2026-12-03): Anforderungen 17–22
+
+Geklärt in einer zweiten Anforderungsrunde. Machbarkeitstest zu 17 an einer Testsitzung
+(3:56 h, 1728 Sätze, von Hand zugeordnet): ein LLM-Aufruf mit dem ganzen Transkript traf 99,5 % der
+Sätze (12 von 14 Abschnittsanfängen exakt) in 18 s; Abschnitte zu 300 Sätzen 99,7 %, zu 150 Sätzen nur
+76,9 % (ein Fehlsprung zog 379 Sätze mit).
+
+### 17. Automatische TOP-Zuordnung
+- Läuft automatisch als Backend-Job, sobald Transkript und (aus der Einladung extrahierte) Tagesordnung
+  vorliegen; die TOP-Extraktion wird dafür ebenfalls ein Backend-Job direkt nach dem Upload.
+- Ergebnis wird direkt eingetragen, beim automatischen Lauf **nur in Sätze ohne Zuordnung**.
+- Knopf „Automatisch zuordnen“ mit Rückfrage „Alle ersetzen“ / „Nur Lücken füllen“ (mit Anzahl).
+- Ein LLM-Aufruf liefert die Satz-IDs, ab denen ein TOP gilt. Passt das Transkript nicht in den Kontext,
+  Abschnitte von mindestens 250 Sätzen; reicht der Kontext dafür nicht: klare Meldung, keine Zuordnung.
+  Kontextgröße aus `/v1/models` (Strata, vLLM) oder `LLM_CONTEXT_TOKENS`.
+- Plausibilitätsprüfung ohne weiteren LLM-Aufruf: Grenzen ohne TOP-Nummer oder Titelwort in der Nähe
+  gelten als „ohne Beleg“.
+- Darstellung: Hinweisbalken, 🤖-Marke an jeder Grenze, ⚠ bei unbelegten Grenzen, ▲/▼ zum Durchspringen;
+  eine Marke verschwindet, sobald an ihrer Grenze von Hand umgeordnet wird.
+- Das Ergebnis trägt die bearbeitende Browsersitzung ein (der Server schreibt nie in den Arbeitsstand);
+  ist niemand in der Sitzung, beim nächsten Öffnen.
+
+### 18. Sperre auf Sitzung
+- Sperre mit Ablaufzeit (Herzschlag, Verfall nach 60 s ohne Herzschlag).
+- Andere sehen die Sitzung schreibgeschützt (Ansehen, Audio, Export; nichts Änderndes, auch kein
+  Neu-Generieren); „Bearbeitung übernehmen“ mit Rückfrage; die abgelöste Sitzung speichert vorher.
+- Kennzeichnung über das Gerät (Betriebssystem, Browser, IP aus `X-Forwarded-For`); ein zweiter eigener
+  Tab wird erkannt („Hier weiterarbeiten“).
+
+### 19. Sprechernamen im Transkript
+- Benannte Sprecher erscheinen bereits sofort (kein Fehler). Neu: unbenannte Sprecher in der Seitenleiste
+  gelb markiert mit Filter „Nur unbenannte (n)“; im Transkript grau-kursiv, Klick öffnet die Seitenleiste
+  bei diesem Sprecher.
+
+### 20. Kopieren auf der Zuordnungsseite
+- „Kopieren ▾“: „Transkript dieses TOP“ und „Gesamtes Transkript“; Absätze mit Sprechernamen und
+  TOP-Überschriften, nicht Zugeordnetes unter „(ohne TOP)“, ohne Zeitmarken.
+
+### 21. Rückgängig
+- ↶/↷ und Strg+Z / Strg+Y (nicht in Eingabefeldern) für alle Änderungen auf der Zuordnungsseite außer
+  Sprechernamen, einschließlich automatischer Zuordnung; bis 100 Schritte; Verlauf nur im Browser.
+
+### 22. Standardmäßig Sätze
+- Entfällt: Die Ansicht wird bereits pro Seite im Browser gemerkt.
