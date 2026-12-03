@@ -96,21 +96,29 @@ export default function AssignmentPage(props: AssignmentPageProps) {
       // fill in names of confidently recognized speakers that have no name yet
       const prev = stateRef.current;
       const autoNames: Record<string, { name: string; profile: string }> = {};
+      const linkedNames: Record<string, string> = {};
       for (const [speaker, info] of Object.entries(sp)) {
-        if (info.match?.decision === 'auto' && !prev.speakerNames[speaker]?.trim() && !info.linked_profile) {
+        if (prev.speakerNames[speaker]?.trim()) continue;
+        if (info.linked_profile) {
+          // stored in a profile but without a name in this session: show the profile's name
+          linkedNames[speaker] = info.linked_profile.name;
+        } else if (info.match?.decision === 'auto') {
           autoNames[speaker] = { name: info.match.name, profile: info.match.profile_id };
         }
       }
-      const named = (speaker: string) => !!(prev.speakerNames[speaker]?.trim() || autoNames[speaker]);
+      const named = (speaker: string) => !!(prev.speakerNames[speaker]?.trim() || autoNames[speaker] || linkedNames[speaker]);
       const unnamedLeft = speakerStats(sentences).some((s) => !named(s.speaker));
       const suggestions = Object.values(sp).some((i) => i.match && !i.linked_profile);
       // open the speaker drawer once per session (requirement 16)
       const openNow = !prev.ui.speakerOverlaySeen && (unnamedLeft || suggestions);
       if (openNow) setDrawerOpen(true);
-      if (Object.keys(autoNames).length === 0 && !openNow) return;
+      if (Object.keys(autoNames).length === 0 && Object.keys(linkedNames).length === 0 && !openNow) return;
       setState((cur) => {
         const speakerNames = { ...cur.speakerNames };
         const autoNamed = { ...cur.autoNamed };
+        for (const [speaker, n] of Object.entries(linkedNames)) {
+          if (!speakerNames[speaker]?.trim()) speakerNames[speaker] = n;
+        }
         for (const [speaker, a] of Object.entries(autoNames)) {
           if (speakerNames[speaker]?.trim()) continue;
           speakerNames[speaker] = a.name;

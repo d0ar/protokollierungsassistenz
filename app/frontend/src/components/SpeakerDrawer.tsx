@@ -219,13 +219,16 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
                         name={name}
                         profiles={profiles}
                         onSave={(profileId) =>
-                          profileAction(st.speaker, () =>
-                            saveSpeakerProfile(
-                              props.sessionId,
-                              st.speaker,
-                              profileId ? { profile_id: profileId, name: name.trim() || undefined } : { name: name.trim() },
-                            ),
-                          )
+                          profileAction(st.speaker, async () => {
+                            if (profileId) {
+                              // the speaker is that person: take the profile's name unless one was typed
+                              const profile = profiles.find((p) => p.id === profileId);
+                              if (profile && !name.trim()) props.onNameChange(st.speaker, profile.name, null);
+                              await saveSpeakerProfile(props.sessionId, st.speaker, { profile_id: profileId });
+                            } else {
+                              await saveSpeakerProfile(props.sessionId, st.speaker, { name: name.trim() });
+                            }
+                          })
                         }
                       />
                     )}

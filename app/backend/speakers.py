@@ -85,6 +85,7 @@ class ProfileStore:
         """
         Create a new profile (profile_id None, name required) or add the sample to an
         existing one. A sample from the same session speaker replaces the older one.
+        Adding to an existing profile never renames it (renaming: rename()).
         """
         now = time.time()
         sample = {"embedding": [float(x) for x in embedding], "session_id": session_id,
@@ -104,8 +105,6 @@ class ProfileStore:
             elif profile_id not in data:
                 raise ProfileNotFound(profile_id)
             profile = data[profile_id]
-            if name and name.strip():
-                profile["name"] = name.strip()
             profile["samples"] = (profile["samples"] + [sample])[-MAX_SAMPLES:]
             profile["updated_at"] = profile["last_used_at"] = now
             data = {k: v for k, v in data.items() if v["samples"] or k == profile_id}

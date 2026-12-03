@@ -37,6 +37,9 @@ def test_sample_limit_relink_merge_delete(tmp_path):
         p = store.add_sample(vec(1, 0), f"s{i}", "A", profile_id=p["id"])
     assert p["sample_count"] == MAX_SAMPLES
 
+    # adding to an existing profile with a typed name does not rename the profile
+    assert store.add_sample(vec(1, 0), "z", "A", name="Tippfehler", profile_id=p["id"])["name"] == "Herr Schulz"
+
     q = store.add_sample(vec(0, 1), "x", "B", name="Frau Lange")
     # re-assign the same session speaker to another profile: it moves
     store.add_sample(vec(0, 1), "x", "B", profile_id=p["id"])
