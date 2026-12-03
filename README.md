@@ -4,7 +4,42 @@ Automatic transcription and meeting minutes generation from audio recordings of 
 
 Automatische Transkription und Protokollerstellung aus Audioaufnahmen von deutschen Kommunalsitzungen.
 
+## Funktionen / Features
+
+Ablauf: **Sitzung anlegen** (Aufnahme + optional Einladung als PDF) → **Transkription** im Hintergrund
+(GPU, mit Sprechertrennung) → **Zuordnen** der Sätze zu den Tagesordnungspunkten → **Protokoll** mit
+KI-Zusammenfassung pro TOP → **Export**.
+
+- **Sitzungen bleiben erhalten**: Alles liegt auf dem Server (`./data`). Transkription und Zusammenfassungen
+  laufen als Jobs weiter, auch wenn der Browser geschlossen ist, und setzen nach einem Neustart automatisch fort.
+  Die Startseite listet die letzten Sitzungen; gelöscht wird 7 Tage nach der letzten Änderung.
+- **Tagesordnung**: wird mit Originalnummern (`1`, `2.1`, `3a`, `Ö 5`), Gremium und Datum aus der Einladung
+  gelesen. Auf der Zuordnungsseite lässt sie sich neu einlesen (auch aus einer neuen Einladung) – ein Dialog
+  gleicht alte und neue TOPs ab, damit keine Zuordnung verloren geht. TOPs lassen sich hinzufügen, umbenennen,
+  verschieben (Ziehen oder ▲▼), neu durchnummerieren und löschen; gelöschte TOPs liegen im Papierkorb und lassen
+  sich wiederherstellen.
+- **Zuordnen**: Ansicht nach Absätzen (Sprecherbeiträgen) oder nach **Sätzen**, damit ein TOP-Wechsel mitten im
+  Redebeitrag markiert werden kann. Suche mit Trefferzähler, Hervorhebung von Begriffen (Einstellungen),
+  Klick auf einen TOP springt zu seinen Abschnitten, Doppelklick spielt ab. Spaltenbreiten sind verschiebbar.
+- **Sprecher**: Seitenleiste mit Namen, Hörprobe pro Sprecher und Redezeit. Stimmen können als
+  **Sprecherprofil** gespeichert und in späteren Sitzungen automatisch erkannt werden (biometrische Daten –
+  siehe unten).
+- **Protokoll**: Zusammenfassungen erscheinen live, Status pro TOP, „Neu generieren“ nutzt immer den aktuellen
+  Prompt, die vorherige Fassung lässt sich wiederherstellen. Veraltete Zusammenfassungen (Prompt oder Zuordnung
+  geändert) werden markiert.
+- **Export**: Protokoll als Word, Markdown oder Text; **Audio pro TOP** als MP3 (nur die zugeordneten Abschnitte)
+  einzeln oder als ZIP.
+
+### Datenschutz / Privacy
+
+Alle Daten bleiben auf diesem Server (`./data`); nur der Text der Zusammenfassungen geht an den konfigurierten
+LLM-Endpunkt. Es gibt keine Telemetrie. **Sprecherprofile** speichern Stimmmerkmale und sind damit biometrische
+Daten (Art. 9 DSGVO): Sie entstehen nur, wenn jemand „Als Profil speichern“ wählt, und lassen sich in den
+Einstellungen löschen. Die rechtliche Grundlage (z. B. Einwilligung) liegt beim Betreiber.
+
 ### Screenshots
+
+_Die Screenshots zeigen noch die Oberfläche vor dem Ausbau (Dezember 2026)._
 
 <table>
   <tr>
@@ -219,6 +254,11 @@ docker compose down -v
 ./setup.sh  # or .\setup.ps1 on Windows
 ```
 
+Sessions, settings and speaker profiles live in `./data` and survive this. Delete that
+folder only if you really want to remove all data.
+
+Sitzungen, Einstellungen und Sprecherprofile liegen in `./data` und bleiben dabei erhalten.
+
 ---
 
 ## Denkmodus des Sprachmodells / LLM thinking mode
@@ -293,23 +333,54 @@ Have an idea for improving the application? Create an issue and describe:
 
 This application provides a web-based workflow for generating meeting minutes (Sitzungsprotokolle) from audio recordings:
 
-1. **Upload** - Upload audio recording and enter agenda items (Tagesordnungspunkte/TOPs)
-2. **Transcribe** - Automatic transcription with speaker diarization using WhisperX + PyAnnote
-3. **Assign** - Manually assign transcript segments to each TOP
-4. **Summarize** - Generate summaries per TOP using an external OpenAI-compatible LLM
-5. **Export** - Download the final meeting minutes
+1. **Upload** - create a session with the recording and optionally the invitation PDF
+2. **Transcribe** - persistent GPU job: WhisperX (sentences with timestamps) + PyAnnote (speakers, voice embeddings)
+3. **Assign** - assign sentences to agenda items (TOPs)
+4. **Summarize** - persistent LLM jobs per TOP, streamed to the browser
+5. **Export** - protocol (DOCX/MD/TXT) and audio per TOP
+
+Domain terms: `CONTEXT.md`. Decisions: `docs/adr/`. Requirements of the 2026-12 expansion:
+`docs/anforderungen-ausbau.md`. Frontend working state: `docs/state-schema.md`.
 
 ### Project Structure
 
 ```
 protokollierungsassistenz/
 ├── app/
-│   ├── frontend/          # React + TypeScript web application
-│   └── backend/           # FastAPI Python backend
-├── scripts/               # Smoke test and research scripts
-├── .github/workflows/     # CI/CD for building Docker images
-└── docker-compose.yml     # Production deployment
+│   ├── frontend/          # React + TypeScript web application (src/lib: pure logic, tested)
+│   └── backend/           # FastAPI backend (sessions, jobs, transcription, summaries, exports)
+│       ├── constraints.txt   # exact dependency versions verified on the RTX 5090
+│       └── tests/            # pytest, no ML stack needed
+├── scripts/
+│   ├── smoke-test-gpu.sh  # checks that transcription really runs on the GPU
+│   └── e2e/               # browser test of the whole workflow (Playwright)
+├── docs/                  # ADRs, requirements, state schema
+├── .github/workflows/     # tests + image builds
+└── docker-compose.yml     # local build and run (+ docker-compose.gpu.yml)
 ```
+
+### Tests
+
+```bash
+# Backend (no GPU/ML stack needed; ffmpeg required for the audio export tests)
+cd app/backend && pip install -r requirements-test.txt && PA_SKIP_MODELS=1 python -m pytest -q
+
+# Frontend
+cd app/frontend && npm ci && npm run lint && npm run typecheck && npm test
+
+# GPU smoke test against the running stack
+scripts/smoke-test-gpu.sh path/to/recording.mp3
+
+# Browser test of the whole workflow (see header of scripts/e2e/browser_flow.py)
+```
+
+### Updating dependencies
+
+Both images install the backend with `-c constraints.txt`, i.e. the exact versions that
+were verified on the target GPU. To update: relax/raise versions in `pyproject.toml`,
+build without constraints, run `scripts/smoke-test-gpu.sh` and the tests, then refresh
+`constraints.txt` from `docker compose exec backend python -m pip freeze` (without
+torch, torchaudio, `nvidia-*`, triton, pip, uv, setuptools, wheel) and `uv lock`.
 
 ### Development Setup
 
@@ -418,12 +489,15 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 - React 19 with TypeScript
 - Vite
 - Tailwind CSS
+- Vitest + Testing Library, typescript-eslint
 
 **Backend:**
-- FastAPI
-- WhisperX (speech-to-text with word-level timestamps)
-- PyAnnote (speaker diarization)
-- External OpenAI-compatible LLM (summarization)
+- FastAPI (Server-Sent Events for job progress and streamed text)
+- WhisperX `large-v3-turbo` (speech-to-text, sentence segmentation, word timestamps)
+- PyAnnote 3 (speaker diarization and voice embeddings)
+- External OpenAI-compatible LLM (agenda extraction, summaries)
+- ffmpeg (audio export), python-docx (Word export)
+- Persistence: JSON files under `DATA_DIR` (no database)
 
 </details>
 

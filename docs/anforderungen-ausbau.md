@@ -133,3 +133,36 @@ Testtranskription mit Zeitmessung). Strata belegt auf dem Testrechner ~24 GB VRA
 | 7 | Tests, CI, README |
 
 Build und Test auf dem Testrechner nach den Blöcken 1, 3 und 7.
+
+## Stand der Umsetzung (2026-12-03)
+
+Alle Anforderungen sind umgesetzt (Commits `cd38d13` Block 1, `cd1defb` Block 2, `4e704bb` Block 3,
+`3259290` Blöcke 4–6, danach Block 7). Nachweise auf dem Testrechner (RTX 5090, Strata) mit einer echten
+Sitzung (3:10 h, 16 Sprecher) und ihrer Einladung:
+
+| # | Nachweis |
+|---|---|
+| 1 | `scripts/smoke-test-gpu.sh`: torch 2.7.1+cu128 mit `sm_120`, CTranslate2 float16 auf CUDA; 3:10 h in 3:15 min transkribiert |
+| 2 | Browser-Test: Einladung auf der Zuordnungsseite hochgeladen, Abgleich-Dialog, 11 TOPs mit Nummern übernommen |
+| 3 | Browser-Test: alter Text beim Neu-Generieren sofort leer, Statuszeile mit Warteschlangenposition/Zeit, Live-Text, Wiederherstellen |
+| 4 | pytest + Browser-Test: Prompt kurz vor „Neu generieren“ geändert → Ergebnis folgt dem neuen Prompt; Hinweis „Prompt seit Erstellung geändert“ |
+| 5 | Browser-Test: Suche „Haushalt“ → 32 Treffer, Enter springt weiter |
+| 6 | Vitest + Browser-Test: Löschen → Hinweis „Rückgängig“ → 51 Sätze wiederhergestellt |
+| 7 | Vitest + Browser-Test: ▲ verschiebt, Nummer bleibt am TOP; „Neu durchnummerieren“ |
+| 8 | Browser-Test: Trennlinie um 200 px verschoben, Breite bleibt gespeichert |
+| 9 | Vitest + Browser-Test: Begriffe aus den Einstellungen fett markiert (Teilstring, ohne Groß-/Kleinschreibung) |
+| 10 | Vitest + Browser-Test: Ausschnitt → Stopp → derselbe Ausschnitt spielt erneut → anderer Sprecher spielt |
+| 11 | pytest + Browser-Test: MP3 pro TOP (64 kbit/s mono), ZIP aller TOPs in 8 s |
+| 12 | Neustart und Löschen während laufender Transkription; Job wird automatisch fortgesetzt |
+| 13 | Kalibrierung über zwei Hälften der Sitzung (gleiche Person 0,90–0,99, andere ≤ 0,47); API-Test der automatischen Erkennung |
+| 14 | Vitest + Browser-Test: erneuter Klick springt zum nächsten Block, Chip „Zurück zur vorherigen Stelle“ |
+| 15 | Vitest + Browser-Test: Satzansicht, gemischter Absatz farblich geteilt |
+| 16 | Browser-Test: Seitenleiste öffnet sich beim ersten Betreten einmal automatisch |
+
+Bekannte Grenzen:
+- Keine Anmeldung: Wer die Instanz erreicht, sieht alle Sitzungen und kann Einstellungen ändern.
+- Die Schwellen der Sprechererkennung sind an zwei Hälften derselben Sitzung kalibriert; zwischen
+  verschiedenen Räumen/Mikrofonen können die Ähnlichkeiten niedriger liegen (dann Vorschlag statt Automatik).
+- Die Screenshots in `docs/screenshots/` zeigen noch die alte Oberfläche (neue Aufnahmen würden echte
+  Namen aus dem Testmitschnitt enthalten).
+- README-Links für den Download zeigen weiterhin auf das `aihpi`-Repository, bis das Ziel-Repository feststeht.

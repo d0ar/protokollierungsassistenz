@@ -68,27 +68,30 @@ if [ -z "$AUDIO" ]; then
   echo "(synthetisches Signal, kein echtes Transkript zu erwarten)"
 fi
 start=$(date +%s)
-job=$(curl -sf -F "audio=@${AUDIO};type=audio/wav" "$BACKEND_URL/api/transcribe") || fail "Upload fehlgeschlagen"
-job_id=$(echo "$job" | python3 -c 'import json,sys; print(json.load(sys.stdin)["job_id"])')
-echo "Job $job_id"
+session=$(curl -sf -F "audio=@${AUDIO};type=audio/mpeg" "$BACKEND_URL/api/sessions") || fail "Upload fehlgeschlagen"
+sid=$(echo "$session" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+echo "Sitzung $sid"
 while :; do
-  status=$(curl -sf "$BACKEND_URL/api/transcribe/$job_id")
-  state=$(echo "$status" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["status"], d["progress"], d["message"], sep="|")')
+  status=$(curl -sf "$BACKEND_URL/api/sessions/$sid")
+  state=$(echo "$status" | python3 -c 'import json,sys; t=json.load(sys.stdin)["transcription"]; print(t["status"], t["progress"], t["message"], sep="|")')
   case "$state" in
     completed*) break ;;
-    failed*) fail "Transkription fehlgeschlagen: $state" ;;
+    failed*|cancelled*) curl -sf -X DELETE "$BACKEND_URL/api/sessions/$sid" >/dev/null; fail "Transkription fehlgeschlagen: $state" ;;
   esac
   sleep 2
 done
 end=$(date +%s)
-echo "$status" | python3 -c '
+curl -sf "$BACKEND_URL/api/sessions/$sid/transcript" | python3 -c '
 import json, sys
-lines = json.load(sys.stdin).get("transcript") or []
-print(f"{len(lines)} Zeilen")
+lines = json.load(sys.stdin).get("sentences") or []
+speakers = set(line["speaker"] for line in lines)
+print(str(len(lines)) + " Sätze, " + str(len(speakers)) + " Sprecher")
 for line in lines[:5]:
     print("  " + line["speaker"] + ": " + line["text"][:100])
 '
 echo "Dauer inkl. Upload: $((end - start)) s"
+# the smoke test must not leave a session behind
+curl -sf -X DELETE "$BACKEND_URL/api/sessions/$sid" >/dev/null || echo "Hinweis: Test-Sitzung $sid konnte nicht gelöscht werden"
 [ -n "$CLEANUP" ] && rm -f "$CLEANUP"
 nvidia-smi --query-gpu=memory.used --format=csv,noheader
 ok "Smoke-Test bestanden"

@@ -33,16 +33,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN python -m pip install --no-cache-dir --upgrade pip uv
 
-# Blackwell-capable PyTorch first; the version range must match pyproject.toml.
+# Blackwell-capable PyTorch first; must lie within the range in pyproject.toml.
 RUN uv pip install --system \
-    "torch>=2.7.0,<2.8.0" "torchaudio>=2.7.0,<2.8.0" \
+    "torch==2.7.1" "torchaudio==2.7.1" \
     --index-url https://download.pytorch.org/whl/cu128
 
 # Remaining dependencies (the backend is a flat set of modules, not a package).
 # torch/torchaudio already satisfy the constraints, so uv keeps the cu128 builds
 # instead of pulling the PyPI ones.
-COPY pyproject.toml ./
-RUN uv pip install --system -r pyproject.toml
+# Exact versions verified on the target hardware (see constraints.txt).
+COPY pyproject.toml constraints.txt ./
+RUN uv pip install --system -r pyproject.toml -c constraints.txt
 
 RUN mkdir -p data && chmod a+rwX data
 

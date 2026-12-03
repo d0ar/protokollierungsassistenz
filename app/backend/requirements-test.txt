@@ -1,0 +1,12 @@
+# Backend tests run without the ML stack (PA_SKIP_MODELS=1, fake transcriber/LLM).
+# Versions follow constraints.txt.
+-c constraints.txt
+fastapi
+uvicorn
+python-multipart
+httpx
+openai
+pdfplumber
+numpy
+python-docx
+pytest

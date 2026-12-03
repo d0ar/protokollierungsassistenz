@@ -22,11 +22,12 @@ RUN pip install --no-cache-dir uv
 
 # CPU-only PyTorch keeps the image ~2 GB smaller than the default CUDA wheels.
 RUN uv pip install --system \
-    "torch>=2.7.0,<2.8.0" "torchaudio>=2.7.0,<2.8.0" \
+    "torch==2.7.1" "torchaudio==2.7.1" \
     --index-url https://download.pytorch.org/whl/cpu
 
-COPY pyproject.toml ./
-RUN uv pip install --system -r pyproject.toml
+# Exact versions verified on the target hardware (see constraints.txt).
+COPY pyproject.toml constraints.txt ./
+RUN uv pip install --system -r pyproject.toml -c constraints.txt
 
 RUN mkdir -p data && chmod a+rwX data
 
