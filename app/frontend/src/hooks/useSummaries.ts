@@ -50,6 +50,14 @@ export function useSummaries(sessionId: string, jobs: Record<string, Job>) {
     reloadTimer.current = window.setTimeout(() => void reload(), 150);
   }, [jobs, reload]);
 
+  // fallback when the event stream does not get through: poll while generating
+  const generating = Object.values(summaries).some((x) => x.status === 'generating');
+  useEffect(() => {
+    if (!generating) return;
+    const t = window.setInterval(() => void reload(), 3000);
+    return () => window.clearInterval(t);
+  }, [generating, reload]);
+
   const generate = useCallback(
     async (top: Top, state: WorkState, sentences: Sentence[]) => {
       const mode = state.mode ?? 'top';

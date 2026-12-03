@@ -540,6 +540,9 @@ async def session_events(session_id: str, request: Request, close_when_idle: boo
     event "job":  full job snapshot whenever it changes (status, progress, result)
     event "text": {"job_id", "delta"} streamed text of a running job; a client that
                   connects mid-stream first receives the full text so far.
+    event "ping": heartbeat right after connecting and every SSE_KEEPALIVE_SECONDS, so
+                  the browser can tell a working stream from one held back on the way
+                  (buffering proxies / virus scanners) and fall back to polling.
 
     close_when_idle=true ends the stream once no job of the session is queued/running.
     """
@@ -550,7 +553,7 @@ async def session_events(session_id: str, request: Request, close_when_idle: boo
         versions: dict[str, int] = {}
         text_sent: dict[str, int] = {}
         last_send = time.time()
-        yield "retry: 2000\n\n"
+        yield "retry: 2000\n\nevent: ping\ndata: {}\n\n"
         while True:
             if await request.is_disconnected():
                 return
@@ -575,14 +578,15 @@ async def session_events(session_id: str, request: Request, close_when_idle: boo
                 yield "event: idle\ndata: {}\n\n"
                 return
             if time.time() - last_send > SSE_KEEPALIVE_SECONDS:
-                yield ": keepalive\n\n"
+                yield "event: ping\ndata: {}\n\n"
                 last_send = time.time()
             await asyncio.sleep(SSE_POLL_SECONDS)
 
     return StreamingResponse(
         stream(),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        # no-transform: intermediaries must not compress (and thereby buffer) the stream
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
 
 

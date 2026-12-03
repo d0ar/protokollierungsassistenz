@@ -13,6 +13,7 @@ import { useSettings } from './hooks/useSettings';
 import { topSummaryInfo, useSummaries } from './hooks/useSummaries';
 import { useWorkState, type SaveStatus } from './hooks/useWorkState';
 import { newId } from './lib/agenda';
+import { newerJob } from './lib/jobs';
 import type { Sentence, Session, SettingsView } from './types';
 
 type View = 'assign' | 'protocol';
@@ -119,9 +120,19 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
   }, [sessionId]);
 
   const transcriptionJob = session?.transcription_job_id
-    ? (events.jobs[session.transcription_job_id] ?? session.transcription)
+    ? newerJob(events.jobs[session.transcription_job_id], session.transcription)
     : null;
   const transcribed = transcriptionJob?.status === 'completed';
+  const transcriptionDone = transcribed || transcriptionJob?.status === 'failed' || transcriptionJob?.status === 'cancelled';
+
+  // fallback when the event stream does not get through: poll the session
+  useEffect(() => {
+    if (!session || transcriptionDone) return;
+    const t = window.setInterval(() => {
+      getSession(sessionId).then(setSession).catch(() => undefined);
+    }, 3000);
+    return () => window.clearInterval(t);
+  }, [session, transcriptionDone, sessionId]);
 
   useEffect(() => {
     if (!transcribed || sentences) return;
@@ -211,7 +222,15 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
         <span className="text-sm text-gray-700 font-medium truncate max-w-md" title={session.audio_filename}>
           {session.title}
         </span>
-        <span className="text-xs text-gray-500 ml-auto">{SAVE_TEXT[saveStatus]}</span>
+        {!events.live && (
+          <span
+            className="text-xs text-amber-700 ml-auto"
+            title="Die Live-Verbindung (Server-Sent Events) kommt nicht an, z. B. weil ein Proxy oder Virenscanner sie zurückhält. Über https:// klappt es meist."
+          >
+            ⚠ Live-Verbindung gestört – Stand wird alle 3 s abgefragt
+          </span>
+        )}
+        <span className={`text-xs text-gray-500 ${events.live ? 'ml-auto' : ''}`}>{SAVE_TEXT[saveStatus]}</span>
       </div>
       {saveStatus === 'conflict' && (
         <div className="p-3 bg-amber-50 border border-amber-300 rounded-lg text-sm text-amber-900">

@@ -96,6 +96,8 @@ def test_events_stream_job_snapshots(client, audio_bytes):
     r = client.get(f"/api/sessions/{sid}/events", params={"close_when_idle": "true"})
     assert r.headers["content-type"].startswith("text/event-stream")
     events = [block for block in r.text.split("\n\n") if block.startswith("event:")]
+    assert events[0].startswith("event: ping")  # heartbeat right after connecting
+    assert "no-transform" in r.headers["cache-control"]
     job_events = [json.loads(e.split("data: ", 1)[1]) for e in events if e.startswith("event: job")]
     assert [(j["kind"], j["status"]) for j in job_events] == [("transcribe", "completed")]
     assert events[-1].startswith("event: idle")

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cancelSummary, editSummary, exportUrls, restoreSummary } from '../api';
 import { topSummaryInfo, type TopStatus, type useSummaries } from '../hooks/useSummaries';
+import { longerText, newerJob } from '../lib/jobs';
 import { sentencesForTop, topColor } from '../lib/transcript';
 import type { Job, Sentence, Session, SettingsView, WorkState } from '../types';
 import SplitColumns from './SplitColumns';
@@ -62,8 +63,8 @@ export default function ProtocolPage(props: ProtocolPageProps) {
   const top = state.tops.find((t) => t.id === selected) ?? null;
   const info = top ? infos[top.id]! : null;
   const summary = info?.summary ?? null;
-  const job = summary?.job_id ? (jobs[summary.job_id] ?? summary.job) : null;
-  const liveText = summary?.job_id ? (texts[summary.job_id] ?? summary.live_text ?? '') : '';
+  const job = summary?.job_id ? newerJob(jobs[summary.job_id], summary.job) : null;
+  const liveText = summary?.job_id ? longerText(texts[summary.job_id], summary.live_text) : '';
   const topSentences = useMemo(
     () => (top ? sentencesForTop(sentences, state.assignments, top.id) : []),
     [top, sentences, state.assignments],
