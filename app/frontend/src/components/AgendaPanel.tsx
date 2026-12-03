@@ -16,11 +16,14 @@ interface AgendaPanelProps {
   onRenumber: () => void;
   footer?: ReactNode;
   header?: ReactNode;
+  /** session locked by another tab: selecting works, nothing changes */
+  readOnly?: boolean;
 }
 
 /** Agenda column of the assignment page (requirements 6, 7, 14 and TOP management). */
 export default function AgendaPanel(props: AgendaPanelProps) {
   const { tops, trash, selectedId, counts } = props;
+  const readOnly = !!props.readOnly;
   const [editing, setEditing] = useState<string | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
@@ -40,7 +43,7 @@ export default function AgendaPanel(props: AgendaPanelProps) {
           return (
             <div
               key={top.id}
-              draggable={editing !== top.id}
+              draggable={!readOnly && editing !== top.id}
               onDragStart={(e) => {
                 setDragFrom(index);
                 e.dataTransfer.effectAllowed = 'move';
@@ -95,7 +98,7 @@ export default function AgendaPanel(props: AgendaPanelProps) {
                       </div>
                     </div>
                   </button>
-                  <div className="flex flex-col items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                  <div className={`flex flex-col items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity ${readOnly ? 'hidden' : ''}`}>
                     <div className="flex">
                       <IconButton label="Nach oben" disabled={index === 0} onClick={() => props.onMove(index, index - 1)}>▲</IconButton>
                       <IconButton label="Nach unten" disabled={index === tops.length - 1} onClick={() => props.onMove(index, index + 1)}>▼</IconButton>
@@ -113,12 +116,12 @@ export default function AgendaPanel(props: AgendaPanelProps) {
       </div>
       <div className="border-t border-gray-200 p-2 space-y-2">
         <div className="flex gap-2">
-          <button onClick={props.onAdd} className="flex-1 px-2 py-1.5 text-xs bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700">
+          <button onClick={props.onAdd} disabled={readOnly} className="disabled:opacity-40 flex-1 px-2 py-1.5 text-xs bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700">
             + TOP hinzufügen
           </button>
           <button
             onClick={props.onRenumber}
-            disabled={tops.length === 0}
+            disabled={readOnly || tops.length === 0}
             className="flex-1 px-2 py-1.5 text-xs bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700 disabled:opacity-40"
             title="Nummern gleich der Position setzen (1, 2, 3 …)"
           >
@@ -144,7 +147,7 @@ export default function AgendaPanel(props: AgendaPanelProps) {
                       {item.top.title}
                       <span className="text-gray-400"> · {item.sentenceIds.length} Sätze</span>
                     </span>
-                    <button onClick={() => props.onRestore(item.top.id)} className="text-blue-600 hover:underline whitespace-nowrap">
+                    <button onClick={() => props.onRestore(item.top.id)} disabled={readOnly} className="text-blue-600 hover:underline whitespace-nowrap disabled:opacity-40">
                       Wiederherstellen
                     </button>
                   </li>

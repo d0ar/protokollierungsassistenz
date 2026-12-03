@@ -2,7 +2,10 @@
  * API client for the Protokollierungsassistenz backend.
  */
 
+import { browserId, clientId } from './lib/clientId';
 import type {
+  AgendaExtraction,
+  AutoAssignment,
   ExtractResult,
   Job,
   Sentence,
@@ -13,6 +16,7 @@ import type {
   SpeakerProfile,
   Summary,
   SummaryMode,
+  Top,
   WorkState,
 } from './types';
 
@@ -30,8 +34,11 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
+  // every request names this tab, so the backend can enforce the session lock
+  const headers = new Headers(init?.headers);
+  headers.set('X-Client-Id', clientId);
   try {
-    response = await fetch(`${API_BASE}${path}`, init);
+    response = await fetch(`${API_BASE}${path}`, { ...init, headers });
   } catch {
     throw new ApiError(0, 'Backend nicht erreichbar');
   }
@@ -180,3 +187,49 @@ export const mergeProfiles = (targetId: string, sourceId: string) =>
 export const cancelJob = (jobId: string) => request<Job>(`/api/jobs/${jobId}/cancel`, { method: 'POST' });
 
 export const eventsUrl = (id: string) => `${API_BASE}/api/sessions/${id}/events`;
+
+// ----- Session lock (requirement 18) -----
+
+export interface LockHolder {
+  client_id: string;
+  browser_id: string;
+  device: string;
+  ip: string;
+  since: number;
+  last_seen: number;
+}
+
+export interface LockResult {
+  granted: boolean;
+  holder: LockHolder;
+  takeover_requested?: Omit<LockHolder, 'since' | 'last_seen'> | null;
+  pending_takeover?: boolean;
+  displaced_by?: Omit<LockHolder, 'since' | 'last_seen'> | null;
+}
+
+export const acquireLock = (id: string, takeover = false) =>
+  request<LockResult>(`/api/sessions/${id}/lock`, json('POST', { client_id: clientId, browser_id: browserId, takeover }));
+
+export const releaseLock = (id: string) =>
+  request<{ released: boolean }>(`/api/sessions/${id}/lock/release`, json('POST', { client_id: clientId }));
+
+/** Release while the page is being closed (no response needed). */
+export function releaseLockBeacon(id: string): void {
+  try {
+    navigator.sendBeacon?.(`${API_BASE}/api/sessions/${id}/lock/release`, JSON.stringify({ client_id: clientId }));
+  } catch {
+    /* page is going away anyway; the lock expires */
+  }
+}
+
+// ----- Agenda extraction and automatic assignment (requirement 17) -----
+
+export const getAgendaExtraction = (id: string) => request<AgendaExtraction>(`/api/sessions/${id}/agenda-extraction`);
+
+export const getAutoAssignment = (id: string) => request<AutoAssignment>(`/api/sessions/${id}/auto-assignment`);
+
+export const startAutoAssign = (id: string, tops: Top[], mode: 'fill' | 'replace') =>
+  request<Job>(`/api/sessions/${id}/auto-assign`, json('POST', { tops, mode }));
+
+export const markAutoAssignmentApplied = (id: string, jobId: string) =>
+  request<{ applied_at: number }>(`/api/sessions/${id}/auto-assignment/applied`, json('POST', { job_id: jobId }));

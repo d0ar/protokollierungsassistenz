@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { extractSessionTops, getSessionSpeakers, listProfiles, uploadInvitation } from '../api';
+import type { RecordState } from '../App';
 import * as agenda from '../lib/agenda';
+import { autoAssignCounts, dropTouchedBoundaries, type AutoMode } from '../lib/autoassign';
+import { fullTranscriptText, topTranscriptText } from '../lib/copyText';
 import { blocksForTop, nextJumpBlock, speakerStats, toParagraphs } from '../lib/transcript';
-import type { ExtractResult, Sentence, Session, SessionSpeaker, SpeakerProfile, WorkState } from '../types';
+import type { ExtractResult, Job, Sentence, Session, SessionSpeaker, SpeakerProfile, WorkState } from '../types';
 import AgendaPanel from './AgendaPanel';
+import AutoAssignBanner from './AutoAssignBanner';
+import CopyMenu from './CopyMenu';
+import Modal from './Modal';
 import ReextractDialog from './ReextractDialog';
 import SpeakerDrawer from './SpeakerDrawer';
 import SplitColumns from './SplitColumns';
@@ -17,6 +23,16 @@ interface AssignmentPageProps {
   audioSrc: string;
   state: WorkState;
   setState: (update: (prev: WorkState) => WorkState) => void;
+  /** undoable change (requirement 21) */
+  recordState: RecordState;
+  undo: () => void;
+  redo: () => void;
+  undoLabel: string | null;
+  redoLabel: string | null;
+  /** session locked by another tab (requirement 18) */
+  readOnly: boolean;
+  autoJob: Job | null;
+  onAutoAssign: (mode: AutoMode) => void;
   highlightTerms: string[];
   toast: (t: ToastMessage) => void;
   onSessionChanged: (s: Session) => void;
@@ -24,7 +40,7 @@ interface AssignmentPageProps {
 }
 
 export default function AssignmentPage(props: AssignmentPageProps) {
-  const { session, sentences, state, setState, toast } = props;
+  const { session, sentences, state, setState, recordState, readOnly, toast } = props;
   const [selected, setSelected] = useState<string | null>(state.tops[0]?.id ?? null);
   const [lastBlock, setLastBlock] = useState<Record<string, number>>({});
   const anchor = useRef<{ mode: TranscriptMode; unit: number } | null>(null);
@@ -35,6 +51,8 @@ export default function AssignmentPage(props: AssignmentPageProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [speakers, setSpeakers] = useState<Record<string, SessionSpeaker>>({});
   const [profiles, setProfiles] = useState<SpeakerProfile[]>([]);
+  const [drawerFocus, setDrawerFocus] = useState<{ speaker: string; nonce: number } | null>(null);
+  const [autoDialog, setAutoDialog] = useState(false);
   const stateRef = useRef(state);
   useLayoutEffect(() => {
     stateRef.current = state;
@@ -45,6 +63,7 @@ export default function AssignmentPage(props: AssignmentPageProps) {
     if (!selected || !state.tops.some((t) => t.id === selected)) setSelected(state.tops[0]?.id ?? null);
   }, [state.tops, selected]);
 
+  const selectedTop = state.tops.find((t) => t.id === selected) ?? null;
   const topIndex = useMemo(() => Object.fromEntries(state.tops.map((t, i) => [t.id, i])), [state.tops]);
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -107,7 +126,13 @@ export default function AssignmentPage(props: AssignmentPageProps) {
 
   // ----- assignment clicks -----
 
+  const topLabel = (id: string) => {
+    const t = state.tops.find((x) => x.id === id);
+    return t ? `TOP ${t.number || t.title}` : 'TOP';
+  };
+
   const onUnitClick = (ids: string[], unit: number, e: MouseEvent, mode: TranscriptMode) => {
+    if (readOnly) return;
     if (!selected) {
       toast({ text: 'Bitte zuerst links einen TOP auswählen oder anlegen.', duration: 4000 });
       return;
@@ -116,10 +141,17 @@ export default function AssignmentPage(props: AssignmentPageProps) {
       const units = mode === 'paragraphs' ? toParagraphs(sentences).map((p) => p.sentences) : sentences.map((s) => [s]);
       const [a, b] = [Math.min(anchor.current.unit, unit), Math.max(anchor.current.unit, unit)];
       const range = units.slice(a, b + 1).flat().map((s) => s.id);
-      setState((prev) => agenda.assignRange(prev, range, selected));
+      recordState(
+        (prev) => dropTouchedBoundaries(agenda.assignRange(prev, range, selected), range, sentences),
+        `${range.length} Sätze → ${topLabel(selected)}`,
+      );
       window.getSelection()?.removeAllRanges();
     } else {
-      setState((prev) => agenda.toggleAssignment(prev, ids, selected));
+      const unassign = ids.every((sid) => state.assignments[sid] === selected);
+      recordState(
+        (prev) => dropTouchedBoundaries(agenda.toggleAssignment(prev, ids, selected), ids, sentences),
+        unassign ? `${ids.length} Satz/Sätze aus ${topLabel(selected)} entfernt` : `${ids.length} Satz/Sätze → ${topLabel(selected)}`,
+      );
     }
     anchor.current = { mode, unit };
   };
@@ -138,7 +170,7 @@ export default function AssignmentPage(props: AssignmentPageProps) {
 
   const deleteTop = (id: string) => {
     const top = state.tops.find((t) => t.id === id);
-    setState((prev) => agenda.deleteTop(prev, id));
+    recordState((prev) => agenda.deleteTop(prev, id), `TOP „${top?.title ?? ''}“ gelöscht`);
     if (top) {
       toast({
         text: `TOP „${top.title}“ gelöscht`,
@@ -150,7 +182,7 @@ export default function AssignmentPage(props: AssignmentPageProps) {
   const restoreTop = (id: string) => {
     const r = agenda.restoreTop(stateRef.current, id);
     if (r.state === stateRef.current) return;
-    setState(() => r.state);
+    recordState(() => r.state, `TOP „${r.state.tops.find((t) => t.id === id)?.title ?? ''}“ wiederhergestellt`);
     toast({
       duration: 6000,
       text:
@@ -162,9 +194,52 @@ export default function AssignmentPage(props: AssignmentPageProps) {
 
   const addTop = () => {
     const r = agenda.addTop(stateRef.current, 'Neuer TOP', selected ?? undefined);
-    setState(() => r.state);
+    recordState(() => r.state, 'TOP hinzugefügt');
     setSelected(r.top.id);
   };
+
+  // ----- undo / redo keys (requirement 21): not while typing in a field -----
+  const { undo, redo } = props;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        redo();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [undo, redo]);
+
+  // ----- automatic assignment (requirement 17) -----
+  const autoCounts = useMemo(() => autoAssignCounts(state, sentences), [state, sentences]);
+  const autoRunning = props.autoJob?.status === 'queued' || props.autoJob?.status === 'running';
+  const startAuto = () => {
+    if (state.tops.length === 0) {
+      toast({ text: 'Für die automatische Zuordnung wird eine Tagesordnung benötigt.', duration: 5000 });
+      return;
+    }
+    if (autoCounts.assigned === 0) props.onAutoAssign('fill');
+    else setAutoDialog(true);
+  };
+  const boundaryMarks = useMemo(() => {
+    const marks: Record<string, { label: string; evidenced: boolean }> = {};
+    for (const b of state.autoAssign?.boundaries ?? []) {
+      const t = state.tops.find((x) => x.id === b.top_id);
+      if (t) marks[b.sentence_id] = { label: `Beginn TOP ${t.number || t.title}`, evidenced: b.evidenced };
+    }
+    return marks;
+  }, [state.autoAssign, state.tops]);
+  const bannerJob = props.autoJob && (autoRunning || (props.autoJob.status === 'failed' && state.autoAssign?.jobId !== props.autoJob.id))
+    ? props.autoJob
+    : null;
 
   // ----- re-reading the invitation (requirement 2) -----
 
@@ -185,7 +260,7 @@ export default function AssignmentPage(props: AssignmentPageProps) {
     const result = reextract;
     const prev = stateRef.current;
     const r = agenda.applyReextract(prev, result.items, mapping);
-    setState(() => ({
+    recordState(() => ({
       ...r.state,
       mode: 'top',
       meta: {
@@ -193,7 +268,7 @@ export default function AssignmentPage(props: AssignmentPageProps) {
         committee: prev.meta.committee || result.committee || undefined,
         date: prev.meta.date || result.date || undefined,
       },
-    }));
+    }), 'Tagesordnung neu eingelesen');
     setReextract(null);
     toast({
       duration: 8000,
@@ -205,21 +280,29 @@ export default function AssignmentPage(props: AssignmentPageProps) {
 
   const startGeneric = () => {
     const top = { id: agenda.newId(), number: '', title: 'Gesamtes Gespräch' };
-    setState((prev) => ({
+    recordState((prev) => ({
       ...prev,
       mode: 'generic',
       tops: [top],
       assignments: Object.fromEntries(sentences.map((s) => [s.id, top.id])),
-    }));
+    }), 'Ohne Tagesordnung');
     props.onNext();
   };
 
   const agendaHeader = (
     <div className="flex flex-wrap gap-1 mt-1">
+      <button
+        onClick={startAuto}
+        disabled={readOnly || autoRunning || state.tops.length === 0}
+        className="text-xs px-2 py-0.5 rounded border border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+        title="Sätze mit dem Sprachmodell automatisch den TOPs zuordnen"
+      >
+        {autoRunning ? '🤖 läuft …' : '🤖 Automatisch zuordnen'}
+      </button>
       {session.has_invitation && (
         <button
           onClick={() => runExtract()}
-          disabled={extracting}
+          disabled={extracting || readOnly}
           className="text-xs px-2 py-0.5 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-50"
           title={`Tagesordnung erneut aus ${session.invitation_filename ?? 'der Einladung'} lesen`}
         >
@@ -228,7 +311,7 @@ export default function AssignmentPage(props: AssignmentPageProps) {
       )}
       <button
         onClick={() => fileInput.current?.click()}
-        disabled={extracting}
+        disabled={extracting || readOnly}
         className="text-xs px-2 py-0.5 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-50"
       >
         {session.has_invitation ? 'Neue Einladung …' : 'Einladung hochladen …'}
@@ -251,6 +334,7 @@ export default function AssignmentPage(props: AssignmentPageProps) {
     state.tops.length === 0 ? (
       <button
         onClick={startGeneric}
+        disabled={readOnly}
         className="w-full px-2 py-1.5 text-xs bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg"
       >
         Ohne Tagesordnung: gesamtes Gespräch zusammenfassen
@@ -266,6 +350,26 @@ export default function AssignmentPage(props: AssignmentPageProps) {
         >
           TOP wählen · Klick ordnet zu (Shift+Klick: Bereich) · Doppelklick spielt ab · TOP erneut klicken: nächster Abschnitt
         </p>
+        <div className="flex rounded-lg border border-gray-300 overflow-hidden" role="group" aria-label="Rückgängig und Wiederholen">
+          <button
+            onClick={props.undo}
+            disabled={readOnly || !props.undoLabel}
+            title={props.undoLabel ? `Rückgängig: ${props.undoLabel} (Strg+Z)` : 'Nichts rückgängig zu machen'}
+            aria-label="Rückgängig"
+            className="px-2.5 py-1.5 text-sm bg-white hover:bg-gray-50 disabled:opacity-40"
+          >
+            ↶
+          </button>
+          <button
+            onClick={props.redo}
+            disabled={readOnly || !props.redoLabel}
+            title={props.redoLabel ? `Wiederholen: ${props.redoLabel} (Strg+Y)` : 'Nichts zu wiederholen'}
+            aria-label="Wiederholen"
+            className="px-2.5 py-1.5 text-sm bg-white hover:bg-gray-50 border-l border-gray-300 disabled:opacity-40"
+          >
+            ↷
+          </button>
+        </div>
         <button
           onClick={() => setDrawerOpen(true)}
           className="px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-lg hover:bg-gray-50"
@@ -306,12 +410,13 @@ export default function AssignmentPage(props: AssignmentPageProps) {
                   selectedId={selected}
                   counts={counts}
                   onSelect={selectTop}
-                  onMove={(from, to) => setState((prev) => agenda.moveTop(prev, from, to))}
-                  onUpdate={(id, patch) => setState((prev) => agenda.updateTop(prev, id, patch))}
+                  readOnly={readOnly}
+                  onMove={(from, to) => recordState((prev) => agenda.moveTop(prev, from, to), 'TOP verschoben')}
+                  onUpdate={(id, patch) => recordState((prev) => agenda.updateTop(prev, id, patch), 'TOP bearbeitet')}
                   onDelete={deleteTop}
                   onRestore={restoreTop}
                   onAdd={addTop}
-                  onRenumber={() => setState((prev) => agenda.renumber(prev))}
+                  onRenumber={() => recordState((prev) => agenda.renumber(prev), 'Neu durchnummeriert')}
                   header={agendaHeader}
                   footer={genericFooter}
                 />
@@ -333,7 +438,40 @@ export default function AssignmentPage(props: AssignmentPageProps) {
                   speakerNames={state.speakerNames}
                   highlightTerms={props.highlightTerms}
                   modeKey="view:assign"
-                  onUnitClick={onUnitClick}
+                  onUnitClick={readOnly ? undefined : onUnitClick}
+                  onSpeakerClick={(speaker) => {
+                    setDrawerFocus({ speaker, nonce: Date.now() });
+                    setDrawerOpen(true);
+                  }}
+                  boundaryMarks={boundaryMarks}
+                  banner={
+                    <AutoAssignBanner
+                      auto={state.autoAssign}
+                      job={bannerJob}
+                      tops={state.tops}
+                      readOnly={readOnly}
+                      onJump={(sid) => panel.current?.jumpTo(sid, true)}
+                      onUndo={() => {
+                        if (props.undoLabel === 'Automatische Zuordnung') props.undo();
+                        else toast({ text: 'Danach wurde schon weiter zugeordnet – mit ↶ Schritt für Schritt zurückgehen.', duration: 6000 });
+                      }}
+                      onHide={() => recordState((prev) => ({ ...prev, autoAssign: null }), 'Marken ausgeblendet')}
+                    />
+                  }
+                  headerExtra={
+                    <CopyMenu
+                      entries={[
+                        {
+                          label: 'Transkript dieses TOP',
+                          text: selectedTop ? () => topTranscriptText(selectedTop, sentences, state.assignments, state.speakerNames) : null,
+                        },
+                        {
+                          label: 'Gesamtes Transkript',
+                          text: () => fullTranscriptText(state.tops, sentences, state.assignments, state.speakerNames),
+                        },
+                      ]}
+                    />
+                  }
                 />
               ),
             },
@@ -349,7 +487,38 @@ export default function AssignmentPage(props: AssignmentPageProps) {
           onClose={() => setReextract(null)}
         />
       )}
+      {autoDialog && (
+        <Modal title="Automatisch zuordnen" onClose={() => setAutoDialog(false)}>
+          <p className="text-sm text-gray-700 mb-4">
+            {autoCounts.assigned} von {sentences.length} Sätzen sind bereits zugeordnet. Was soll die automatische Zuordnung tun?
+          </p>
+          <div className="flex flex-col gap-2">
+            <button
+              onClick={() => {
+                setAutoDialog(false);
+                props.onAutoAssign('fill');
+              }}
+              disabled={autoCounts.empty === 0}
+              className="px-4 py-2 text-sm text-left rounded-lg border border-gray-300 hover:bg-gray-50 disabled:opacity-40"
+            >
+              <strong>Nur Lücken füllen</strong> – {autoCounts.empty} Sätze ohne TOP werden zugeordnet, bestehende Zuordnungen bleiben.
+            </button>
+            <button
+              onClick={() => {
+                setAutoDialog(false);
+                props.onAutoAssign('replace');
+              }}
+              className="px-4 py-2 text-sm text-left rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100"
+            >
+              <strong>Alle ersetzen</strong> – die {autoCounts.assigned} bestehenden Zuordnungen werden neu berechnet.
+            </button>
+            <p className="text-xs text-gray-500 mt-1">Beides lässt sich mit ↶ Rückgängig zurücknehmen.</p>
+          </div>
+        </Modal>
+      )}
       <SpeakerDrawer
+        readOnly={readOnly}
+        focus={drawerFocus}
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         sessionId={session.id}

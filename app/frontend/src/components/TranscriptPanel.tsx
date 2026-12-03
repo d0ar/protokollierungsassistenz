@@ -25,6 +25,10 @@ interface TranscriptPanelProps {
   modeKey: string;
   onUnitClick?: (sentenceIds: string[], unitIndex: number, e: MouseEvent, mode: TranscriptMode) => void;
   headerExtra?: ReactNode;
+  /** banner between toolbar and transcript (e.g. automatic assignment) */
+  banner?: ReactNode;
+  onSpeakerClick?: (speaker: string) => void;
+  boundaryMarks?: Record<string, { label: string; evidenced: boolean }>;
   emptyText?: string;
 }
 
@@ -102,6 +106,7 @@ const TranscriptPanel = forwardRef<TranscriptPanelHandle, TranscriptPanelProps>(
         </div>
         <AudioPlayer ref={player} src={props.audioSrc} onTimeUpdate={onTime} />
       </div>
+      {props.banner}
       <div className="relative flex-1 min-h-0 flex flex-col">
         {(back !== null || !follow) && (
           <div className="absolute top-2 right-4 z-10 flex gap-2">
@@ -142,6 +147,8 @@ const TranscriptPanel = forwardRef<TranscriptPanelHandle, TranscriptPanelProps>(
             setFollow(true);
             player.current?.playFrom(s.start);
           }}
+          onSpeakerClick={props.onSpeakerClick}
+          boundaryMarks={props.boundaryMarks}
           emptyText={props.emptyText}
         />
       </div>

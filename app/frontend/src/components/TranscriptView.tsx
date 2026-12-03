@@ -19,6 +19,10 @@ export interface TranscriptViewProps {
   /** sentence ids of the clicked unit (one sentence or one paragraph), index of the unit */
   onUnitClick?: (sentenceIds: string[], unitIndex: number, e: MouseEvent) => void;
   onPlay?: (sentence: Sentence) => void;
+  /** click on the name of an unnamed speaker (requirement 19) */
+  onSpeakerClick?: (speaker: string) => void;
+  /** markers of automatically set TOP boundaries: sentence id -> label (requirement 17) */
+  boundaryMarks?: Record<string, { label: string; evidenced: boolean }>;
   emptyText?: string;
 }
 
@@ -65,10 +69,11 @@ const TranscriptView = forwardRef<HTMLDivElement, TranscriptViewProps>(function 
   }, [matches]);
 
   // handlers via ref so memoized rows need not re-render when the parent re-creates them
-  const handlers = useRef({ onUnitClick: props.onUnitClick, onPlay: props.onPlay });
+  const handlers = useRef({ onUnitClick: props.onUnitClick, onPlay: props.onPlay, onSpeakerClick: props.onSpeakerClick });
   useLayoutEffect(() => {
-    handlers.current = { onUnitClick: props.onUnitClick, onPlay: props.onPlay };
+    handlers.current = { onUnitClick: props.onUnitClick, onPlay: props.onPlay, onSpeakerClick: props.onSpeakerClick };
   });
+  const marks = props.boundaryMarks;
   const clickable = !!props.onUnitClick;
   const termsKey = highlightTerms.join('\u0000');
 
@@ -93,7 +98,11 @@ const TranscriptView = forwardRef<HTMLDivElement, TranscriptViewProps>(function 
           })
           .join(',');
         const playingHere = playingSentenceId !== null && unit.sentences.some((s) => s.id === playingSentenceId);
+        const unitMarks = marks ? unit.sentences.map((s) => marks[s.id]) : [];
+        const named = !!speakerNames[unit.speaker]?.trim();
         const signature = [
+          unitMarks.map((m) => (m ? `${m.label}${m.evidenced ? '' : '!'}` : '')).join(','),
+          named ? 1 : 0,
           assigned.map((a) => (a === null ? '-' : `${a}@${topIndex[a] ?? -1}`)).join(','),
           searchKey,
           playingHere ? playingSentenceId : '',
@@ -110,6 +119,8 @@ const TranscriptView = forwardRef<HTMLDivElement, TranscriptViewProps>(function 
             assigned={assigned}
             topIndex={topIndex}
             speakerLabel={displayName(unit.speaker, speakerNames)}
+            speakerNamed={named}
+            marks={unitMarks}
             highlightTerms={highlightTerms}
             matchesBySentence={matchesBySentence}
             currentMatch={currentMatch}
@@ -126,6 +137,8 @@ const TranscriptView = forwardRef<HTMLDivElement, TranscriptViewProps>(function 
 
 interface RowProps {
   signature: string;
+  speakerNamed: boolean;
+  marks: ({ label: string; evidenced: boolean } | undefined)[];
   unit: Unit;
   unitIndex: number;
   assigned: (string | null)[];
@@ -135,7 +148,7 @@ interface RowProps {
   matchesBySentence: Map<string, Range[]>;
   currentMatch: SearchMatch | null;
   playingSentenceId: string | null;
-  handlers: React.MutableRefObject<Pick<TranscriptViewProps, 'onUnitClick' | 'onPlay'>>;
+  handlers: React.MutableRefObject<Pick<TranscriptViewProps, 'onUnitClick' | 'onPlay' | 'onSpeakerClick'>>;
   clickable: boolean;
   sentenceMode: boolean;
 }
@@ -147,6 +160,8 @@ const Row = memo(
     assigned,
     topIndex,
     speakerLabel,
+    speakerNamed,
+    marks,
     highlightTerms,
     matchesBySentence,
     currentMatch,
@@ -170,9 +185,24 @@ const Row = memo(
           clickable ? 'cursor-pointer' : ''
         } ${rowColor ? `${rowColor.bg} ${rowColor.border}` : mixed ? 'border-gray-400 bg-white' : 'border-transparent hover:bg-gray-100'}`}
       >
-        {unit.showSpeaker && (
-          <span className="font-semibold text-gray-600 mr-1">{speakerLabel}:</span>
-        )}
+        {unit.showSpeaker &&
+          (speakerNamed ? (
+            <span className="font-semibold text-gray-600 mr-1">{speakerLabel}:</span>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => {
+                // name the speaker instead of assigning the row
+                e.stopPropagation();
+                handlers.current.onSpeakerClick?.(unit.speaker);
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              className="italic text-gray-400 mr-1 hover:text-blue-700 hover:underline"
+              title="Sprecher ohne Namen – klicken, um ihn zu benennen"
+            >
+              {speakerLabel}:
+            </button>
+          ))}
         {unit.sentences.map((s, i) => {
           const a = assigned[i] ?? null;
           const color = mixed && a ? topColor(topIndex[a] ?? 0) : null;
@@ -182,6 +212,7 @@ const Row = memo(
             matchesBySentence.get(s.id) ?? [],
             currentMatch?.sentenceId === s.id ? currentMatch.range : null,
           );
+          const mark = marks[i];
           return (
             <span
               key={s.id}
@@ -190,6 +221,20 @@ const Row = memo(
                 playingSentenceId === s.id ? 'ring-2 ring-blue-500 rounded bg-blue-50' : ''
               }`}
             >
+              {mark && (
+                <span
+                  className={`inline-block mr-1 px-1 text-[10px] rounded border align-middle ${
+                    mark.evidenced ? 'bg-white border-blue-300 text-blue-700' : 'bg-yellow-100 border-yellow-400 text-yellow-800'
+                  }`}
+                  title={
+                    mark.evidenced
+                      ? 'Hier beginnt laut automatischer Zuordnung ein TOP'
+                      : 'Automatisch gesetzte Grenze ohne Beleg (keine TOP-Nummer, kein Titelwort in der Nähe) – bitte prüfen'
+                  }
+                >
+                  {mark.evidenced ? '🤖' : '⚠'} {mark.label}
+                </span>
+              )}
               {segments.map((seg, j) => (
                 <span
                   key={j}

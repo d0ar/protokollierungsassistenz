@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { audioUrl, checkBackendHealth, deleteSession, extractSessionTops, getSession, getTranscript } from './api';
+import {
+  ApiError,
+  audioUrl,
+  checkBackendHealth,
+  deleteSession,
+  extractSessionTops,
+  getAgendaExtraction,
+  getAutoAssignment,
+  getSession,
+  getTranscript,
+  markAutoAssignmentApplied,
+  startAutoAssign,
+} from './api';
 import AssignmentPage from './components/AssignmentPage';
 import Layout from './components/Layout';
 import ProcessingView from './components/ProcessingView';
@@ -11,10 +23,13 @@ import { useToast, type ToastMessage } from './components/Toast';
 import { useSessionEvents } from './hooks/useSessionEvents';
 import { useSettings } from './hooks/useSettings';
 import { topSummaryInfo, useSummaries } from './hooks/useSummaries';
+import { useSessionLock } from './hooks/useSessionLock';
 import { useWorkState, type SaveStatus } from './hooks/useWorkState';
+import { applyAutoAssignment, type AutoMode } from './lib/autoassign';
+import { applyPart, EMPTY_HISTORY, pickUndoable, pushEntry, redoStep, undoStep, type History } from './lib/history';
 import { newId } from './lib/agenda';
 import { newerJob } from './lib/jobs';
-import type { Sentence, Session, SettingsView } from './types';
+import type { Job, Sentence, Session, SettingsView, Top, WorkState } from './types';
 
 type View = 'assign' | 'protocol';
 interface Route {
@@ -93,7 +108,13 @@ const SAVE_TEXT: Record<SaveStatus, string> = {
   saved: '✓ gespeichert',
   error: '⚠ Speichern fehlgeschlagen – wird wiederholt',
   conflict: '',
+  locked: '',
 };
+
+const timeFmt = new Intl.DateTimeFormat('de-DE', { timeStyle: 'short' });
+
+/** Undo-aware state setter handed to the assignment page (requirement 21). */
+export type RecordState = (update: (prev: WorkState) => WorkState, label: string) => void;
 
 interface SessionScreenProps {
   sessionId: string;
@@ -108,9 +129,15 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
   const [session, setSession] = useState<Session | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sentences, setSentences] = useState<Sentence[] | null>(null);
-  const [extracting, setExtracting] = useState(false);
   const events = useSessionEvents(sessionId);
-  const { state, setState, saveStatus, flush, getState } = useWorkState(sessionId);
+  // session lock (requirement 18): only the holder edits, everybody else views
+  const flushRef = useRef<() => Promise<void>>(async () => undefined);
+  const lock = useSessionLock(sessionId, () => flushRef.current());
+  const readOnly = lock.mode !== 'editing';
+  const { state, setState, saveStatus, flush, getState, reload } = useWorkState(sessionId, readOnly);
+  useEffect(() => {
+    flushRef.current = flush;
+  }, [flush]);
   const summaries = useSummaries(sessionId, events.jobs);
 
   useEffect(() => {
@@ -119,20 +146,48 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
       .catch((e: Error) => setLoadError(e.message));
   }, [sessionId]);
 
+  // (re)gained the lock: start from the stored state
+  useEffect(() => {
+    if (lock.editingSince) void reload();
+  }, [lock.editingSince, reload]);
+
+  // read-only viewers follow the editor's changes
+  const reloadSummaries = summaries.reload;
+  useEffect(() => {
+    if (!readOnly) return;
+    const t = window.setInterval(() => {
+      void reload();
+      void reloadSummaries();
+    }, 5000);
+    return () => window.clearInterval(t);
+  }, [readOnly, reload, reloadSummaries]);
+
   const transcriptionJob = session?.transcription_job_id
     ? newerJob(events.jobs[session.transcription_job_id], session.transcription)
     : null;
   const transcribed = transcriptionJob?.status === 'completed';
   const transcriptionDone = transcribed || transcriptionJob?.status === 'failed' || transcriptionJob?.status === 'cancelled';
 
+  // all jobs of the session, from events and from the polled session (fallback)
+  const allJobs = useMemo(() => {
+    const merged: Record<string, Job> = {};
+    for (const j of session?.active_jobs ?? []) merged[j.id] = j;
+    for (const j of Object.values(events.jobs)) merged[j.id] = newerJob(merged[j.id], j)!;
+    return Object.values(merged).sort((a, b) => a.created_at - b.created_at);
+  }, [session?.active_jobs, events.jobs]);
+  const activeJobs = allJobs.filter((j) => j.status === 'queued' || j.status === 'running');
+  const extractionJob = session?.extraction_job_id ? (allJobs.find((j) => j.id === session.extraction_job_id) ?? null) : null;
+  const autoJob = [...allJobs].reverse().find((j) => j.kind === 'auto_assign') ?? null;
+
   // fallback when the event stream does not get through: poll the session
+  const busy = !transcriptionDone || activeJobs.length > 0;
   useEffect(() => {
-    if (!session || transcriptionDone) return;
+    if (!session || !busy) return;
     const t = window.setInterval(() => {
       getSession(sessionId).then(setSession).catch(() => undefined);
     }, 3000);
     return () => window.clearInterval(t);
-  }, [session, transcriptionDone, sessionId]);
+  }, [session, busy, sessionId]);
 
   useEffect(() => {
     if (!transcribed || sentences) return;
@@ -142,29 +197,122 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
     void getSession(sessionId).then(setSession);
   }, [transcribed, sentences, sessionId]);
 
-  // read the agenda from the invitation once, in parallel to the transcription
-  const extractStarted = useRef(false);
+  // ----- undo / redo (requirement 21) -----
+  const [history, setHistory] = useState<History>(EMPTY_HISTORY);
+  const recordState: RecordState = useCallback(
+    (update, label) => {
+      const before = getState();
+      if (!before) return;
+      setState(update);
+      const after = getState();
+      if (!after || after === before) return;
+      setHistory((h) => pushEntry(h, { label, before: pickUndoable(before), after: pickUndoable(after) }));
+    },
+    [getState, setState],
+  );
+  const undo = useCallback(() => {
+    const r = undoStep(history);
+    if (!r || readOnly) return;
+    setState((prev) => applyPart(prev, r.entry.before));
+    setHistory(r.history);
+    toast({ text: `Rückgängig: ${r.entry.label}`, duration: 3000 });
+  }, [history, readOnly, setState, toast]);
+  const redo = useCallback(() => {
+    const r = redoStep(history);
+    if (!r || readOnly) return;
+    setState((prev) => applyPart(prev, r.entry.after));
+    setHistory(r.history);
+    toast({ text: `Wiederholt: ${r.entry.label}`, duration: 3000 });
+  }, [history, readOnly, setState, toast]);
+
+  // ----- agenda from the invitation (backend job, requirement 17) -----
+  const agendaDone = useRef(false);
+  const legacyExtract = useRef(false);
+  const extractionPending = !!extractionJob && (extractionJob.status === 'queued' || extractionJob.status === 'running');
   useEffect(() => {
-    if (!session?.has_invitation || !state || extractStarted.current) return;
-    if (state.tops.length > 0 || state.invitationTops) return;
-    extractStarted.current = true;
-    setExtracting(true);
-    extractSessionTops(sessionId)
-      .then((r) =>
-        setState((prev) =>
-          prev.tops.length > 0
-            ? prev
-            : {
-                ...prev,
-                tops: r.items.map((item) => ({ id: newId(), number: item.number, title: item.title })),
-                invitationTops: r.items,
-                meta: { ...prev.meta, committee: prev.meta.committee || r.committee || undefined, date: prev.meta.date || r.date || undefined },
-              },
-        ),
-      )
-      .catch((e: Error) => toast({ text: `Tagesordnung konnte nicht gelesen werden: ${e.message}`, duration: 8000 }))
-      .finally(() => setExtracting(false));
-  }, [session?.has_invitation, state, sessionId, setState, toast]);
+    if (readOnly || !state || !session?.has_invitation || agendaDone.current) return;
+    if (state.tops.length > 0 || state.invitationTops) {
+      agendaDone.current = true;
+      return;
+    }
+    let cancelled = false;
+    const take = (tops: Top[], committee: string | null, date: string | null) =>
+      setState((prev) =>
+        prev.tops.length > 0
+          ? prev
+          : {
+              ...prev,
+              tops,
+              invitationTops: tops.map(({ number, title }) => ({ number, title })),
+              meta: { ...prev.meta, committee: prev.meta.committee || committee || undefined, date: prev.meta.date || date || undefined },
+            },
+      );
+    const attempt = async () => {
+      try {
+        const r = await getAgendaExtraction(sessionId);
+        if (cancelled || agendaDone.current) return;
+        agendaDone.current = true;
+        take(r.tops, r.committee, r.date);
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 404) || session.extraction_job_id || legacyExtract.current) return;
+        // sessions created before the extraction job existed: extract synchronously once
+        legacyExtract.current = true;
+        try {
+          const r = await extractSessionTops(sessionId);
+          agendaDone.current = true;
+          take(r.items.map((item) => ({ id: newId(), number: item.number, title: item.title })), r.committee, r.date);
+        } catch (err) {
+          toast({ text: `Tagesordnung konnte nicht gelesen werden: ${err instanceof Error ? err.message : err}`, duration: 8000 });
+        }
+      }
+    };
+    void attempt();
+    const t = window.setInterval(() => void attempt(), 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(t);
+    };
+  }, [readOnly, state, session, sessionId, setState, toast]);
+
+  // ----- automatic assignment: apply finished results (requirement 17) -----
+  const appliedJob = useRef<string | null>(null);
+  const autoJobDone = autoJob?.status === 'completed' ? autoJob.id : null;
+  const tryApplyAuto = useCallback(async () => {
+    const cur = getState();
+    if (readOnly || !cur || !sentences || cur.tops.length === 0) return;
+    let result;
+    try {
+      result = await getAutoAssignment(sessionId);
+    } catch {
+      return;
+    }
+    if (result.applied_at !== null || appliedJob.current === result.job_id) return;
+    appliedJob.current = result.job_id;
+    const latest = getState();
+    if (!latest) return;
+    const r = applyAutoAssignment(latest, result, result.mode);
+    recordState(() => r.state, 'Automatische Zuordnung');
+    await markAutoAssignmentApplied(sessionId, result.job_id).catch(() => undefined);
+    toast({ text: `🤖 Automatisch zugeordnet: ${r.assigned} Sätze – bitte prüfen`, duration: 6000 });
+  }, [getState, readOnly, sentences, sessionId, recordState, toast]);
+  const topsLoaded = (state?.tops.length ?? 0) > 0;
+  useEffect(() => {
+    void tryApplyAuto();
+  }, [tryApplyAuto, autoJobDone, topsLoaded]);
+
+  const runAutoAssign = useCallback(
+    async (mode: AutoMode) => {
+      const cur = getState();
+      if (!cur) return;
+      try {
+        const job = await startAutoAssign(sessionId, cur.tops, mode);
+        setSession((s) => (s ? { ...s, active_jobs: [...s.active_jobs, job] } : s));
+      } catch (e) {
+        toast({ text: `Automatische Zuordnung nicht möglich: ${e instanceof Error ? e.message : e}`, duration: 8000 });
+      }
+    },
+    [getState, sessionId, toast],
+  );
 
   // "nur fehlende erzeugen" when moving on to the protocol (decision 15)
   const goToProtocol = useCallback(async () => {
@@ -172,6 +320,7 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
     if (!state || !sentences) return;
     await flush();
     navigate('protocol');
+    if (readOnly) return; // viewers do not start generations
     for (const top of state.tops) {
       const info = topSummaryInfo(top, summaries.summaries[top.id] ?? null, state, sentences, settings);
       if (info.status === 'empty' || (info.status === 'failed' && !info.summary?.text)) {
@@ -182,7 +331,7 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
         }
       }
     }
-  }, [getState, sentences, summaries, settings, navigate, toast, flush]);
+  }, [getState, sentences, summaries, settings, navigate, toast, flush, readOnly]);
 
   const highlightTerms = useMemo(() => settings?.settings.highlight_terms ?? [], [settings]);
 
@@ -232,6 +381,37 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
         )}
         <span className={`text-xs text-gray-500 ${events.live ? 'ml-auto' : ''}`}>{SAVE_TEXT[saveStatus]}</span>
       </div>
+      {lock.mode === 'readonly' && lock.holder && (
+        <div className="p-3 bg-slate-100 border border-slate-300 rounded-lg text-sm text-slate-800 flex items-center gap-3 flex-wrap" role="status">
+          <span>
+            {lock.displacedBy
+              ? `🔒 Die Bearbeitung wurde von einem anderen Gerät übernommen (${lock.displacedBy.device} · ${lock.displacedBy.ip}) – nur Ansicht.`
+              : lock.sameBrowser
+                ? '🔒 Diese Sitzung ist in einem anderen Fenster oder Tab dieses Browsers zur Bearbeitung geöffnet – hier nur Ansicht.'
+                : `🔒 Wird gerade an einem anderen Gerät bearbeitet (${lock.holder.device} · ${lock.holder.ip}) seit ${timeFmt.format(new Date(lock.holder.since * 1000))} – nur Ansicht.`}
+          </span>
+          <button
+            onClick={() => {
+              if (
+                lock.sameBrowser ||
+                window.confirm(
+                  'Bearbeitung übernehmen? Am anderen Gerät werden die letzten Änderungen gespeichert, danach ist die Sitzung dort nur noch zum Ansehen geöffnet.',
+                )
+              ) {
+                lock.requestTakeover();
+              }
+            }}
+            className="ml-auto px-3 py-1 text-sm bg-white border border-slate-400 rounded-lg hover:bg-slate-50"
+          >
+            {lock.sameBrowser ? 'Hier weiterarbeiten' : 'Bearbeitung übernehmen'}
+          </button>
+        </div>
+      )}
+      {lock.mode === 'pending' && (
+        <div className="p-3 bg-slate-100 border border-slate-300 rounded-lg text-sm text-slate-800" role="status">
+          Übernahme angefragt – warte auf die Freigabe durch das andere Gerät (höchstens 20 s) …
+        </div>
+      )}
       {saveStatus === 'conflict' && (
         <div className="p-3 bg-amber-50 border border-amber-300 rounded-lg text-sm text-amber-900">
           Diese Sitzung wurde in einem anderen Fenster geändert. Ihre letzten Änderungen hier wurden nicht gespeichert.{' '}
@@ -246,11 +426,15 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
             session={session}
             job={transcriptionJob}
             state={state}
-            extracting={extracting}
+            extracting={extractionPending}
             onDelete={async () => {
               if (!window.confirm('Sitzung löschen?')) return;
-              await deleteSession(sessionId).catch(() => undefined);
-              goHome();
+              try {
+                await deleteSession(sessionId);
+                goHome();
+              } catch (e) {
+                toast({ text: `Sitzung kann nicht gelöscht werden: ${e instanceof Error ? e.message : e}`, duration: 8000 });
+              }
             }}
           />
         ) : view === 'assign' ? (
@@ -260,6 +444,14 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
             audioSrc={audioUrl(sessionId)}
             state={state}
             setState={setState}
+            recordState={recordState}
+            undo={undo}
+            redo={redo}
+            undoLabel={history.undo[history.undo.length - 1]?.label ?? null}
+            redoLabel={history.redo[history.redo.length - 1]?.label ?? null}
+            readOnly={readOnly}
+            autoJob={autoJob}
+            onAutoAssign={runAutoAssign}
             highlightTerms={highlightTerms}
             toast={toast}
             onSessionChanged={setSession}
@@ -278,6 +470,7 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
             texts={events.texts}
             toast={toast}
             flush={flush}
+            readOnly={readOnly}
             onBack={() => navigate('assign')}
           />
         )}

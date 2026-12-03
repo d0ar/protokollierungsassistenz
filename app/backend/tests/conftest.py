@@ -41,6 +41,17 @@ def fake_transcribe(path, models, progress):
     )
 
 
+def fake_extract(path):
+    assert Path(path).exists()
+    return {"tops": [{"number": "1", "title": "Eröffnung der Sitzung"}, {"number": "2", "title": "Haushalt"}],
+            "committee": "Bauausschuss", "date": "03.11.2026"}
+
+
+def fake_llm_complete(messages):
+    """Change map for FAKE_SENTENCES: TOP 1 from s00000, TOP 2 from s00002."""
+    return "s00000 | 1\ns00002 | 2\n", "stop"
+
+
 @pytest.fixture
 def data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
@@ -54,6 +65,9 @@ def client(data_dir):
     import main
 
     main.app.state.transcribe_fn = fake_transcribe
+    main.app.state.extract_fn = fake_extract
+    main.app.state.llm_complete_fn = fake_llm_complete
+    main.app.state.context_tokens = 100_000
     with TestClient(main.app) as c:
         yield c
 

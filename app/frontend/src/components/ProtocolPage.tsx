@@ -22,6 +22,8 @@ interface ProtocolPageProps {
   toast: (t: ToastMessage) => void;
   /** save pending state changes (exports read the stored state) */
   flush: () => Promise<void>;
+  /** session locked by another tab (requirement 18): view and export only */
+  readOnly: boolean;
   onBack: () => void;
 }
 
@@ -44,7 +46,7 @@ const STATUS_LABEL: Record<TopStatus, string> = {
 };
 
 export default function ProtocolPage(props: ProtocolPageProps) {
-  const { session, sentences, state, settings, summaries, jobs, texts, toast } = props;
+  const { session, sentences, state, settings, summaries, jobs, texts, toast, readOnly } = props;
   const [selected, setSelected] = useState<string | null>(state.tops[0]?.id ?? null);
   const transcript = useRef<TranscriptPanelHandle>(null);
 
@@ -138,7 +140,7 @@ export default function ProtocolPage(props: ProtocolPageProps) {
           ← Zurück zur Zuordnung
         </button>
         <div className="ml-auto flex gap-2">
-          {missing.length > 0 && (
+          {!readOnly && missing.length > 0 && (
             <button
               onClick={async () => {
                 for (const t of missing) await regenerate(t.id, false);
@@ -148,7 +150,7 @@ export default function ProtocolPage(props: ProtocolPageProps) {
               Fehlende erzeugen ({missing.length})
             </button>
           )}
-          {stale.length > 0 && (
+          {!readOnly && stale.length > 0 && (
             <button onClick={regenerateStale} className="px-3 py-1.5 text-sm bg-amber-500 text-white rounded-lg hover:bg-amber-600">
               Alle veralteten neu generieren ({stale.length})
             </button>
@@ -169,6 +171,7 @@ export default function ProtocolPage(props: ProtocolPageProps) {
               minPx: 320,
               content: (
                 <SummaryPanel
+                  readOnly={readOnly}
                   top={top}
                   info={info}
                   liveText={liveText}
@@ -222,7 +225,7 @@ export default function ProtocolPage(props: ProtocolPageProps) {
   );
 }
 
-function ExportSection({ session, state, setState, sentences, flush }: ProtocolPageProps) {
+function ExportSection({ session, state, setState, sentences, flush, readOnly }: ProtocolPageProps) {
   const urls = exportUrls(session.id);
   // exports are built from the stored state: save pending edits (e.g. the header) first
   const download = (url: string) => async (e: React.MouseEvent) => {
@@ -255,6 +258,7 @@ function ExportSection({ session, state, setState, sentences, flush }: ProtocolP
             <input
               value={meta[key] ?? ''}
               onChange={(e) => setMeta(key, e.target.value)}
+              disabled={readOnly}
               className="mt-1 w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 outline-none"
             />
           </label>

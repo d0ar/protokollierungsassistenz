@@ -4,14 +4,18 @@ import { EMPTY_STATE, type WorkState } from '../types';
 
 const SAVE_DELAY_MS = 800;
 
-export type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'conflict';
+export type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'conflict' | 'locked';
 
 /**
  * The session's working state (ADR-0002): loaded from the backend, saved with a short
  * delay after every change. A 409 means another tab/window saved in between; saving
  * stops and the user is asked to reload instead of silently overwriting.
+ *
+ * readOnly (session locked by another tab, ADR-0006): changes are refused and
+ * reload() refreshes the state from the server. A 423 while saving means the lock
+ * was lost; saving stops until the next reload().
  */
-export function useWorkState(sessionId: string | null) {
+export function useWorkState(sessionId: string | null, readOnly = false) {
   const [state, setStateRaw] = useState<WorkState | null>(null);
   const [status, setStatus] = useState<SaveStatus>('idle');
   const revision = useRef(0);
@@ -20,6 +24,10 @@ export function useWorkState(sessionId: string | null) {
   const timer = useRef<number | null>(null);
   const saving = useRef(false);
   const conflict = useRef(false);
+  const readOnlyRef = useRef(readOnly);
+  useEffect(() => {
+    readOnlyRef.current = readOnly;
+  }, [readOnly]);
 
   useEffect(() => {
     let cancelled = false;
@@ -55,6 +63,9 @@ export function useWorkState(sessionId: string | null) {
         if (e instanceof ApiError && e.status === 409) {
           conflict.current = true;
           setStatus('conflict');
+        } else if (e instanceof ApiError && e.status === 423) {
+          conflict.current = true;
+          setStatus('locked');
         } else {
           dirty.current = true;
           setStatus('error');
@@ -74,7 +85,7 @@ export function useWorkState(sessionId: string | null) {
   const setState = useCallback(
     (update: WorkState | ((prev: WorkState) => WorkState)) => {
       const prev = latest.current;
-      if (!prev) return;
+      if (!prev || readOnlyRef.current) return;
       const next = typeof update === 'function' ? update(prev) : update;
       if (next === prev) return;
       latest.current = next;
@@ -88,6 +99,23 @@ export function useWorkState(sessionId: string | null) {
   );
 
   const getState = useCallback(() => latest.current, []);
+
+  /** Fetch the stored state again (read-only viewers, after getting the lock). */
+  const reload = useCallback(async () => {
+    if (!sessionId || dirty.current) return;
+    try {
+      const r = await fetchState(sessionId);
+      if (dirty.current) return;
+      revision.current = r.revision;
+      conflict.current = false;
+      const loaded = { ...EMPTY_STATE, ...(r.state ?? {}) } as WorkState;
+      latest.current = loaded;
+      setStateRaw(loaded);
+      setStatus((s) => (s === 'conflict' || s === 'locked' ? 'idle' : s));
+    } catch {
+      /* keep the current view */
+    }
+  }, [sessionId]);
   const flushNow = useCallback(async () => {
     if (timer.current !== null) window.clearTimeout(timer.current);
     await flush();
@@ -109,5 +137,5 @@ export function useWorkState(sessionId: string | null) {
     };
   }, [flush]);
 
-  return { state, setState, saveStatus: status, getState, flush: flushNow };
+  return { state, setState, saveStatus: status, getState, flush: flushNow, reload };
 }

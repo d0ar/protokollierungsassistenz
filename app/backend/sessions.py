@@ -204,6 +204,18 @@ class SessionStore:
         self.get(session_id)
         return read_json(self.dir(session_id) / "speaker_embeddings.json", {}) or {}
 
+    # ----- additional JSON files (agenda extraction, automatic assignment) -----
+
+    def write_extra(self, session_id: str, name: str, data: Any) -> None:
+        with self.lock(session_id):
+            if not self.exists(session_id):
+                raise SessionNotFound(session_id)
+            write_json_atomic(self.dir(session_id) / f"{name}.json", data)
+
+    def read_extra(self, session_id: str, name: str) -> Optional[Any]:
+        self.get(session_id)
+        return read_json(self.dir(session_id) / f"{name}.json")
+
     # ----- frontend working state (optimistic concurrency) -----
 
     def read_state(self, session_id: str) -> dict[str, Any]:

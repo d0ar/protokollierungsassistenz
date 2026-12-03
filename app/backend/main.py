@@ -14,6 +14,7 @@ import shutil
 import tempfile
 import threading
 import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, List, Optional
@@ -26,7 +27,9 @@ from pydantic import BaseModel
 
 import exports
 from extract_tops import extract_tops_from_pdf
-from llm_client import default_model
+from autoassign import ContextTooSmall, auto_assign
+from llm_client import chat_completion_full, context_tokens, default_model
+from locks import Client, LockManager, SessionLocked, client_ip, describe_device
 from jobs import ACTIVE_STATES, JobContext, JobManager
 from sessions import (
     AUDIO_EXTENSIONS,
@@ -95,10 +98,94 @@ def make_transcription_handler(app: FastAPI):
             f"transcription={elapsed:.1f}s sentences={len(result.sentences)} "
             f"speakers={len(speakers)} model={whisper_model} batch_size={batch_size}"
         )
+        _maybe_auto_assign(app, session_id)
         return {"sentence_count": len(result.sentences), "speaker_count": len(speakers),
                 "transcription_seconds": round(elapsed, 1)}
 
     return run_transcription
+
+
+# ----- Agenda extraction and automatic assignment (requirement 17) -----
+
+
+def make_extraction_handler(app: FastAPI):
+    def run_extraction(ctx: JobContext) -> dict[str, Any]:
+        store: SessionStore = app.state.sessions
+        path = store.invitation_path(ctx.session_id)
+        if path is None or not path.exists():
+            raise RuntimeError("Keine Einladung vorhanden")
+        ctx.progress(20, "Tagesordnung wird aus der Einladung gelesen …")
+        extract = getattr(app.state, "extract_fn", None) or extract_tops_from_pdf  # tests inject a fake
+        result = extract(str(path))
+        ctx.check_cancelled()
+        tops = [{"id": f"t-{uuid.uuid4().hex[:12]}", "number": t["number"], "title": t["title"]} for t in result["tops"]]
+        store.write_extra(ctx.session_id, "agenda_extraction", {
+            "job_id": ctx.job.id, "created_at": time.time(), "tops": tops,
+            "committee": result.get("committee"), "date": result.get("date"),
+        })
+        _maybe_auto_assign(app, ctx.session_id)
+        return {"tops": len(tops)}
+
+    return run_extraction
+
+
+def _maybe_auto_assign(app: FastAPI, session_id: str) -> None:
+    """Start the automatic assignment once, as soon as transcript and extracted agenda exist."""
+    store: SessionStore = app.state.sessions
+    try:
+        with store.lock(session_id):
+            meta = store.get(session_id)
+            if meta.get("auto_assign_started"):
+                return
+            agenda = store.read_extra(session_id, "agenda_extraction")
+            if not agenda or not agenda.get("tops") or store.read_transcript(session_id) is None:
+                return
+            job = app.state.jobs.submit(session_id, "auto_assign", {
+                "tops": agenda["tops"], "mode": "fill", "trigger": "auto",
+            })
+            store.update(session_id, auto_assign_started=job.id)
+            logger.info(f"[Session {session_id}] automatic TOP assignment queued ({len(agenda['tops'])} TOPs)")
+    except SessionNotFound:
+        return
+
+
+def make_auto_assign_handler(app: FastAPI):
+    def run_auto_assign(ctx: JobContext) -> dict[str, Any]:
+        store: SessionStore = app.state.sessions
+        transcript = store.read_transcript(ctx.session_id) or {}
+        sentences = transcript.get("sentences", [])
+        tops = ctx.params["tops"]
+        ctx.progress(5, "Automatische Zuordnung wird vorbereitet …")
+        context = getattr(app.state, "context_tokens", None) or context_tokens()
+        complete = getattr(app.state, "llm_complete_fn", None) or (  # tests inject a fake
+            lambda messages: chat_completion_full(messages, temperature=0.1)
+        )
+        try:
+            result = auto_assign(sentences, tops, {}, complete=complete, context=context, progress=ctx.progress)
+        except ContextTooSmall as e:
+            raise RuntimeError(str(e))
+        ctx.check_cancelled()
+        payload = {
+            "job_id": ctx.job.id,
+            "created_at": time.time(),
+            "trigger": ctx.params.get("trigger", "manual"),
+            "mode": ctx.params.get("mode", "fill"),
+            "top_ids": [t["id"] for t in tops],
+            "assignments": result.assignments,
+            "boundaries": [{"sentence_id": b.sentence_id, "top_id": b.top_id, "evidenced": b.evidenced}
+                           for b in result.boundaries],
+            "calls": result.calls,
+            "windows": result.windows,
+            "context_tokens": context,
+            "unknown_tops": result.unknown_tops,
+            "applied_at": None,
+        }
+        store.write_extra(ctx.session_id, "auto_assignment", payload)
+        unevidenced = sum(1 for b in result.boundaries if b.top_id and not b.evidenced)
+        return {"assigned": len(result.assignments), "boundaries": len(result.boundaries),
+                "unevidenced": unevidenced, "calls": result.calls, "windows": result.windows}
+
+    return run_auto_assign
 
 
 # ----- Summary job -----
@@ -171,6 +258,7 @@ async def lifespan(app: FastAPI):
     app.state.settings = SettingsStore(root)
     app.state.summaries = SummaryStore(app.state.sessions)
     app.state.profiles = ProfileStore(root)
+    app.state.locks = LockManager()
     app.state.models = None
     app.state.models_loaded = False
 
@@ -190,6 +278,8 @@ async def lifespan(app: FastAPI):
     jobs.session_exists = app.state.sessions.exists
     jobs.register("transcribe", "gpu", make_transcription_handler(app))
     jobs.register("summarize", "llm", make_summary_handler(app))
+    jobs.register("extract_agenda", "llm", make_extraction_handler(app))
+    jobs.register("auto_assign", "llm", make_auto_assign_handler(app))
     app.state.jobs = jobs
     jobs.start()
 
@@ -272,6 +362,7 @@ def _session_view(meta: dict[str, Any]) -> dict[str, Any]:
         "audio_url": f"/api/sessions/{meta['id']}/audio",
         "transcription": _job_view(transcription),
         "active_jobs": [_job_view(j) for j in active],
+        "lock": app.state.locks.status(meta["id"]),
     }
 
 
@@ -291,6 +382,17 @@ def _require_models() -> None:
         raise HTTPException(status_code=503, detail="Server startet noch - Modelle werden geladen. Bitte warten.")
 
 
+def _require_write(session_id: str, request: Request) -> None:
+    """423 if another browser tab holds the session lock (ADR-0006)."""
+    try:
+        app.state.locks.check_write(session_id, request.headers.get("x-client-id"))
+    except SessionLocked as e:
+        raise HTTPException(
+            status_code=423,
+            detail={"message": "Die Sitzung wird gerade an einem anderen Gerät bearbeitet", "holder": e.holder},
+        )
+
+
 def _create_session(audio: UploadFile, invitation: Optional[UploadFile]) -> dict[str, Any]:
     _require_models()
     _validate_audio(audio)
@@ -302,6 +404,10 @@ def _create_session(audio: UploadFile, invitation: Optional[UploadFile]) -> dict
         meta = store.save_invitation(meta["id"], invitation.file, invitation.filename or "einladung.pdf")
     job = _jobs().submit(meta["id"], "transcribe")
     meta = store.update(meta["id"], transcription_job_id=job.id)
+    if invitation is not None:
+        # the agenda is read in parallel to the transcription (llm queue)
+        extraction = _jobs().submit(meta["id"], "extract_agenda")
+        meta = store.update(meta["id"], extraction_job_id=extraction.id)
     logger.info(f"Created session {meta['id']} ({meta['audio_filename']}, {meta['audio_bytes']} bytes)")
     return meta
 
@@ -348,6 +454,27 @@ class RenameProfileRequest(BaseModel):
 
 class MergeProfileRequest(BaseModel):
     source_id: str
+
+
+class LockRequest(BaseModel):
+    client_id: str
+    browser_id: str
+    takeover: bool = False
+
+
+class AgendaTop(BaseModel):
+    id: str
+    number: str = ""
+    title: str
+
+
+class AutoAssignRequest(BaseModel):
+    tops: List[AgendaTop]
+    mode: str = "fill"  # "fill" (only unassigned sentences) | "replace"
+
+
+class AppliedRequest(BaseModel):
+    job_id: str
 
 
 class StateUpdate(BaseModel):
@@ -434,11 +561,13 @@ def get_session(session_id: str):
 
 
 @app.delete("/api/sessions/{session_id}")
-def delete_session(session_id: str):
+def delete_session(session_id: str, http: Request):
     _session_or_404(session_id)
+    _require_write(session_id, http)
     _jobs().cancel_session(session_id)
     _store().delete(session_id)
     _jobs().forget_session(session_id)
+    app.state.locks.forget(session_id)
     return {"deleted": session_id}
 
 
@@ -471,8 +600,9 @@ def get_invitation(session_id: str):
 
 
 @app.put("/api/sessions/{session_id}/invitation")
-def put_invitation(session_id: str, invitation: UploadFile = File(...)):
+def put_invitation(session_id: str, http: Request, invitation: UploadFile = File(...)):
     _session_or_404(session_id)
+    _require_write(session_id, http)
     _validate_pdf(invitation)
     meta = _store().save_invitation(session_id, invitation.file, invitation.filename or "einladung.pdf")
     return _session_view(meta)
@@ -486,6 +616,7 @@ def get_state(session_id: str):
 
 @app.put("/api/sessions/{session_id}/state")
 async def put_state(session_id: str, request: Request):
+    _require_write(session_id, request)
     body = await request.body()
     if len(body) > MAX_STATE_BYTES:
         raise HTTPException(status_code=413, detail="Arbeitsstand zu groß")
@@ -590,6 +721,90 @@ async def session_events(session_id: str, request: Request, close_when_idle: boo
     )
 
 
+# ----- Session lock (requirement 18, ADR-0006) -----
+
+
+def _client(request: Request, body: LockRequest) -> Client:
+    return Client(
+        client_id=body.client_id,
+        browser_id=body.browser_id,
+        device=describe_device(request.headers.get("user-agent", "")),
+        ip=client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else None),
+    )
+
+
+@app.post("/api/sessions/{session_id}/lock")
+def acquire_lock(session_id: str, body: LockRequest, request: Request):
+    """Acquire / heartbeat / request takeover. See locks.LockManager.acquire."""
+    _session_or_404(session_id)
+    return app.state.locks.acquire(session_id, _client(request, body), takeover=body.takeover)
+
+
+@app.post("/api/sessions/{session_id}/lock/release")
+async def release_lock(session_id: str, request: Request):
+    """Release (also used with navigator.sendBeacon, hence tolerant body parsing)."""
+    try:
+        data = json.loads(await request.body() or b"{}")
+    except ValueError:
+        data = {}
+    client_id = data.get("client_id") or request.query_params.get("client_id")
+    if client_id:
+        app.state.locks.release(session_id, client_id)
+    return {"released": bool(client_id)}
+
+
+# ----- Automatic assignment (requirement 17) -----
+
+
+@app.get("/api/sessions/{session_id}/agenda-extraction")
+def get_agenda_extraction(session_id: str):
+    _session_or_404(session_id)
+    data = _store().read_extra(session_id, "agenda_extraction")
+    if data is None:
+        raise HTTPException(status_code=404, detail="Keine extrahierte Tagesordnung")
+    return data
+
+
+@app.get("/api/sessions/{session_id}/auto-assignment")
+def get_auto_assignment(session_id: str):
+    _session_or_404(session_id)
+    data = _store().read_extra(session_id, "auto_assignment")
+    if data is None:
+        raise HTTPException(status_code=404, detail="Keine automatische Zuordnung")
+    return data
+
+
+@app.post("/api/sessions/{session_id}/auto-assign")
+def start_auto_assign(session_id: str, body: AutoAssignRequest, http: Request):
+    _session_or_404(session_id)
+    _require_write(session_id, http)
+    if body.mode not in ("fill", "replace"):
+        raise HTTPException(status_code=422, detail="mode muss 'fill' oder 'replace' sein")
+    if not body.tops:
+        raise HTTPException(status_code=400, detail="Keine TOPs vorhanden")
+    if _store().read_transcript(session_id) is None:
+        raise HTTPException(status_code=409, detail="Transkript noch nicht fertig")
+    running = [j for j in _jobs().list(session_id) if j.kind == "auto_assign" and j.status in ACTIVE_STATES]
+    for j in running:
+        _jobs().cancel(j.id)
+    job = _jobs().submit(session_id, "auto_assign", {
+        "tops": [t.model_dump() for t in body.tops], "mode": body.mode, "trigger": "manual",
+    })
+    return _job_view(job)
+
+
+@app.post("/api/sessions/{session_id}/auto-assignment/applied")
+def mark_auto_assignment_applied(session_id: str, body: AppliedRequest, http: Request):
+    _session_or_404(session_id)
+    _require_write(session_id, http)
+    data = _store().read_extra(session_id, "auto_assignment")
+    if not data or data.get("job_id") != body.job_id:
+        raise HTTPException(status_code=409, detail="Die automatische Zuordnung wurde inzwischen ersetzt")
+    data["applied_at"] = time.time()
+    _store().write_extra(session_id, "auto_assignment", data)
+    return {"applied_at": data["applied_at"]}
+
+
 # ----- Summaries -----
 
 
@@ -616,13 +831,14 @@ def list_summaries(session_id: str):
 
 
 @app.post("/api/sessions/{session_id}/summaries/{top_id}/generate")
-def generate_top_summary(session_id: str, top_id: str, request: GenerateSummaryRequest):
+def generate_top_summary(session_id: str, top_id: str, request: GenerateSummaryRequest, http: Request):
     """
     Queue a (re)generation. The prompt is read from the settings NOW, so a prompt
     changed just before the click is what the job uses. The previous text is kept as
     `previous`; a running generation of the same TOP is cancelled.
     """
     _session_or_404(session_id)
+    _require_write(session_id, http)
     if request.mode not in ("top", "generic"):
         raise HTTPException(status_code=422, detail="mode muss 'top' oder 'generic' sein")
     if not request.lines:
@@ -653,8 +869,9 @@ def generate_top_summary(session_id: str, top_id: str, request: GenerateSummaryR
 
 
 @app.put("/api/sessions/{session_id}/summaries/{top_id}")
-def edit_summary(session_id: str, top_id: str, request: EditSummaryRequest):
+def edit_summary(session_id: str, top_id: str, request: EditSummaryRequest, http: Request):
     _session_or_404(session_id)
+    _require_write(session_id, http)
     try:
         entry = _summaries().edit(session_id, top_id, request.text)
     except ValueError as e:
@@ -663,8 +880,9 @@ def edit_summary(session_id: str, top_id: str, request: EditSummaryRequest):
 
 
 @app.post("/api/sessions/{session_id}/summaries/{top_id}/restore")
-def restore_summary(session_id: str, top_id: str):
+def restore_summary(session_id: str, top_id: str, http: Request):
     _session_or_404(session_id)
+    _require_write(session_id, http)
     current = _summaries().get(session_id, top_id)
     if current and current.get("status") == "generating" and current.get("job_id"):
         _jobs().cancel(current["job_id"])
@@ -676,8 +894,9 @@ def restore_summary(session_id: str, top_id: str):
 
 
 @app.post("/api/sessions/{session_id}/summaries/{top_id}/cancel")
-def cancel_summary(session_id: str, top_id: str):
+def cancel_summary(session_id: str, top_id: str, http: Request):
     _session_or_404(session_id)
+    _require_write(session_id, http)
     current = _summaries().get(session_id, top_id)
     if not current or current.get("status") != "generating":
         raise HTTPException(status_code=409, detail="Keine laufende Erzeugung")
@@ -840,9 +1059,10 @@ def session_speakers(session_id: str):
 
 
 @app.post("/api/sessions/{session_id}/speakers/{speaker}/profile")
-def save_speaker_profile(session_id: str, speaker: str, request: SpeakerProfileRequest):
+def save_speaker_profile(session_id: str, speaker: str, request: SpeakerProfileRequest, http: Request):
     """Create a profile from this session speaker (name) or add it to an existing one (profile_id)."""
     _session_or_404(session_id)
+    _require_write(session_id, http)
     embedding = _store().read_speaker_embeddings(session_id).get(speaker)
     if embedding is None:
         raise HTTPException(status_code=404, detail="Für diesen Sprecher gibt es keinen Stimm-Fingerabdruck")
@@ -855,8 +1075,9 @@ def save_speaker_profile(session_id: str, speaker: str, request: SpeakerProfileR
 
 
 @app.delete("/api/sessions/{session_id}/speakers/{speaker}/profile")
-def unlink_speaker_profile(session_id: str, speaker: str):
+def unlink_speaker_profile(session_id: str, speaker: str, http: Request):
     _session_or_404(session_id)
+    _require_write(session_id, http)
     _profiles().remove_session_sample(session_id, speaker)
     return {"unlinked": speaker}
 

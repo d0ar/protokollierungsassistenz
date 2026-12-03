@@ -17,7 +17,7 @@ export type JobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancell
 export interface Job {
   id: string;
   session_id: string;
-  kind: 'transcribe' | 'summarize';
+  kind: 'transcribe' | 'summarize' | 'extract_agenda' | 'auto_assign';
   params: Record<string, unknown>;
   status: JobStatus;
   progress: number;
@@ -48,6 +48,35 @@ export interface Session {
   audio_url: string;
   transcription: Job | null;
   active_jobs: Job[];
+  extraction_job_id?: string | null;
+  lock: { client_id: string; browser_id: string; device: string; ip: string; since: number } | null;
+}
+
+export interface AgendaExtraction {
+  job_id: string;
+  created_at: number;
+  tops: Top[];
+  committee: string | null;
+  date: string | null;
+}
+
+export interface AutoBoundary {
+  sentence_id: string;
+  top_id: string | null;
+  evidenced: boolean;
+}
+
+export interface AutoAssignment {
+  job_id: string;
+  created_at: number;
+  trigger: 'auto' | 'manual';
+  mode: 'fill' | 'replace';
+  top_ids: string[];
+  assignments: Record<string, string>;
+  boundaries: AutoBoundary[];
+  calls: number;
+  windows: number;
+  applied_at: number | null;
 }
 
 export interface AgendaItem {
@@ -157,6 +186,8 @@ export interface WorkState {
   invitationTops?: AgendaItem[];
   /** "generic": no agenda, one implicit TOP for the whole conversation */
   mode?: SummaryMode;
+  /** markers of the last applied automatic assignment (requirement 17) */
+  autoAssign?: AppliedAutoAssign | null;
   ui: { speakerOverlaySeen?: boolean };
 }
 
@@ -170,6 +201,15 @@ export const EMPTY_STATE: WorkState = {
   meta: {},
   ui: {},
 };
+
+export interface AppliedAutoAssign {
+  jobId: string;
+  appliedAt: number;
+  mode: 'fill' | 'replace';
+  assigned: number;
+  /** boundaries still marked; removed one by one when rearranged by hand */
+  boundaries: AutoBoundary[];
+}
 
 // ----- Derived -----
 

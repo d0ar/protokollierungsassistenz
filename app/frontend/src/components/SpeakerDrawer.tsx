@@ -18,6 +18,9 @@ interface SpeakerDrawerProps {
   /** reload speaker matches and profiles after a profile action */
   onProfilesChanged: () => void;
   onError: (message: string) => void;
+  /** scroll to and highlight this speaker (click on an unnamed speaker in the transcript) */
+  focus?: { speaker: string; nonce: number } | null;
+  readOnly?: boolean;
 }
 
 /**
@@ -31,6 +34,28 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
   const [playing, setPlaying] = useState<string | null>(null);
   const [sampleIndex, setSampleIndex] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [onlyUnnamed, setOnlyUnnamed] = useState(false);
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const readOnly = !!props.readOnly;
+
+  // requirement 19: jump to the speaker clicked in the transcript
+  const focus = props.focus;
+  useEffect(() => {
+    if (!focus || !open) return;
+    setOnlyUnnamed(false);
+    setHighlight(focus.speaker);
+    const t = window.setTimeout(() => {
+      const el = list.current?.querySelector<HTMLElement>(`[data-speaker="${CSS.escape(focus.speaker)}"]`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
+    }, 250);
+    const clear = window.setTimeout(() => setHighlight(null), 2500);
+    return () => {
+      window.clearTimeout(t);
+      window.clearTimeout(clear);
+    };
+  }, [focus, open]);
 
   useEffect(() => {
     if (!open) {
@@ -83,6 +108,12 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
             {stats.length} Sprecher{unnamed ? `, ${unnamed} ohne Namen` : ''} · sortiert nach Redezeit
           </p>
         </div>
+        {unnamed > 0 && (
+          <label className="ml-auto mr-3 flex items-center gap-1 text-xs text-yellow-800 bg-yellow-50 border border-yellow-300 rounded px-2 py-1 cursor-pointer">
+            <input type="checkbox" checked={onlyUnnamed} onChange={(e) => setOnlyUnnamed(e.target.checked)} />
+            Nur unbenannte ({unnamed})
+          </label>
+        )}
         <button onClick={props.onClose} className="p-1 text-gray-400 hover:text-gray-700" aria-label="Schließen">
           ✕
         </button>
@@ -90,8 +121,8 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
       <div className="px-5 py-2 border-b border-gray-100 bg-gray-50">
         <AudioPlayer ref={player} src={props.audioSrc} compact onSegmentEnd={() => setPlaying(null)} />
       </div>
-      <div className="flex-1 overflow-y-auto divide-y divide-gray-100">
-        {stats.map((st) => {
+      <div ref={list} className="flex-1 overflow-y-auto divide-y divide-gray-100">
+        {stats.filter((st) => !onlyUnnamed || !speakerNames[st.speaker]?.trim()).map((st) => {
           const info = speakers[st.speaker];
           const idx = sampleIndex[st.speaker] ?? 0;
           const sample = st.samples[idx];
@@ -101,12 +132,19 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
           const auto = autoNamed[st.speaker];
           const isPlaying = playing === st.speaker;
           return (
-            <div key={st.speaker} className="px-5 py-3 space-y-2">
+            <div
+              key={st.speaker}
+              data-speaker={st.speaker}
+              className={`px-5 py-3 space-y-2 border-l-4 transition-colors ${
+                highlight === st.speaker ? 'bg-blue-50 border-blue-500' : !name.trim() ? 'border-yellow-400 bg-yellow-50/40' : 'border-transparent'
+              }`}
+            >
               <div className="flex items-center gap-2">
                 <span className="text-xs font-mono text-gray-500 w-24 shrink-0">{st.speaker}</span>
                 <input
                   value={name}
                   onChange={(e) => props.onNameChange(st.speaker, e.target.value, null)}
+                  disabled={readOnly}
                   placeholder="Name eingeben …"
                   aria-label={`Name für ${st.speaker}`}
                   className="flex-1 min-w-0 px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 outline-none"
@@ -146,7 +184,7 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
                   <div className="flex items-center gap-2 text-green-700">
                     <span>✓ Dauerhaft gespeichert: {linked.name}</span>
                     <button
-                      disabled={busy === st.speaker}
+                      disabled={readOnly || busy === st.speaker}
                       onClick={() => profileAction(st.speaker, () => unlinkSpeakerProfile(props.sessionId, st.speaker))}
                       className="text-gray-500 hover:underline"
                     >
@@ -162,7 +200,7 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
                           {Math.round(match.similarity * 100)} %)
                         </span>
                         <button
-                          disabled={busy === st.speaker}
+                          disabled={readOnly || busy === st.speaker}
                           onClick={() =>
                             profileAction(st.speaker, async () => {
                               if (auto !== match.profile_id) props.onNameChange(st.speaker, match.name, match.profile_id);
@@ -177,7 +215,7 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
                     )}
                     {info?.has_embedding && (
                       <ProfileSave
-                        disabled={busy === st.speaker}
+                        disabled={readOnly || busy === st.speaker}
                         name={name}
                         profiles={profiles}
                         onSave={(profileId) =>

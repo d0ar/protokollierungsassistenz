@@ -179,7 +179,12 @@ export default function StartPage({ backendAvailable, onOpen }: StartPageProps) 
                   <button
                     onClick={async () => {
                       if (!window.confirm(`Sitzung „${s.title}“ mit Audio, Transkript und Zusammenfassungen endgültig löschen?`)) return;
-                      await deleteSession(s.id).catch(() => undefined);
+                      try {
+                        await deleteSession(s.id);
+                      } catch (e) {
+                        // e.g. 423: someone is editing the session right now
+                        window.alert(`Sitzung kann nicht gelöscht werden: ${e instanceof Error ? e.message : e}`);
+                      }
                       void reload();
                     }}
                     className="px-2 py-1 text-sm text-red-600 hover:bg-red-50 rounded-lg"

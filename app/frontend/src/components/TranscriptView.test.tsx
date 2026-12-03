@@ -44,4 +44,26 @@ describe('TranscriptView', () => {
     const term = screen.getByText('Haushalt');
     expect(term.className).toContain('font-bold');
   });
+
+  it('unnamed speakers are clickable and do not assign the row (requirement 19)', () => {
+    const onUnitClick = vi.fn();
+    const onSpeakerClick = vi.fn();
+    render(<TranscriptView {...base} mode="sentences" onUnitClick={onUnitClick} onSpeakerClick={onSpeakerClick} />);
+    fireEvent.click(screen.getByRole('button', { name: 'SPEAKER_01:' }));
+    expect(onSpeakerClick).toHaveBeenCalledWith('SPEAKER_01');
+    expect(onUnitClick).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Vorsitzender:' })).toBeNull();
+  });
+
+  it('shows automatic boundary marks, unevidenced ones as warning (requirement 17)', () => {
+    render(
+      <TranscriptView
+        {...base}
+        mode="sentences"
+        boundaryMarks={{ s1: { label: 'Beginn TOP 2', evidenced: false }, s0: { label: 'Beginn TOP 1', evidenced: true } }}
+      />,
+    );
+    expect(screen.getByText('🤖 Beginn TOP 1')).toBeTruthy();
+    expect(screen.getByText('⚠ Beginn TOP 2').className).toContain('bg-yellow-100');
+  });
 });

@@ -7,6 +7,8 @@ Configuration:
 - LLM_TIMEOUT_SECONDS
 - LLM_EXTRA_BODY     JSON merged into every request, e.g.
                      {"chat_template_kwargs": {"enable_thinking": false}}
+- LLM_CONTEXT_TOKENS context window of the model; if unset it is read from /v1/models
+                     (Strata: meta.n_ctx, vLLM: max_model_len), else assumed 32768
 
 Reasoning output (`reasoning_content`, or inline <think>…</think>) never ends up in
 the returned text.
@@ -36,6 +38,38 @@ def default_model() -> str:
     return _config()["model"]
 
 
+DEFAULT_CONTEXT_TOKENS = 32768
+_context_cache: dict[str, int] = {}
+
+
+def context_tokens() -> int:
+    """Context window of the configured model (env, then /v1/models, then a default)."""
+    env = os.environ.get("LLM_CONTEXT_TOKENS", "").strip()
+    if env:
+        return int(env)
+    cfg = _config()
+    key = f"{cfg['base_url']}|{cfg['model']}"
+    if key in _context_cache:
+        return _context_cache[key]
+    value = DEFAULT_CONTEXT_TOKENS
+    try:
+        models = _client(cfg).models.list()
+        for m in models.data:
+            data = m.model_dump() if hasattr(m, "model_dump") else dict(m)
+            if data.get("id") != cfg["model"] and len(models.data) > 1:
+                continue
+            meta = data.get("meta") or {}
+            for candidate in (meta.get("n_ctx"), data.get("max_model_len"), meta.get("max_model_len")):
+                if isinstance(candidate, int) and candidate > 0:
+                    value = candidate
+                    break
+            break
+    except Exception:  # noqa: BLE001 - unknown server: keep the default
+        pass
+    _context_cache[key] = value
+    return value
+
+
 def _client(cfg: dict):
     from openai import OpenAI
 
@@ -51,6 +85,13 @@ def strip_thinking(text: str) -> str:
 
 
 def chat_completion(messages: list[dict], model: Optional[str] = None, temperature: float = 0.3) -> str:
+    return chat_completion_full(messages, model, temperature)[0]
+
+
+def chat_completion_full(
+    messages: list[dict], model: Optional[str] = None, temperature: float = 0.3
+) -> tuple[str, Optional[str]]:
+    """(answer text, finish_reason) - "length" means the answer was cut off."""
     cfg = _config()
     response = _client(cfg).chat.completions.create(
         model=model or cfg["model"],
@@ -59,7 +100,8 @@ def chat_completion(messages: list[dict], model: Optional[str] = None, temperatu
         temperature=temperature,
         extra_body=cfg["extra_body"],
     )
-    return strip_thinking(response.choices[0].message.content or "")
+    choice = response.choices[0]
+    return strip_thinking(choice.message.content or ""), choice.finish_reason
 
 
 class _ThinkFilter:

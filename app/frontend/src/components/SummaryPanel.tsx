@@ -12,6 +12,7 @@ interface SummaryPanelProps {
   onRestore: () => void;
   onCancel: () => void;
   onSave: (text: string) => Promise<void>;
+  readOnly?: boolean;
 }
 
 function useElapsed(running: boolean, since: number | null): number {
@@ -25,7 +26,7 @@ function useElapsed(running: boolean, since: number | null): number {
 }
 
 /** Summary of the selected TOP with live generation status (requirement 3). */
-export default function SummaryPanel({ top, info, liveText, job, onRegenerate, onRestore, onCancel, onSave }: SummaryPanelProps) {
+export default function SummaryPanel({ top, info, liveText, job, onRegenerate, onRestore, onCancel, onSave, readOnly }: SummaryPanelProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [copied, setCopied] = useState(false);
@@ -73,7 +74,7 @@ export default function SummaryPanel({ top, info, liveText, job, onRegenerate, o
         {copied ? '✓ Kopiert' : 'Kopieren'}
       </Btn>
       <Btn
-        disabled={generating}
+        disabled={generating || readOnly}
         onClick={() => {
           setDraft(summary?.text ?? '');
           setEditing(true);
@@ -82,13 +83,13 @@ export default function SummaryPanel({ top, info, liveText, job, onRegenerate, o
         Bearbeiten
       </Btn>
       {generating ? (
-        <Btn onClick={onCancel}>Abbrechen</Btn>
+        <Btn onClick={onCancel} disabled={readOnly}>Abbrechen</Btn>
       ) : (
-        <Btn primary disabled={info.lineCount === 0} onClick={onRegenerate} title="Mit dem aktuellen Prompt neu erzeugen">
+        <Btn primary disabled={readOnly || info.lineCount === 0} onClick={onRegenerate} title="Mit dem aktuellen Prompt neu erzeugen">
           ↻ Neu generieren
         </Btn>
       )}
-      {summary?.previous && !generating && (
+      {summary?.previous && !generating && !readOnly && (
         <Btn onClick={onRestore} title={`Vorherige Fassung (${summary.previous.text.length} Zeichen) wiederherstellen`}>
           ↶ Vorherige Version
         </Btn>
