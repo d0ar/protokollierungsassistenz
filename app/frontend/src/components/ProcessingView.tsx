@@ -32,7 +32,7 @@ export default function ProcessingView({ session, job, state, extracting, onDele
               : 'Transkription läuft. Sie können die Seite schließen und später über „Letzte Sitzungen“ weitermachen.'}
         </p>
         <div className="h-3 bg-gray-200 rounded-full overflow-hidden">
-          <div className={`h-full transition-all duration-500 ${failed ? 'bg-red-500' : 'bg-blue-500'}`} style={{ width: `${progress}%` }} />
+          <div className={`h-full transition-all duration-500 ${failed ? 'bg-red-500' : 'bg-primary-500'}`} style={{ width: `${progress}%` }} />
         </div>
         <div className="flex justify-between mt-2 text-xs text-gray-500">
           <span>{job?.message}</span>
@@ -47,7 +47,7 @@ export default function ProcessingView({ session, job, state, extracting, onDele
               <li key={p.label} className="flex items-center gap-3 text-sm">
                 <span
                   className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${
-                    done ? 'bg-green-500 text-white' : active ? 'bg-blue-500 text-white animate-pulse' : 'bg-gray-200 text-gray-400'
+                    done ? 'bg-green-500 text-white' : active ? 'bg-primary-500 text-white animate-pulse' : 'bg-gray-200 text-gray-400'
                   }`}
                 >
                   {done ? '✓' : i + 1}

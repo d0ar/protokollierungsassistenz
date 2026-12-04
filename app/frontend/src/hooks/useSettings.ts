@@ -40,5 +40,5 @@ export function useSettings() {
     return v;
   }, []);
 
-  return { view, error, update };
+  return { view, error, update, replace: setView };
 }

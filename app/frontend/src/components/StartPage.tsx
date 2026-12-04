@@ -91,7 +91,7 @@ export default function StartPage({ backendAvailable, onOpen }: StartPageProps) 
             onDrop={drop('audio')}
             onClick={() => audioInput.current?.click()}
             className={`cursor-pointer border-2 border-dashed rounded-lg p-6 text-center transition-colors ${
-              drag === 'audio' ? 'border-blue-500 bg-blue-50' : audio ? 'border-green-400 bg-green-50' : 'border-gray-300 hover:border-gray-400'
+              drag === 'audio' ? 'border-primary-500 bg-primary-50' : audio ? 'border-green-400 bg-green-50' : 'border-gray-300 hover:border-gray-400'
             }`}
           >
             <div className="text-3xl mb-2">🎙️</div>
@@ -110,7 +110,7 @@ export default function StartPage({ backendAvailable, onOpen }: StartPageProps) 
             onDrop={drop('pdf')}
             onClick={() => pdfInput.current?.click()}
             className={`cursor-pointer border-2 border-dashed rounded-lg p-6 text-center transition-colors ${
-              drag === 'pdf' ? 'border-blue-500 bg-blue-50' : invitation ? 'border-green-400 bg-green-50' : 'border-gray-300 hover:border-gray-400'
+              drag === 'pdf' ? 'border-primary-500 bg-primary-50' : invitation ? 'border-green-400 bg-green-50' : 'border-gray-300 hover:border-gray-400'
             }`}
           >
             <div className="text-3xl mb-2">📄</div>
@@ -137,7 +137,7 @@ export default function StartPage({ backendAvailable, onOpen }: StartPageProps) 
           <button
             onClick={start}
             disabled={!audio || uploading || backendAvailable === false}
-            className="px-5 py-2 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:bg-gray-200 disabled:text-gray-400"
+            className="px-5 py-2 text-sm rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:bg-gray-200 disabled:text-gray-400"
           >
             {uploading ? 'Wird hochgeladen …' : 'Hochladen und transkribieren →'}
           </button>
@@ -160,7 +160,7 @@ export default function StartPage({ backendAvailable, onOpen }: StartPageProps) 
               return (
                 <li key={s.id} className="px-6 py-3 flex items-center gap-4">
                   <button onClick={() => onOpen(s.id)} className="flex-1 min-w-0 text-left group">
-                    <div className="text-sm font-medium text-gray-900 group-hover:text-blue-700 truncate">{s.title}</div>
+                    <div className="text-sm font-medium text-gray-900 group-hover:text-primary-700 truncate">{s.title}</div>
                     <div className="text-xs text-gray-500">
                       {dateFmt.format(new Date(s.created_at * 1000))} · {formatDuration(s.duration_seconds)}
                       {s.invitation_filename ? ' · mit Einladung' : ''}
@@ -168,7 +168,7 @@ export default function StartPage({ backendAvailable, onOpen }: StartPageProps) 
                   </button>
                   <span
                     className={`text-xs px-2 py-0.5 rounded-full whitespace-nowrap ${
-                      st.tone === 'ok' ? 'bg-gray-100 text-gray-600' : st.tone === 'busy' ? 'bg-blue-100 text-blue-700' : 'bg-red-100 text-red-700'
+                      st.tone === 'ok' ? 'bg-gray-100 text-gray-600' : st.tone === 'busy' ? 'bg-primary-100 text-primary-700' : 'bg-red-100 text-red-700'
                     }`}
                   >
                     {st.text}

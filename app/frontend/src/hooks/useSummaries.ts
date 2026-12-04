@@ -10,6 +10,8 @@ export interface TopSummaryInfo {
   summary: Summary | null;
   status: TopStatus;
   promptChanged: boolean;
+  /** created with another protocol type than the session's current one */
+  typeChanged: boolean;
   inputChanged: boolean;
   lineCount: number;
 }
@@ -62,7 +64,11 @@ export function useSummaries(sessionId: string, jobs: Record<string, Job>) {
     async (top: Top, state: WorkState, sentences: Sentence[]) => {
       const mode = state.mode ?? 'top';
       const input = summaryInput(mode, top, sentencesForTop(sentences, state.assignments, top.id), state.speakerNames);
-      const entry = await generateSummary(sessionId, top.id, { ...input, input_fingerprint: inputFingerprint(input) });
+      const entry = await generateSummary(sessionId, top.id, {
+        ...input,
+        input_fingerprint: inputFingerprint(input),
+        protocol_type_id: state.protocolTypeId,
+      });
       setSummaries((prev) => ({ ...prev, [top.id]: entry }));
       return entry;
     },
@@ -85,14 +91,23 @@ export function topSummaryInfo(
 ): TopSummaryInfo {
   const mode = state.mode ?? 'top';
   const lines = sentencesForTop(sentences, state.assignments, top.id);
-  const base = { summary, lineCount: lines.length, promptChanged: false, inputChanged: false };
+  const base = { summary, lineCount: lines.length, promptChanged: false, inputChanged: false, typeChanged: false };
   if (summary?.status === 'generating') return { ...base, status: 'generating' };
   if (summary?.status === 'failed' && !summary.text) return { ...base, status: 'failed' };
   if (!summary || !summary.text) return { ...base, status: lines.length ? 'empty' : 'no-lines' };
+  const typeId = state.protocolTypeId ?? settings?.default_type_id ?? 'standard';
+  const typeChanged = !!summary.protocol_type_id && summary.protocol_type_id !== typeId;
+  const hashes = settings?.type_prompt_hashes?.[typeId];
   const promptChanged =
-    !!settings && !!summary.prompt_hash && summary.prompt_hash !== settings.prompt_hashes[summary.mode ?? mode];
+    !typeChanged && !!hashes && !!summary.prompt_hash && summary.prompt_hash !== hashes[summary.mode ?? mode];
   const inputChanged =
     !!summary.input_fingerprint &&
     summary.input_fingerprint !== inputFingerprint(summaryInput(mode, top, lines, state.speakerNames));
-  return { ...base, promptChanged, inputChanged, status: promptChanged || inputChanged ? 'stale' : 'done' };
+  return {
+    ...base,
+    promptChanged,
+    inputChanged,
+    typeChanged,
+    status: promptChanged || inputChanged || typeChanged ? 'stale' : 'done',
+  };
 }

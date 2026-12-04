@@ -94,7 +94,7 @@ export default function App() {
       ) : (
         <StartPage backendAvailable={backendAvailable} onOpen={(id) => navigate({ session: id, view: 'assign' })} />
       )}
-      <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} view={settings.view} update={settings.update} />
+      <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} view={settings.view} update={settings.update} onView={settings.replace} />
       {toastView}
     </Layout>
   );
@@ -195,6 +195,12 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
       .catch((e: Error) => setLoadError(e.message));
     void getSession(sessionId).then(setSession);
   }, [transcribed, sentences, sessionId]);
+
+  // requirement 24: a session gets the default protocol type the first time it is edited
+  useEffect(() => {
+    if (readOnly || !state || !settings || state.protocolTypeId) return;
+    setState((prev) => (prev.protocolTypeId ? prev : { ...prev, protocolTypeId: settings.default_type_id }));
+  }, [readOnly, state, settings, setState]);
 
   // ----- undo / redo (requirement 21) -----
   const [history, setHistory] = useState<History>(EMPTY_HISTORY);

@@ -30,7 +30,7 @@ interface ProtocolPageProps {
 const STATUS_DOT: Record<TopStatus, string> = {
   empty: 'bg-gray-300',
   'no-lines': 'bg-gray-200',
-  generating: 'border-2 border-blue-500 border-t-transparent animate-spin',
+  generating: 'border-2 border-primary-500 border-t-transparent animate-spin',
   done: 'bg-green-500',
   failed: 'bg-red-500',
   stale: 'bg-amber-400',
@@ -46,7 +46,11 @@ const STATUS_LABEL: Record<TopStatus, string> = {
 };
 
 export default function ProtocolPage(props: ProtocolPageProps) {
-  const { session, sentences, state, settings, summaries, jobs, texts, toast, readOnly } = props;
+  const { session, sentences, state, setState, settings, summaries, jobs, texts, toast, readOnly } = props;
+  const currentType =
+    settings?.protocol_types.find((t) => t.id === state.protocolTypeId) ??
+    settings?.protocol_types.find((t) => t.id === settings.default_type_id) ??
+    null;
   const [selected, setSelected] = useState<string | null>(state.tops[0]?.id ?? null);
   const transcript = useRef<TranscriptPanelHandle>(null);
 
@@ -139,13 +143,42 @@ export default function ProtocolPage(props: ProtocolPageProps) {
         <button onClick={props.onBack} className="px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 rounded-lg">
           ← Zurück zur Zuordnung
         </button>
+        {settings && settings.protocol_types.length > 0 && (
+          <label className="flex items-center gap-2 text-sm text-gray-700" title={currentType?.description || undefined}>
+            Protokolltyp
+            <select
+              value={currentType?.id ?? ''}
+              disabled={readOnly}
+              onChange={(e) => {
+                const next = settings.protocol_types.find((t) => t.id === e.target.value);
+                setState((prev) => ({ ...prev, protocolTypeId: e.target.value }));
+                const existing = state.tops.filter((t) => infos[t.id]?.summary?.text).length;
+                if (next && existing) {
+                  toast({
+                    text: `Protokolltyp „${next.name}“ – ${existing} vorhandene Zusammenfassung(en) sind jetzt veraltet`,
+                    duration: 6000,
+                  });
+                }
+              }}
+              className="px-2 py-1 text-sm border border-gray-300 rounded-lg bg-white disabled:opacity-60"
+              aria-label="Protokolltyp"
+            >
+              {settings.protocol_types.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+            {currentType?.description && <span className="text-xs text-gray-500 max-w-xs truncate">{currentType.description}</span>}
+          </label>
+        )}
         <div className="ml-auto flex gap-2">
           {!readOnly && missing.length > 0 && (
             <button
               onClick={async () => {
                 for (const t of missing) await regenerate(t.id, false);
               }}
-              className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+              className="px-3 py-1.5 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-700"
             >
               Fehlende erzeugen ({missing.length})
             </button>
@@ -259,14 +292,14 @@ function ExportSection({ session, state, setState, sentences, flush, readOnly }:
               value={meta[key] ?? ''}
               onChange={(e) => setMeta(key, e.target.value)}
               disabled={readOnly}
-              className="mt-1 w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 outline-none"
+              className="mt-1 w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-primary-500 outline-none"
             />
           </label>
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm text-gray-600 mr-2">Protokoll:</span>
-        <a href={urls.protocol('docx')} onClick={download(urls.protocol('docx'))} download className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+        <a href={urls.protocol('docx')} onClick={download(urls.protocol('docx'))} download className="px-3 py-1.5 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-700">
           📄 Word (.docx)
         </a>
         <a href={urls.protocol('md')} onClick={download(urls.protocol('md'))} download className="px-3 py-1.5 text-sm bg-gray-100 rounded-lg hover:bg-gray-200">
@@ -295,7 +328,7 @@ function ExportSection({ session, state, setState, sentences, flush, readOnly }:
                   {t.title}
                 </span>
                 {n > 0 ? (
-                  <a href={urls.topAudio(t.id)} onClick={download(urls.topAudio(t.id))} download className="text-blue-600 hover:underline whitespace-nowrap">
+                  <a href={urls.topAudio(t.id)} onClick={download(urls.topAudio(t.id))} download className="text-primary-600 hover:underline whitespace-nowrap">
                     ⬇ MP3
                   </a>
                 ) : (

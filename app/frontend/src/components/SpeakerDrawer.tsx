@@ -136,7 +136,7 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
               key={st.speaker}
               data-speaker={st.speaker}
               className={`px-5 py-3 space-y-2 border-l-4 transition-colors ${
-                highlight === st.speaker ? 'bg-blue-50 border-blue-500' : !name.trim() ? 'border-yellow-400 bg-yellow-50/40' : 'border-transparent'
+                highlight === st.speaker ? 'bg-primary-50 border-primary-500' : !name.trim() ? 'border-yellow-400 bg-yellow-50/40' : 'border-transparent'
               }`}
             >
               <div className="flex items-center gap-2">
@@ -147,7 +147,7 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
                   disabled={readOnly}
                   placeholder="Name eingeben …"
                   aria-label={`Name für ${st.speaker}`}
-                  className="flex-1 min-w-0 px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 outline-none"
+                  className="flex-1 min-w-0 px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-primary-500 outline-none"
                 />
               </div>
               <div className="text-xs text-gray-500">
@@ -158,7 +158,7 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
                   <button
                     onClick={() => (isPlaying ? (player.current?.stop(), setPlaying(null)) : play(st.speaker, idx))}
                     className={`shrink-0 px-2 py-1 text-xs rounded border ${
-                      isPlaying ? 'bg-blue-600 text-white border-blue-600' : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                      isPlaying ? 'bg-primary-600 text-white border-primary-600' : 'bg-primary-50 text-primary-700 border-primary-200 hover:bg-primary-100'
                     }`}
                   >
                     {isPlaying ? '⏸ Stopp' : '▶ Ausschnitt anhören'}
@@ -194,7 +194,7 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
                 ) : (
                   <>
                     {match && (
-                      <div className={`flex items-center gap-2 ${auto === match.profile_id ? 'text-blue-700' : 'text-amber-700'}`}>
+                      <div className={`flex items-center gap-2 ${auto === match.profile_id ? 'text-primary-700' : 'text-amber-700'}`}>
                         <span>
                           {auto === match.profile_id ? '🔁 automatisch erkannt' : 'Vielleicht'}: {match.name} (
                           {Math.round(match.similarity * 100)} %)

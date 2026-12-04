@@ -163,7 +163,7 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(function Aud
       )}
       <button
         onClick={toggle}
-        className="w-9 h-9 shrink-0 bg-blue-600 text-white rounded-full hover:bg-blue-700 flex items-center justify-center"
+        className="w-9 h-9 shrink-0 bg-accent-600 text-white rounded-full hover:bg-accent-700 flex items-center justify-center"
         title={playing ? 'Pause' : 'Abspielen'}
         aria-label={playing ? 'Pause' : 'Abspielen'}
       >
@@ -188,7 +188,7 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(function Aud
           if (audio.current) audio.current.currentTime = t;
           setTime(t);
         }}
-        className="flex-1 min-w-16 h-2 accent-blue-600 cursor-pointer"
+        className="flex-1 min-w-16 h-2 accent-accent-600 cursor-pointer"
         aria-label="Position"
       />
       {!compact && (

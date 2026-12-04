@@ -16,8 +16,8 @@ export default function AutoAssignBanner({ auto, job, tops, readOnly, onJump, on
   const [cursor, setCursor] = useState(-1);
   if (job && (job.status === 'queued' || job.status === 'running')) {
     return (
-      <div className="px-3 py-2 text-xs bg-blue-50 border-b border-blue-200 text-blue-800 flex items-center gap-2" role="status">
-        <span className="inline-block w-3 h-3 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+      <div className="px-3 py-2 text-xs bg-primary-50 border-b border-primary-200 text-primary-800 flex items-center gap-2" role="status">
+        <span className="inline-block w-3 h-3 border-2 border-primary-600 border-t-transparent rounded-full animate-spin" />
         🤖 Automatische Zuordnung läuft … {job.status === 'running' ? job.message : 'wartet auf das Sprachmodell'}
       </div>
     );

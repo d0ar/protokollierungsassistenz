@@ -19,6 +19,9 @@ services:
       context: ./app/frontend
     ports:
       - "${PORT_FRONTEND:-3000}:80"
+    volumes:
+      # corporate design (requirement 23): branding/<name>, chosen with BRANDING in .env
+      - ./branding/${BRANDING:-standard}:/usr/share/nginx/html/branding:ro
     depends_on:
       - backend
     restart: unless-stopped
@@ -47,12 +50,14 @@ services:
       - SESSION_RETENTION_DAYS=${SESSION_RETENTION_DAYS:-7}
       - LLM_CONCURRENCY=${LLM_CONCURRENCY:-2}
       - DATA_DIR=/app/data
+      - BRANDING_DIR=/app/branding
       - LLM_MAX_TOKENS=${LLM_MAX_TOKENS:-8192}
       - LLM_EXTRA_BODY=${LLM_EXTRA_BODY:-}
       - SPEAKER_AUTO_THRESHOLD=${SPEAKER_AUTO_THRESHOLD:-0.80}
       - SPEAKER_SUGGEST_THRESHOLD=${SPEAKER_SUGGEST_THRESHOLD:-0.60}
     volumes:
       - ./data:/app/data
+      - ./branding/${BRANDING:-standard}:/app/branding:ro
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8010/health"]
       interval: 30s

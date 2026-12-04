@@ -14,7 +14,7 @@ import re
 import subprocess
 import unicodedata
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Optional
 
 AUDIO_PAD_SECONDS = 1.0
 AUDIO_GAP_SECONDS = 0.5
@@ -118,9 +118,14 @@ def _top_heading(top: dict[str, Any]) -> str:
 EMPTY_SUMMARY = "Keine Zusammenfassung vorhanden."
 
 
-def protocol_markdown(title: str, state: dict[str, Any], summaries: dict[str, Any]) -> str:
+def protocol_heading(title: str, state: dict[str, Any], doc_title: str = "Niederschrift") -> str:
+    """"Niederschrift: <Gremium>" or, for another protocol type, "<Typname>: <Gremium>"."""
+    return f"{doc_title}: {(state.get('meta') or {}).get('committee') or title}"
+
+
+def protocol_markdown(title: str, state: dict[str, Any], summaries: dict[str, Any], doc_title: str = "Niederschrift") -> str:
     meta = state.get("meta") or {}
-    out = [f"# Niederschrift: {meta.get('committee') or title}", ""]
+    out = [f"# {protocol_heading(title, state, doc_title)}", ""]
     for label, value in _header_lines(title, meta):
         out.append(f"**{label}:** {value}  ")
     out.append("")
@@ -129,9 +134,9 @@ def protocol_markdown(title: str, state: dict[str, Any], summaries: dict[str, An
     return "\n".join(out).rstrip() + "\n"
 
 
-def protocol_text(title: str, state: dict[str, Any], summaries: dict[str, Any]) -> str:
+def protocol_text(title: str, state: dict[str, Any], summaries: dict[str, Any], doc_title: str = "Niederschrift") -> str:
     meta = state.get("meta") or {}
-    out = ["SITZUNGSPROTOKOLL" + (f": {meta['committee']}" if meta.get("committee") else ""), "=" * 50]
+    out = [protocol_heading(title, state, doc_title).upper(), "=" * 50]
     for label, value in _header_lines(title, meta):
         out.append(f"{label}: {value}")
     out.append("")
@@ -140,34 +145,184 @@ def protocol_text(title: str, state: dict[str, Any], summaries: dict[str, Any]) 
     return "\n".join(out).rstrip() + "\n"
 
 
-def protocol_docx(title: str, state: dict[str, Any], summaries: dict[str, Any], target: Path) -> None:
+# ----- Word -----
+
+
+def _summary_blocks(text: str) -> list[tuple[str, list[str]]]:
+    """("bullets", lines) or ("text", [paragraph]) blocks of a summary."""
+    blocks = []
+    for block in re.split(r"\n\s*\n", text):
+        block = block.strip()
+        if not block:
+            continue
+        lines = block.splitlines()
+        if all(re.match(r"^\s*[-*•]\s+", l) for l in lines):
+            blocks.append(("bullets", [re.sub(r"^\s*[-*•]\s+", "", l) for l in lines]))
+        else:
+            blocks.append(("text", [" ".join(l.strip() for l in lines)]))
+    return blocks
+
+
+def _paragraph_factory(doc, anchor=None):
+    """add(text, style) appending to the document or inserting before the anchor paragraph."""
+
+    def add(text: str = "", style: Optional[str] = None):
+        try:
+            if anchor is not None:
+                return anchor.insert_paragraph_before(text, style=style)
+            return doc.add_paragraph(text, style=style)
+        except KeyError:
+            # the template lacks this style: plain paragraph instead
+            return anchor.insert_paragraph_before(text) if anchor is not None else doc.add_paragraph(text)
+
+    return add
+
+
+def _write_tops(add, state: dict[str, Any], summaries: dict[str, Any], heading_style: str = "Heading 1") -> None:
+    for top in state.get("tops") or []:
+        heading = add(_top_heading(top), heading_style)
+        if heading.style is None or heading.style.name not in (heading_style, "Überschrift 1"):
+            for run in heading.runs:
+                run.bold = True
+        text = _summary_text(summaries, top["id"])
+        if not text:
+            add().add_run(EMPTY_SUMMARY).italic = True
+            continue
+        for kind, lines in _summary_blocks(text):
+            if kind == "bullets":
+                for line in lines:
+                    add(line, "List Bullet")
+            else:
+                add(lines[0])
+
+
+def _replace_in_paragraph(paragraph, values: dict[str, str]) -> None:
+    text = paragraph.text
+    if "{{" not in text:
+        return
+    new = text
+    for key, value in values.items():
+        new = new.replace("{{" + key + "}}", value)
+    if new == text:
+        return
+    # placeholders may be split over several runs: keep the first run's formatting
+    runs = paragraph.runs
+    if runs:
+        runs[0].text = new
+        for run in runs[1:]:
+            run.text = ""
+
+
+def _all_paragraphs(doc):
+    def walk(container):
+        yield from container.paragraphs
+        for table in getattr(container, "tables", []):
+            for row in table.rows:
+                for cell in row.cells:
+                    yield from walk(cell)
+
+    yield from walk(doc)
+    for section in doc.sections:
+        for part in (section.header, section.footer, section.first_page_header, section.first_page_footer):
+            yield from walk(part)
+
+
+def _fill_template(template: Path, title: str, state: dict[str, Any], summaries: dict[str, Any],
+                   doc_title: str, protocol_type: str, target: Path) -> None:
     from docx import Document
-    from docx.shared import Pt
+
+    doc = Document(str(template))
+    meta = state.get("meta") or {}
+    values = {
+        "titel": doc_title,
+        "gremium": meta.get("committee") or title,
+        "datum": meta.get("date") or "",
+        "ort": meta.get("location") or "",
+        "protokolltyp": protocol_type,
+    }
+    anchor = next((p for p in doc.paragraphs if p.text.strip() == "{{inhalt}}"), None)
+    for paragraph in list(_all_paragraphs(doc)):
+        if paragraph is not anchor:
+            _replace_in_paragraph(paragraph, values)
+    _write_tops(_paragraph_factory(doc, anchor), state, summaries)
+    if anchor is not None:
+        anchor._element.getparent().remove(anchor._element)
+    doc.save(str(target))
+
+
+def _page_number_footer(section) -> None:
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    paragraph = section.footer.paragraphs[0]
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+    def field(code: str) -> None:
+        run = paragraph.add_run()
+        for kind, text in (("begin", None), (None, code), ("separate", None), (None, "1"), ("end", None)):
+            if kind:
+                el = OxmlElement("w:fldChar")
+                el.set(qn("w:fldCharType"), kind)
+            elif text == code:
+                el = OxmlElement("w:instrText")
+                el.set(qn("xml:space"), "preserve")
+                el.text = f" {code} "
+            else:
+                el = OxmlElement("w:t")
+                el.text = text
+            run._r.append(el)
+
+    paragraph.add_run("Seite ")
+    field("PAGE")
+    paragraph.add_run(" von ")
+    field("NUMPAGES")
+
+
+def protocol_docx(title: str, state: dict[str, Any], summaries: dict[str, Any], target: Path,
+                  doc_title: str = "Niederschrift", protocol_type: str = "Standard",
+                  style: Optional[dict[str, Any]] = None) -> None:
+    """
+    Word protocol (requirement 23). With style["template_path"] the template is filled
+    (placeholders, {{inhalt}}); otherwise a document in the theme's export style: logo top
+    right, heading font/color, body font, page numbers.
+    """
+    style = style or {}
+    template = style.get("template_path")
+    if template:
+        _fill_template(Path(template), title, state, summaries, doc_title, protocol_type, target)
+        return
+
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Cm, Pt, RGBColor
+
+    doc = Document()
+    body_font = style.get("body_font") or "Arial"
+    heading_font = style.get("heading_font") or body_font
+    color = None
+    if isinstance(style.get("heading_color"), str) and re.fullmatch(r"#?[0-9A-Fa-f]{6}", style["heading_color"]):
+        color = RGBColor.from_string(style["heading_color"].lstrip("#").upper())
+    normal = doc.styles["Normal"]
+    normal.font.name = body_font
+    normal.font.size = Pt(11)
+    for name in ("Title", "Heading 1"):
+        st = doc.styles[name]
+        st.font.name = heading_font
+        if color is not None:
+            st.font.color.rgb = color
+    section = doc.sections[0]
+    if style.get("logo_path"):
+        header = section.header.paragraphs[0]
+        header.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        header.add_run().add_picture(str(style["logo_path"]), width=Cm(float(style.get("logo_width_cm") or 4.5)))
+    _page_number_footer(section)
 
     meta = state.get("meta") or {}
-    doc = Document()
-    style = doc.styles["Normal"]
-    style.font.name = "Arial"
-    style.font.size = Pt(11)
-    doc.add_heading(f"Niederschrift: {meta.get('committee') or title}", level=0)
+    doc.add_heading(protocol_heading(title, state, doc_title), level=0)
     for label, value in _header_lines(title, meta):
         p = doc.add_paragraph()
         p.add_run(f"{label}: ").bold = True
         p.add_run(value)
-    for top in state.get("tops") or []:
-        doc.add_heading(_top_heading(top), level=1)
-        text = _summary_text(summaries, top["id"])
-        if not text:
-            doc.add_paragraph().add_run(EMPTY_SUMMARY).italic = True
-            continue
-        for block in re.split(r"\n\s*\n", text):
-            block = block.strip()
-            if not block:
-                continue
-            lines = block.splitlines()
-            if all(re.match(r"^\s*[-*•]\s+", l) for l in lines):
-                for l in lines:
-                    doc.add_paragraph(re.sub(r"^\s*[-*•]\s+", "", l), style="List Bullet")
-            else:
-                doc.add_paragraph(" ".join(l.strip() for l in lines))
+    _write_tops(_paragraph_factory(doc), state, summaries)
     doc.save(str(target))

@@ -226,3 +226,38 @@ Umgesetzt in Commit `e9315ae` (Feinschliff danach). Nachweise auf dem Testrechne
 
 Hinweis: Sitzungen, die vor diesem Stand angelegt wurden, haben keinen Extraktions-Job; dort startet die
 automatische Zuordnung nur über den Knopf „🤖 Automatisch zuordnen“.
+
+## Erweiterung (2026-12-04): Anforderungen 23–24
+
+### 23. Corporate Design
+- Austauschbar zur Laufzeit: Ordner `branding/<name>/` mit `theme.json` (Name der Anwendung, Farben,
+  Schriften, Logo, Favicon, Fuß, Export) wird eingebunden und per `.env` (`BRANDING`) gewählt. Ohne Ordner gilt
+  das eingebaute Standard-Design (bisheriges Aussehen). Mitgeliefert: `standard`, `landkreis-oder-spree`.
+- Landkreis Oder-Spree: Kiefern-Grün `#106B56` (Primärfarbe), Spreeblau `#0081BD` (Links, Wiedergabe), Helles
+  Heidegrün `#CDDAAD` und Himmelblau `#A5DBF7` (Flächen), Heidegrün `#A5B26C` und Lindgrün `#94C359` nur als
+  Akzent, nie als Textfarbe (Kontrastangaben des Farbblatts). Schriften: Roboto Slab (Überschriften), PT Sans
+  (Text), beide frei lizenziert und lokal ausgeliefert (kein Google-Server). Logo in der Kopfzeile, Kreiswappen
+  als Favicon; Förderlogos (BMFTR, KI-Servicezentrum) bleiben im Fuß.
+- Word-Export: liegt eine Vorlage (`.docx`) im Branding-Ordner, wird sie gefüllt (Platzhalter `{{gremium}}`,
+  `{{datum}}`, `{{ort}}`, `{{titel}}`, `{{protokolltyp}}`, `{{inhalt}}`); sonst Protokoll im Design der
+  `theme.json` (Logo oben rechts, Schriften, Farben, Seitenzahlen).
+
+### 24. Protokolltypen
+- Ein Protokolltyp hat Name, Beschreibung, Prompt pro TOP und Prompt für das Gesamtgespräch.
+- Verwaltung in den Einstellungen: anlegen, umbenennen, kopieren, löschen, „Standard für neue Sitzungen“.
+  „Standard“ existiert immer, ist nicht löschbar und lässt sich auf den mitgelieferten Prompt zurücksetzen. Die
+  bisherigen Prompts werden zum Inhalt von „Standard“.
+- Auswahl pro Sitzung oben auf der Protokollseite; ein Wechsel markiert Zusammenfassungen als veraltet
+  („Alle veralteten neu generieren“). Export-Überschrift nennt den Typ („Ergebnisprotokoll: …“), bei
+  „Standard“ weiterhin „Niederschrift: …“.
+
+### Stand der Umsetzung 23–24 (2026-12-04)
+
+Nachweise auf dem Testrechner (dort läuft `BRANDING=landkreis-oder-spree`):
+
+| # | Nachweis |
+|---|---|
+| 23 | Vitest (Theme laden/anwenden) + pytest (Word im Theme-Stil, Vorlage mit Platzhaltern) + Browser-Test: Logo, Favicon, Primärfarbe `#106B56`, PT Sans und Roboto Slab geladen, Förderlogos im Fuß; Word-Export mit Logo im Kopf, Überschriftenfarbe, PT Sans und Seitenzahlen |
+| 24 | pytest (Typen-Verwaltung, Übernahme der bisherigen Prompts in „Standard“, Erzeugung mit Typ-Prompt, Export-Überschrift) + Vitest (veraltet bei Typwechsel) + Browser-Test: Typ in den Einstellungen angelegt, Wechsel auf der Protokollseite markiert 5 Zusammenfassungen veraltet, neu erzeugt mit dem Typ-Prompt, Word-Überschrift „E2E Ergebnisprotokoll: …“ |
+
+Regression unter dem neuen Design: `browser_flow.py` und `features_17_21.py` laufen vollständig durch.

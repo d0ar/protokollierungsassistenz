@@ -111,6 +111,8 @@ export interface Summary extends SummarySnapshot {
   duration_seconds: number | null;
   model: string | null;
   previous: SummarySnapshot | null;
+  protocol_type_id?: string | null;
+  protocol_type_name?: string | null;
   job: Job | null;
   live_text?: string;
 }
@@ -121,11 +123,25 @@ export interface Settings {
   highlight_terms: string[];
 }
 
+export interface ProtocolType {
+  id: string;
+  name: string;
+  description: string;
+  prompt_top: string;
+  prompt_generic: string;
+  builtin: boolean;
+  customized: boolean;
+}
+
 export interface SettingsView {
   settings: Settings;
   defaults: Settings;
   customized: Record<keyof Settings, boolean>;
   prompt_hashes: Record<SummaryMode, string>;
+  /** requirement 24 */
+  protocol_types: ProtocolType[];
+  default_type_id: string;
+  type_prompt_hashes: Record<string, Record<SummaryMode, string>>;
   llm_model: string;
 }
 
@@ -188,6 +204,8 @@ export interface WorkState {
   mode?: SummaryMode;
   /** markers of the last applied automatic assignment (requirement 17) */
   autoAssign?: AppliedAutoAssign | null;
+  /** protocol type of this session (requirement 24); default type if missing */
+  protocolTypeId?: string;
   ui: { speakerOverlaySeen?: boolean };
 }
 

@@ -197,7 +197,7 @@ const Row = memo(
                 handlers.current.onSpeakerClick?.(unit.speaker);
               }}
               onDoubleClick={(e) => e.stopPropagation()}
-              className="italic text-gray-400 mr-1 hover:text-blue-700 hover:underline"
+              className="italic text-gray-400 mr-1 hover:text-primary-700 hover:underline"
               title="Sprecher ohne Namen – klicken, um ihn zu benennen"
             >
               {speakerLabel}:
@@ -218,13 +218,13 @@ const Row = memo(
               key={s.id}
               data-sid={s.id}
               className={`${color ? `${color.bg} rounded px-0.5` : ''} ${
-                playingSentenceId === s.id ? 'ring-2 ring-blue-500 rounded bg-blue-50' : ''
+                playingSentenceId === s.id ? 'ring-2 ring-accent-500 rounded bg-accent-50' : ''
               }`}
             >
               {mark && (
                 <span
                   className={`inline-block mr-1 px-1 text-[10px] rounded border align-middle ${
-                    mark.evidenced ? 'bg-white border-blue-300 text-blue-700' : 'bg-yellow-100 border-yellow-400 text-yellow-800'
+                    mark.evidenced ? 'bg-white border-primary-300 text-primary-700' : 'bg-yellow-100 border-yellow-400 text-yellow-800'
                   }`}
                   title={
                     mark.evidenced

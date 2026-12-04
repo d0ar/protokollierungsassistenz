@@ -16,11 +16,13 @@ verwenden diese Begriffe.
 | **Block** | Zusammenhängende Folge von Sätzen desselben TOP. Grundlage für Sprünge und Audio-Export. | |
 | **Zusammenfassung** | Vom LLM erzeugter (und ggf. von Hand bearbeiteter) Protokolltext zu einem TOP. Speichert den Fingerabdruck seiner Eingabe. | Summary (im UI), Protokollentwurf |
 | **Fingerabdruck (Eingabe)** | Hash aus Prompt, TOP-Nummer/-Titel und den Sätzen mit Sprechernamen, aus denen eine Zusammenfassung erzeugt wurde. Weicht er vom aktuellen ab, ist die Zusammenfassung **veraltet**. | |
-| **Prompt pro TOP / Prompt Gesamtgespräch** | Die beiden bearbeitbaren System-Prompts; der zweite gilt, wenn keine TOPs angegeben wurden. | |
+| **Prompt pro TOP / Prompt Gesamtgespräch** | Die beiden bearbeitbaren System-Prompts eines Protokolltyps; der zweite gilt, wenn keine TOPs angegeben wurden. | |
+| **Protokolltyp** | Benannter Satz aus Beschreibung, Prompt pro TOP und Prompt Gesamtgespräch (z. B. „Ergebnisprotokoll“). „Standard“ gibt es immer. Jede Sitzung hat einen Protokolltyp; ein Wechsel macht ihre Zusammenfassungen **veraltet**. | Prompt-Vorlage, Template |
+| **Corporate Design** | Aussehen einer Installation: Name, Farben, Schriften, Logo, Favicon, Fuß und Word-Export aus `branding/<name>/theme.json`, gewählt über `BRANDING`. | Theme (im UI), Skin |
 | **Sprecher** | Von der Diarisierung erkannte Stimme innerhalb einer Sitzung (`SPEAKER_07`), optional mit Namen. | |
 | **Stimm-Fingerabdruck** | Embedding-Vektor eines Sprechers aus der PyAnnote-Diarisierung. Biometrisches Datum. | Embedding (im UI) |
 | **Sprecherprofil** | Sitzungsübergreifend gespeicherter Name plus bis zu 10 Stimm-Fingerabdrücke. Entsteht nur ausdrücklich. | |
 | **Hörprobe** | Kurzer Audioausschnitt (max. 8 s) eines Sprechers zum Erkennen der Stimme. | Ausschnitt (intern) |
 | **Hervorhebungsbegriffe** | Zentral gespeicherte Liste von Begriffen, die in Transkriptansichten markiert werden. | Keywords |
 | **Job** | Gespeicherte Hintergrundarbeit im Backend (Transkription, Zusammenfassung). Läuft in einer **Warteschlange** (GPU oder LLM) und übersteht Neustarts. | Task |
-| **Einstellungen** | Zentral gespeicherte Prompts und Hervorhebungsbegriffe (`./data/settings.json`). Darstellungsvorlieben (Spaltenbreiten, Ansicht Absätze/Sätze) gehören nicht dazu, sie liegen im Browser. | |
+| **Einstellungen** | Zentral gespeicherte Protokolltypen und Hervorhebungsbegriffe (`./data/settings.json`). Darstellungsvorlieben (Spaltenbreiten, Ansicht Absätze/Sätze) gehören nicht dazu, sie liegen im Browser. | |

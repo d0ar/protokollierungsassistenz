@@ -38,7 +38,8 @@ from sessions import (
     SessionStore,
     StateConflict,
 )
-from settings_store import SettingsError, SettingsStore, default_settings
+import branding
+from settings_store import STANDARD_TYPE_ID, ProtocolTypes, SettingsError, SettingsStore, default_settings
 from speakers import ProfileNotFound, ProfileStore
 from summaries import SummaryStore, prompt_hash
 from storage import data_dir
@@ -256,6 +257,7 @@ async def lifespan(app: FastAPI):
     logger.info(f"Data directory: {root}")
     app.state.sessions = SessionStore(root)
     app.state.settings = SettingsStore(root)
+    app.state.protocol_types = ProtocolTypes(app.state.settings)
     app.state.summaries = SummaryStore(app.state.sessions)
     app.state.profiles = ProfileStore(root)
     app.state.locks = LockManager()
@@ -433,6 +435,7 @@ class SummaryLine(BaseModel):
 
 class GenerateSummaryRequest(BaseModel):
     mode: str = "top"  # "top" | "generic"
+    protocol_type_id: Optional[str] = None  # requirement 24; default type if missing
     top_number: Optional[str] = None
     top_title: str
     lines: List[SummaryLine]
@@ -509,12 +512,21 @@ def health_check():
 
 def _settings_view() -> dict[str, Any]:
     store: SettingsStore = app.state.settings
+    types: ProtocolTypes = app.state.protocol_types
     current = store.get()
+    protocol_types = types.list()
     return {
         "settings": current,
         "defaults": default_settings(),
         "customized": store.is_customized(),
+        # requirement 24: protocol types (each with both prompts) and the default for new sessions
+        "protocol_types": protocol_types,
+        "default_type_id": types.default_id(),
         # compared with Summary.prompt_hash to flag "Prompt seit Erstellung geändert"
+        "type_prompt_hashes": {
+            t["id"]: {"top": prompt_hash(t["prompt_top"]), "generic": prompt_hash(t["prompt_generic"])}
+            for t in protocol_types
+        },
         "prompt_hashes": {"top": prompt_hash(current["prompt_top"]),
                           "generic": prompt_hash(current["prompt_generic"])},
         "llm_model": default_model(),
@@ -538,6 +550,65 @@ def put_settings(update: SettingsUpdate):
     except SettingsError as e:
         raise HTTPException(status_code=422, detail=str(e))
     return _settings_view()
+
+
+# ----- Protocol types (requirement 24) -----
+
+
+class ProtocolTypeCreate(BaseModel):
+    name: str
+    description: str = ""
+    copy_from: Optional[str] = None
+
+
+class ProtocolTypeUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    prompt_top: Optional[str] = None
+    prompt_generic: Optional[str] = None
+
+
+class DefaultTypeRequest(BaseModel):
+    id: str
+
+
+def _types_call(fn):
+    try:
+        fn()
+    except SettingsError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Protokolltyp nicht gefunden")
+    return _settings_view()
+
+
+@app.post("/api/protocol-types")
+def create_protocol_type(body: ProtocolTypeCreate):
+    created: dict[str, Any] = {}
+    view = _types_call(lambda: created.update(
+        app.state.protocol_types.create(body.name, body.description, body.copy_from)))
+    return {**view, "created_id": created.get("id")}
+
+
+@app.patch("/api/protocol-types/{type_id}")
+def update_protocol_type(type_id: str, body: ProtocolTypeUpdate):
+    changes = {k: v for k, v in body.model_dump().items() if v is not None}
+    return _types_call(lambda: app.state.protocol_types.update(type_id, changes))
+
+
+@app.delete("/api/protocol-types/{type_id}")
+def delete_protocol_type(type_id: str):
+    return _types_call(lambda: app.state.protocol_types.delete(type_id))
+
+
+@app.post("/api/protocol-types/standard/reset")
+def reset_standard_type():
+    return _types_call(lambda: app.state.protocol_types.reset_standard())
+
+
+@app.put("/api/protocol-types/default")
+def set_default_protocol_type(body: DefaultTypeRequest):
+    return _types_call(lambda: app.state.protocol_types.set_default(body.id))
 
 
 # ----- Sessions -----
@@ -839,8 +910,8 @@ def generate_top_summary(session_id: str, top_id: str, request: GenerateSummaryR
         raise HTTPException(status_code=422, detail="mode muss 'top' oder 'generic' sein")
     if not request.lines:
         raise HTTPException(status_code=400, detail="Diesem TOP sind keine Sätze zugeordnet")
-    settings = app.state.settings.get()
-    system_prompt = settings["prompt_top" if request.mode == "top" else "prompt_generic"]
+    protocol_type = app.state.protocol_types.get(request.protocol_type_id)
+    system_prompt = protocol_type["prompt_top" if request.mode == "top" else "prompt_generic"]
 
     current = _summaries().get(session_id, top_id)
     if current and current.get("status") == "generating" and current.get("job_id"):
@@ -856,6 +927,8 @@ def generate_top_summary(session_id: str, top_id: str, request: GenerateSummaryR
     entry = _summaries().start_generation(session_id, top_id, job.id, {
         "mode": request.mode,
         "prompt_hash": prompt_hash(system_prompt),
+        "protocol_type_id": protocol_type["id"],
+        "protocol_type_name": protocol_type["name"],
         "input_fingerprint": request.input_fingerprint,
         "top_number": request.top_number,
         "top_title": request.top_title,
@@ -978,17 +1051,21 @@ def export_protocol(session_id: str, fmt: str):
     meta, state, _ = _export_inputs(session_id)
     summaries = _summaries().all(session_id)
     title = meta.get("title") or "Sitzung"
+    # requirement 24: the protocol type names the document ("Standard" stays "Niederschrift")
+    ptype = app.state.protocol_types.get(state.get("protocolTypeId"))
+    doc_title = "Niederschrift" if ptype["id"] == STANDARD_TYPE_ID else ptype["name"]
     base = f"Protokoll_{exports.safe_filename((state.get('meta') or {}).get('committee') or title)}"
     if fmt == "md":
-        body = exports.protocol_markdown(title, state, summaries)
+        body = exports.protocol_markdown(title, state, summaries, doc_title)
         return Response(body, media_type="text/markdown; charset=utf-8", headers=_content_disposition(base + ".md"))
     if fmt == "txt":
-        body = exports.protocol_text(title, state, summaries)
+        body = exports.protocol_text(title, state, summaries, doc_title)
         return Response(body, media_type="text/plain; charset=utf-8", headers=_content_disposition(base + ".txt"))
     if fmt == "docx":
         tmp = Path(tempfile.mkdtemp(prefix="pa-docx-"))
         target = tmp / (base + ".docx")
-        exports.protocol_docx(title, state, summaries, target)
+        exports.protocol_docx(title, state, summaries, target, doc_title=doc_title,
+                              protocol_type=ptype["name"], style=branding.export_settings())
         return FileResponse(
             target, headers=_content_disposition(target.name),
             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",

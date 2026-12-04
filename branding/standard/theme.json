@@ -1,0 +1,23 @@
+{
+  "app_name": "Protokollierungsassistenz",
+  "favicon": "/logos/HPI_logo.svg",
+  "colors": {
+    "primary": "#2563EB",
+    "primary_dark": "#1D4ED8",
+    "accent": "#2563EB",
+    "surface": "#F9FAFB",
+    "header": "#FFFFFF",
+    "header_text": "#1F2937"
+  },
+  "footer": {
+    "logos": [
+      { "src": "/logos/logo_bmftr_de.png", "alt": "BMFTR Logo" },
+      { "src": "/logos/logo_aisc_150dpi.png", "alt": "AISC Logo" }
+    ],
+    "text": "Entwickelt am KI-Servicezentrum Berlin-Brandenburg"
+  },
+  "export": {
+    "heading_color": "#1F2937",
+    "body_font": "Arial"
+  }
+}

@@ -34,7 +34,7 @@ def fake_llm(monkeypatch):
     return calls, gate
 
 
-def generate(client, sid, top_id="t1", **extra):
+def generate(client, sid, top_id="t1", **extra):  # extra: overrides of the request body
     body = {"mode": "top", "top_number": "1", "top_title": "Genehmigung der Niederschrift",
             "lines": LINES, "input_fingerprint": "fp-1", **extra}
     r = client.post(f"/api/sessions/{sid}/summaries/{top_id}/generate", json=body)

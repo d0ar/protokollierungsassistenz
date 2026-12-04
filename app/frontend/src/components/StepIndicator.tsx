@@ -31,12 +31,12 @@ export default function StepIndicator({ current, enabled, onSelect }: StepIndica
             >
               <span
                 className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium ${
-                  done ? 'bg-green-500 text-white' : isCurrent ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-500'
+                  done ? 'bg-green-500 text-white' : isCurrent ? 'bg-primary-600 text-white' : 'bg-gray-200 text-gray-500'
                 }`}
               >
                 {done ? '✓' : i + 1}
               </span>
-              <span className={isCurrent ? 'text-blue-700 font-medium' : 'text-gray-600'}>{step.name}</span>
+              <span className={isCurrent ? 'text-primary-700 font-medium' : 'text-gray-600'}>{step.name}</span>
             </button>
             {i < STEPS.length - 1 && <span className="w-6 h-0.5 bg-gray-200" />}
           </div>

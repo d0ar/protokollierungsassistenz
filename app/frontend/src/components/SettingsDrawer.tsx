@@ -1,61 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { deleteProfile, listProfiles, mergeProfiles, renameProfile } from '../api';
 import { parseTerms } from '../lib/highlight';
+import { STATUS_TEXT, useDraft } from '../hooks/useDraft';
 import type { Settings, SettingsView, SpeakerProfile } from '../types';
+import ProtocolTypesSection from './ProtocolTypesSection';
 
 interface SettingsDrawerProps {
   open: boolean;
   onClose: () => void;
   view: SettingsView | null;
   update: (changes: Partial<Settings> & { reset?: (keyof Settings)[] }) => Promise<SettingsView>;
+  /** replace the settings view after a protocol type change */
+  onView: (view: SettingsView) => void;
 }
 
-type SaveState = 'idle' | 'pending' | 'saved' | 'error';
-
-/** Debounced autosave of one text setting. */
-function useDraft(serverValue: string, save: (v: string) => Promise<unknown>) {
-  const [draft, setDraft] = useState(serverValue);
-  const [status, setStatus] = useState<SaveState>('idle');
-  const timer = useRef<number | null>(null);
-  const dirty = useRef(false);
-  // once edited in this drawer session, the draft is the source of truth: the server
-  // normalizes (e.g. drops an empty last line) and must not overwrite while typing
-  const touched = useRef(false);
-  useEffect(() => {
-    if (!dirty.current && !touched.current) setDraft(serverValue);
-  }, [serverValue]);
-  const change = (v: string) => {
-    setDraft(v);
-    dirty.current = true;
-    touched.current = true;
-    setStatus('pending');
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(async () => {
-      try {
-        await save(v);
-        dirty.current = false;
-        setStatus('saved');
-      } catch {
-        setStatus('error');
-      }
-    }, 700);
-  };
-  const reset = (v: string) => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    dirty.current = false;
-    setDraft(v);
-  };
-  return { draft, change, status, reset };
-}
-
-const STATUS_TEXT: Record<SaveState, string> = {
-  idle: '',
-  pending: 'wird gespeichert …',
-  saved: '✓ gespeichert',
-  error: 'Speichern fehlgeschlagen',
-};
-
-export default function SettingsDrawer({ open, onClose, view, update }: SettingsDrawerProps) {
+export default function SettingsDrawer({ open, onClose, view, update, onView }: SettingsDrawerProps) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -82,7 +41,7 @@ export default function SettingsDrawer({ open, onClose, view, update }: Settings
         {!view ? (
           <p className="p-6 text-sm text-gray-500">Einstellungen werden geladen …</p>
         ) : (
-          open && <SettingsContent view={view} update={update} />
+          open && <SettingsContent view={view} update={update} onView={onView} />
         )}
         <div className="px-6 py-3 border-t border-gray-200 bg-gray-50 text-xs text-gray-500">
           Einstellungen gelten für alle, die diese Instanz nutzen, und werden sofort gespeichert.
@@ -92,15 +51,16 @@ export default function SettingsDrawer({ open, onClose, view, update }: Settings
   );
 }
 
-function SettingsContent({ view, update }: { view: SettingsView; update: SettingsDrawerProps['update'] }) {
-  const promptTop = useDraft(view.settings.prompt_top, (v) => update({ prompt_top: v }));
-  const promptGeneric = useDraft(view.settings.prompt_generic, (v) => update({ prompt_generic: v }));
+function SettingsContent({
+  view,
+  update,
+  onView,
+}: {
+  view: SettingsView;
+  update: SettingsDrawerProps['update'];
+  onView: (view: SettingsView) => void;
+}) {
   const terms = useDraft(view.settings.highlight_terms.join('\n'), (v) => update({ highlight_terms: parseTerms(v) }));
-
-  const resetPrompt = async (key: 'prompt_top' | 'prompt_generic', draft: ReturnType<typeof useDraft>) => {
-    const v = await update({ reset: [key] });
-    draft.reset(v.settings[key]);
-  };
 
   return (
     <div className="flex-1 overflow-y-auto p-6 space-y-8">
@@ -111,20 +71,7 @@ function SettingsContent({ view, update }: { view: SettingsView; update: Setting
         </p>
       </section>
 
-      <PromptEditor
-        title="Prompt pro TOP"
-        hint="Wird für jeden Tagesordnungspunkt verwendet. „Neu generieren“ nutzt immer den hier stehenden Prompt."
-        draft={promptTop}
-        customized={view.settings.prompt_top !== view.defaults.prompt_top}
-        onReset={() => resetPrompt('prompt_top', promptTop)}
-      />
-      <PromptEditor
-        title="Prompt für das gesamte Gespräch"
-        hint="Wird verwendet, wenn ohne Tagesordnung zusammengefasst wird."
-        draft={promptGeneric}
-        customized={view.settings.prompt_generic !== view.defaults.prompt_generic}
-        onReset={() => resetPrompt('prompt_generic', promptGeneric)}
-      />
+      <ProtocolTypesSection view={view} onView={onView} />
 
       <section>
         <div className="flex items-center justify-between">
@@ -140,7 +87,7 @@ function SettingsContent({ view, update }: { view: SettingsView; update: Setting
           onChange={(e) => terms.change(e.target.value)}
           rows={8}
           placeholder={'Haushalt\nBebauungsplan\nFrau Müller'}
-          className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono"
+          className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none font-mono"
           aria-label="Hervorhebungsbegriffe"
         />
         <p className="text-xs text-gray-500">{parseTerms(terms.draft).length} Begriffe</p>
@@ -148,36 +95,6 @@ function SettingsContent({ view, update }: { view: SettingsView; update: Setting
 
       <ProfilesSection />
     </div>
-  );
-}
-
-function PromptEditor(props: {
-  title: string;
-  hint: string;
-  draft: ReturnType<typeof useDraft>;
-  customized: boolean;
-  onReset: () => void;
-}) {
-  return (
-    <section>
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-gray-800">{props.title}</h3>
-        <span className="text-xs text-gray-500">{STATUS_TEXT[props.draft.status]}</span>
-        {props.customized && (
-          <button onClick={props.onReset} className="text-xs text-blue-600 hover:underline ml-auto">
-            Standard wiederherstellen
-          </button>
-        )}
-      </div>
-      <p className="text-xs text-gray-500 mt-1 mb-2">{props.hint}</p>
-      <textarea
-        value={props.draft.draft}
-        onChange={(e) => props.draft.change(e.target.value)}
-        rows={12}
-        className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-        aria-label={props.title}
-      />
-    </section>
   );
 }
 
@@ -221,7 +138,7 @@ function ProfilesSection() {
               <span className="flex-1 min-w-0 truncate">{p.name}</span>
               <span className="text-xs text-gray-400 whitespace-nowrap">{p.sample_count} Proben</span>
               <button
-                className="text-xs text-blue-600 hover:underline"
+                className="text-xs text-primary-600 hover:underline"
                 onClick={() => {
                   const name = window.prompt('Neuer Name', p.name);
                   if (name?.trim()) void act(() => renameProfile(p.id, name));

@@ -1,8 +1,60 @@
 @import "tailwindcss";
 
+/*
+ * Corporate design (requirement 23): every brand-dependent value is a CSS variable.
+ * Defaults below are the "standard" design; src/lib/theme.ts overrides them from
+ * /branding/theme.json at startup. Shades are mixed from the base colors, so a theme
+ * only has to name a few colors.
+ */
+@theme inline {
+  --color-primary-50: color-mix(in oklab, var(--brand-primary) 7%, white);
+  --color-primary-100: color-mix(in oklab, var(--brand-primary) 14%, white);
+  --color-primary-200: color-mix(in oklab, var(--brand-primary) 28%, white);
+  --color-primary-300: color-mix(in oklab, var(--brand-primary) 45%, white);
+  --color-primary-400: color-mix(in oklab, var(--brand-primary) 70%, white);
+  --color-primary-500: color-mix(in oklab, var(--brand-primary) 88%, white);
+  --color-primary-600: var(--brand-primary);
+  --color-primary-700: var(--brand-primary-dark);
+  --color-primary-800: color-mix(in oklab, var(--brand-primary-dark) 80%, black);
+
+  --color-accent-50: color-mix(in oklab, var(--brand-accent) 8%, white);
+  --color-accent-100: color-mix(in oklab, var(--brand-accent) 16%, white);
+  --color-accent-500: var(--brand-accent);
+  --color-accent-600: var(--brand-accent);
+  --color-accent-700: color-mix(in oklab, var(--brand-accent) 80%, black);
+
+  --color-surface: var(--brand-surface);
+  --color-header: var(--brand-header);
+  --color-header-text: var(--brand-header-text);
+  --color-highlight: var(--brand-highlight);
+
+  --font-sans: var(--brand-font-body);
+  --font-heading: var(--brand-font-heading);
+}
+
+:root {
+  --brand-primary: #2563eb;
+  --brand-primary-dark: #1d4ed8;
+  --brand-accent: #2563eb;
+  --brand-surface: #f9fafb;
+  --brand-header: #ffffff;
+  --brand-header-text: #1f2937;
+  --brand-highlight: #fef3c7;
+  --brand-font-body: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --brand-font-heading: var(--brand-font-body);
+}
+
 body {
   margin: 0;
   min-height: 100vh;
+  background: var(--brand-surface);
+}
+
+h1,
+h2,
+h3,
+.font-heading {
+  font-family: var(--font-heading);
 }
 
 #root {

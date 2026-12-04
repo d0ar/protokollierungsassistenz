@@ -34,10 +34,14 @@ KI-Zusammenfassung pro TOP → **Export**.
   **Sprecherprofil** gespeichert und in späteren Sitzungen automatisch erkannt werden (biometrische Daten –
   siehe unten).
 - **Protokoll**: Zusammenfassungen erscheinen live, Status pro TOP, „Neu generieren“ nutzt immer den aktuellen
-  Prompt, die vorherige Fassung lässt sich wiederherstellen. Veraltete Zusammenfassungen (Prompt oder Zuordnung
-  geändert) werden markiert.
+  Prompt, die vorherige Fassung lässt sich wiederherstellen. Veraltete Zusammenfassungen (Prompt, Zuordnung
+  oder Protokolltyp geändert) werden markiert.
+- **Protokolltypen**: In den Einstellungen lassen sich mehrere benannte Typen (z. B. „Ergebnisprotokoll“) mit
+  eigenen Prompts anlegen; ausgewählt wird pro Sitzung oben auf der Protokollseite. „Standard“ ist immer da.
 - **Export**: Protokoll als Word, Markdown oder Text; **Audio pro TOP** als MP3 (nur die zugeordneten Abschnitte)
-  einzeln oder als ZIP.
+  einzeln oder als ZIP. Word nutzt das Corporate Design oder eine eigene Vorlage.
+- **Corporate Design**: Logo, Farben, Schriften, Name und Word-Vorlage kommen aus `branding/<name>/` und werden
+  über `BRANDING` in `.env` gewählt (siehe [Corporate Design](#corporate-design)).
 
 ### Datenschutz / Privacy
 
@@ -270,6 +274,20 @@ Sitzungen, Einstellungen und Sprecherprofile liegen in `./data` und bleiben dabe
 
 ---
 
+## Corporate Design
+
+Das Aussehen kommt aus einem Ordner unter `branding/`, gewählt in `.env`:
+
+```bash
+BRANDING=landkreis-oder-spree   # oder: standard (Voreinstellung)
+```
+
+Danach `docker compose up -d` (kein Neubau nötig). Mitgeliefert sind `standard` (bisheriges blaues Aussehen) und
+`landkreis-oder-spree`. Ein eigenes Design: Ordner kopieren, `theme.json` (Name, Farben, Schriften, Logo,
+Favicon, Fuß, Word-Export) und Dateien anpassen. Liegt dort eine `vorlage.docx`, füllt der Word-Export sie
+(Platzhalter `{{titel}}`, `{{gremium}}`, `{{datum}}`, `{{ort}}`, `{{protokolltyp}}`, `{{inhalt}}`); sonst baut er
+das Dokument im Design der `theme.json`. Details: [`branding/README.md`](branding/README.md).
+
 ## Denkmodus des Sprachmodells / LLM thinking mode
 
 Reasoning models such as Qwen3 "think" before answering. The thinking tokens count
@@ -362,7 +380,8 @@ protokollierungsassistenz/
 │       └── tests/            # pytest, no ML stack needed
 ├── scripts/
 │   ├── smoke-test-gpu.sh  # checks that transcription really runs on the GPU
-│   └── e2e/               # browser test of the whole workflow (Playwright)
+│   └── e2e/               # browser tests of the whole workflow (Playwright)
+├── branding/              # corporate designs (theme.json, logo, fonts, optional Word template)
 ├── docs/                  # ADRs, requirements, state schema
 ├── .github/workflows/     # tests + image builds
 └── docker-compose.yml     # local build and run (+ docker-compose.gpu.yml)
@@ -380,7 +399,7 @@ cd app/frontend && npm ci && npm run lint && npm run typecheck && npm test
 # GPU smoke test against the running stack
 scripts/smoke-test-gpu.sh path/to/recording.mp3
 
-# Browser tests (see the headers of scripts/e2e/browser_flow.py and features_17_21.py)
+# Browser tests (see the headers of scripts/e2e/browser_flow.py, features_17_21.py, features_23_24.py)
 ```
 
 ### Updating dependencies
@@ -451,7 +470,7 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml build    # GPU (C
 | `LLM_MODEL`          | Model name on that endpoint                         | -                           |
 | `LLM_API_KEY`        | LLM key (server-side only, from the secrets file)   | -                           |
 
-System prompts live in `app/backend/prompt_*.txt`. The API key is held server-side and is never sent to the browser.
+The shipped prompts (protocol type „Standard“) live in `app/backend/prompt_*.txt`. The API key is held server-side and is never sent to the browser.
 
 ### API Endpoints
 
@@ -469,7 +488,9 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 | `/api/sessions/{id}/jobs`                  | GET        | Jobs of the session                                      |
 | `/api/sessions/{id}/events`                | GET        | Server-Sent Events: job snapshots and streamed text      |
 | `/api/jobs/{id}` · `/api/jobs/{id}/cancel` | GET · POST | Job status · cancel                                      |
-| `/api/settings`                            | GET / PUT  | Prompts and highlight terms (central), prompt hashes     |
+| `/api/settings`                            | GET / PUT  | Prompts and highlight terms (central), protocol types, prompt hashes per type |
+| `/api/protocol-types` · `/{id}`            | POST · PATCH, DELETE | Create (optionally as copy) · rename / change prompts, delete |
+| `/api/protocol-types/default` · `/standard/reset` | PUT · POST | Default type for new sessions · restore the shipped Standard prompts |
 | `/api/sessions/{id}/extract-tops`          | POST       | Agenda (number + title), committee and date from the stored invitation |
 | `/api/sessions/{id}/summaries`             | GET        | Summaries per TOP-ID (incl. previous version, live text) |
 | `/api/sessions/{id}/summaries/{top}/generate` | POST    | Queue a (re)generation with the current prompt (streamed via `/events`) |
@@ -496,6 +517,7 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 | `SPEAKER_AUTO_THRESHOLD` / `SPEAKER_SUGGEST_THRESHOLD` | Cosine similarity for automatic naming / suggestion | `0.80` / `0.60` |
 | `LLM_CONTEXT_TOKENS`     | Context window for the automatic assignment (else read from `/v1/models`) | auto / `32768` |
 | `PUID` / `PGID`          | User the backend runs as (owner of `./data`)     | `1000`  |
+| `BRANDING`               | Folder under `branding/` mounted into frontend and backend (compose) | `standard` |
 
 ### Technology Stack
 

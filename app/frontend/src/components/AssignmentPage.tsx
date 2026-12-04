@@ -343,7 +343,7 @@ export default function AssignmentPage(props: AssignmentPageProps) {
       <button
         onClick={startGeneric}
         disabled={readOnly}
-        className="w-full px-2 py-1.5 text-xs bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg"
+        className="w-full px-2 py-1.5 text-xs bg-primary-50 hover:bg-primary-100 text-primary-700 border border-primary-200 rounded-lg"
       >
         Ohne Tagesordnung: gesamtes Gespräch zusammenfassen
       </button>
@@ -390,13 +390,13 @@ export default function AssignmentPage(props: AssignmentPageProps) {
             {assignedCount} / {sentences.length} Sätze zugeordnet
           </span>
           <div className="w-28 h-2 bg-gray-200 rounded-full overflow-hidden">
-            <div className="h-full bg-blue-500" style={{ width: `${(assignedCount / Math.max(1, sentences.length)) * 100}%` }} />
+            <div className="h-full bg-primary-500" style={{ width: `${(assignedCount / Math.max(1, sentences.length)) * 100}%` }} />
           </div>
         </div>
         <button
           onClick={props.onNext}
           disabled={assignedCount === 0}
-          className="px-4 py-1.5 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:bg-gray-200 disabled:text-gray-400"
+          className="px-4 py-1.5 text-sm rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:bg-gray-200 disabled:text-gray-400"
         >
           Weiter zum Protokoll →
         </button>

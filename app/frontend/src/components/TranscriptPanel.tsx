@@ -95,7 +95,7 @@ const TranscriptPanel = forwardRef<TranscriptPanelHandle, TranscriptPanelProps>(
               <button
                 key={m}
                 onClick={() => setMode(m)}
-                className={`px-2 py-1 ${mode === m ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-100'}`}
+                className={`px-2 py-1 ${mode === m ? 'bg-primary-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-100'}`}
                 aria-pressed={mode === m}
               >
                 {m === 'paragraphs' ? 'Absätze' : 'Sätze'}
@@ -124,7 +124,7 @@ const TranscriptPanel = forwardRef<TranscriptPanelHandle, TranscriptPanelProps>(
             {!follow && playing && (
               <button
                 onClick={() => setFollow(true)}
-                className="px-3 py-1 text-xs bg-blue-600 text-white rounded-full shadow hover:bg-blue-700"
+                className="px-3 py-1 text-xs bg-primary-600 text-white rounded-full shadow hover:bg-primary-700"
               >
                 ▶ Wiedergabe folgen
               </button>

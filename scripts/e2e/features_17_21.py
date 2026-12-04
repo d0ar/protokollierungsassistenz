@@ -90,7 +90,9 @@ with sync_playwright() as p:
       a.get_by_role("menuitem", name="Gesamtes Transkript").click()
       text = a.evaluate("navigator.clipboard.readText()")
       step(f"copied full transcript: {len(text)} chars, starts {text[:60]!r}")
-      assert "TOP 1:" in text and "TOP 5:" in text
+      headings = set(re.findall(r"^TOP [\w.]+:", text, re.M))
+      step(f"TOP headings in the copy: {sorted(headings)}")
+      assert len(headings) >= 2 and not re.search(r"\[\d+:\d\d\]", text)  # no time stamps
 
       # unnamed speaker opens the drawer at that speaker (requirement 19)
       unnamed = a.get_by_test_id("transcript").get_by_role("button", name=re.compile(r"^SPEAKER_\d+:$")).first
@@ -129,6 +131,11 @@ with sync_playwright() as p:
       ctx_a.close()
       browser.close()
   finally:
+    # a still open page keeps the session lock alive with its heartbeat -> DELETE would be 423
+    try:
+      browser.close()
+    except Exception:
+      pass
     if sid:
       # a lock of a crashed page expires after 60 s
       for _ in range(15):
@@ -140,3 +147,5 @@ with sync_playwright() as p:
           if e.code != 423:
             raise
           time.sleep(5)
+      else:
+        raise RuntimeError(f"test session {sid} could not be deleted (still locked)")

@@ -37,7 +37,7 @@ export default function ReextractDialog({ oldTops, counts, result, onApply, onCl
           <button
             onClick={() => onApply(mapping)}
             disabled={result.items.length === 0}
-            className="px-4 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-40"
+            className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-40"
           >
             Übernehmen
           </button>

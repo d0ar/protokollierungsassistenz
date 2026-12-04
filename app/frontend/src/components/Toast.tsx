@@ -29,7 +29,7 @@ export function useToast() {
             setToast(null);
             toast.action!.run();
           }}
-          className="font-semibold text-blue-300 hover:text-blue-200"
+          className="font-semibold text-primary-300 hover:text-primary-200"
         >
           {toast.action.label}
         </button>

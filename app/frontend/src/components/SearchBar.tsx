@@ -10,7 +10,7 @@ export default function SearchBar({ search, onNavigate }: SearchBarProps) {
   const { query, setQuery, matches, index, next, prev } = search;
   const count = matches.length;
   return (
-    <div className="flex items-center gap-1 bg-white border border-gray-300 rounded-lg px-2 py-1 focus-within:ring-2 focus-within:ring-blue-500">
+    <div className="flex items-center gap-1 bg-white border border-gray-300 rounded-lg px-2 py-1 focus-within:ring-2 focus-within:ring-primary-500">
       <span className="text-gray-400 text-sm" aria-hidden>
         🔍
       </span>

@@ -138,7 +138,7 @@ export default function SplitColumns({ storageKey, columns, stackBelowPx, collap
                 onDoubleClick={() => setStored(defaults)}
                 className={`w-3 shrink-0 flex justify-center group ${isCollapsed ? '' : 'cursor-col-resize'}`}
               >
-                <div className="w-0.5 h-full rounded bg-gray-200 group-hover:bg-blue-400 transition-colors" />
+                <div className="w-0.5 h-full rounded bg-gray-200 group-hover:bg-primary-400 transition-colors" />
               </div>
             )}
           </Fragment>

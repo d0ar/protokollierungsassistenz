@@ -69,10 +69,10 @@ export default function AgendaPanel(props: AgendaPanelProps) {
               className={`group relative rounded-lg border-2 transition-colors ${
                 selected ? `${color.bg} ${color.border}` : 'border-transparent hover:bg-gray-50'
               } ${dragFrom === index ? 'opacity-40' : ''} ${
-                dropAt === index && dragFrom !== null ? 'before:absolute before:-top-1 before:inset-x-0 before:h-0.5 before:bg-blue-500' : ''
+                dropAt === index && dragFrom !== null ? 'before:absolute before:-top-1 before:inset-x-0 before:h-0.5 before:bg-primary-500' : ''
               } ${
                 dropAt === index + 1 && index === tops.length - 1 && dragFrom !== null
-                  ? 'after:absolute after:-bottom-1 after:inset-x-0 after:h-0.5 after:bg-blue-500'
+                  ? 'after:absolute after:-bottom-1 after:inset-x-0 after:h-0.5 after:bg-primary-500'
                   : ''
               }`}
             >
@@ -147,7 +147,7 @@ export default function AgendaPanel(props: AgendaPanelProps) {
                       {item.top.title}
                       <span className="text-gray-400"> · {item.sentenceIds.length} Sätze</span>
                     </span>
-                    <button onClick={() => props.onRestore(item.top.id)} disabled={readOnly} className="text-blue-600 hover:underline whitespace-nowrap disabled:opacity-40">
+                    <button onClick={() => props.onRestore(item.top.id)} disabled={readOnly} className="text-primary-600 hover:underline whitespace-nowrap disabled:opacity-40">
                       Wiederherstellen
                     </button>
                   </li>
@@ -209,7 +209,7 @@ function TopEditor({ top, onDone }: { top: Top; onDone: (patch: Partial<Omit<Top
         <button onClick={() => onDone(null)} className="px-2 py-0.5 text-xs text-gray-600 hover:bg-gray-100 rounded">
           Abbrechen
         </button>
-        <button onClick={save} className="px-2 py-0.5 text-xs bg-blue-600 text-white rounded hover:bg-blue-700">
+        <button onClick={save} className="px-2 py-0.5 text-xs bg-primary-600 text-white rounded hover:bg-primary-700">
           Übernehmen
         </button>
       </div>

@@ -124,6 +124,7 @@ export const listSummaries = (id: string) =>
 
 export interface GenerateRequest {
   mode: SummaryMode;
+  protocol_type_id?: string;
   top_number: string | null;
   top_title: string;
   lines: { speaker: string; text: string }[];
@@ -153,6 +154,24 @@ export const exportUrls = (id: string) => ({
 // ----- Settings -----
 
 export const getSettings = () => request<SettingsView>('/api/settings');
+
+// ----- Protocol types (requirement 24) -----
+
+export const createProtocolType = (body: { name: string; description?: string; copy_from?: string }) =>
+  request<SettingsView & { created_id: string }>('/api/protocol-types', json('POST', body));
+
+export const updateProtocolType = (
+  id: string,
+  body: Partial<{ name: string; description: string; prompt_top: string; prompt_generic: string }>,
+) => request<SettingsView>(`/api/protocol-types/${id}`, json('PATCH', body));
+
+export const deleteProtocolType = (id: string) =>
+  request<SettingsView>(`/api/protocol-types/${id}`, { method: 'DELETE' });
+
+export const resetStandardType = () => request<SettingsView>('/api/protocol-types/standard/reset', { method: 'POST' });
+
+export const setDefaultProtocolType = (id: string) =>
+  request<SettingsView>('/api/protocol-types/default', json('PUT', { id }));
 
 export const putSettings = (changes: Partial<Settings> & { reset?: (keyof Settings)[] }) =>
   request<SettingsView>('/api/settings', json('PUT', changes));
