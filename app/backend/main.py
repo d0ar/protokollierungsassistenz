@@ -30,6 +30,7 @@ from extract_tops import extract_tops_from_pdf
 from autoassign import ContextTooSmall, auto_assign
 from llm_client import chat_completion_full, context_tokens, default_model
 from locks import Client, LockManager, SessionLocked, client_ip, describe_device
+from model_holder import ModelHolder
 from jobs import ACTIVE_STATES, JobContext, JobManager
 from sessions import (
     AUDIO_EXTENSIONS,
@@ -74,7 +75,9 @@ def make_transcription_handler(app: FastAPI):
             from transcribe import transcribe_audio as transcribe_fn
         whisper_model = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
         batch_size = os.environ.get("WHISPER_BATCH_SIZE", "16")
-        result = transcribe_fn(str(audio_path), app.state.models, ctx.progress)
+        holder: ModelHolder = app.state.model_holder
+        with holder.use(on_load=lambda: ctx.progress(2, "Lade Modelle...")) as models:
+            result = transcribe_fn(str(audio_path), models, ctx.progress)
         ctx.check_cancelled()
 
         speakers = sorted({s["speaker"] for s in result.sentences})
@@ -261,20 +264,26 @@ async def lifespan(app: FastAPI):
     app.state.summaries = SummaryStore(app.state.sessions)
     app.state.profiles = ProfileStore(root)
     app.state.locks = LockManager()
-    app.state.models = None
     app.state.models_loaded = False
+    idle_seconds = float(os.environ.get("WHISPER_IDLE_UNLOAD_SECONDS", "300"))
 
     if os.environ.get("PA_SKIP_MODELS") == "1":
         logger.warning("PA_SKIP_MODELS=1: transcription models are not loaded")
+        app.state.model_holder = ModelHolder(lambda: None, lambda _m: None, idle_seconds)
         app.state.models_loaded = True
     else:
-        try:
-            from transcribe import load_models
+        from transcribe import load_models, unload_models
 
-            app.state.models = load_models()
+        holder = ModelHolder(load_models, unload_models, idle_seconds)
+        app.state.model_holder = holder
+        try:
+            # loaded once at startup so a broken GPU/model setup shows up in /health;
+            # freed again after idle_seconds without a transcription
+            holder.load()
             app.state.models_loaded = True
         except Exception as e:  # noqa: BLE001
             logger.error(f"Failed to load models: {e}", exc_info=True)
+        holder.start()
 
     jobs = JobManager(root, {"gpu": 1, "llm": LLM_CONCURRENCY})
     jobs.session_exists = app.state.sessions.exists
@@ -299,12 +308,7 @@ async def lifespan(app: FastAPI):
         logger.warning("Job still running at shutdown - exiting now, it will be re-queued on restart")
         logging.shutdown()
         os._exit(0)
-    if app.state.models is not None:
-        from transcribe import _cleanup_memory
-
-        device = app.state.models.device
-        app.state.models = None
-        _cleanup_memory(device)
+    app.state.model_holder.close()
 
 
 app = FastAPI(

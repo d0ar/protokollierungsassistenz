@@ -323,6 +323,11 @@ Check that transcription really runs on the GPU: `scripts/smoke-test-gpu.sh [aud
 
 If the GPU is shared with a local LLM and runs out of memory, lower `WHISPER_BATCH_SIZE` in `.env`.
 
+The transcription models are freed after `WHISPER_IDLE_UNLOAD_SECONDS` (default 300) without a
+transcription and loaded again for the next one (7–20 s). Measured on the RTX 5090 with
+`WHISPER_BATCH_SIZE=8`: 3.0 GB GPU memory while loaded and idle, 0.6 GB after freeing (CUDA runtime of
+the process), up to 7.8 GB during a transcription. `0` keeps them loaded.
+
 macOS does not support NVIDIA GPUs.
 
 ---
@@ -466,6 +471,7 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml build    # GPU (C
 | `WHISPER_DEVICE`     | Device for inference (`cuda`, `cpu`, `auto`)        | `auto`                      |
 | `WHISPER_BATCH_SIZE` | Batch size for transcription                        | `16`                        |
 | `WHISPER_LANGUAGE`   | Language code                                       | `de`                        |
+| `WHISPER_IDLE_UNLOAD_SECONDS` | Free the transcription models after this idle time (0 = keep loaded) | `300` |
 | `LLM_BASE_URL`       | External LLM endpoint (OpenAI-compatible)           | -                           |
 | `LLM_MODEL`          | Model name on that endpoint                         | -                           |
 | `LLM_API_KEY`        | LLM key (server-side only, from the secrets file)   | -                           |

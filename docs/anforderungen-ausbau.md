@@ -119,6 +119,10 @@ Testtranskription mit Zeitmessung). Strata belegt auf dem Testrechner ~24 GB VRA
 - **Export als DOCX und Markdown** zusätzlich zu `.txt`.
 - **Streaming bei Upload und Audioauslieferung** statt alles in den Speicher zu lesen.
 - **Automatische Tests**: Vitest (Frontend-Logik) und pytest (Backend), in der CI.
+- **Modelle nur bei Bedarf** (2026-12-06): Whisper, Alignment und PyAnnote werden nach 5 Minuten ohne
+  Transkription freigegeben (`WHISPER_IDLE_UNLOAD_SECONDS`, 0 = immer geladen) und für die nächste neu
+  geladen. Gemessen: Grafikspeicher im Leerlauf 3,0 → 0,6 GB, Arbeitsspeicher 1,16 → 1,04 GB, Neuladen
+  7–18 s, Spitze während der Transkription 7,8 GB (Batch 8).
 
 ## Umsetzung
 

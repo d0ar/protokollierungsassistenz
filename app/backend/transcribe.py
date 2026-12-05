@@ -11,6 +11,7 @@ Configuration via environment variables:
 - WHISPER_DEVICE: Device to use - cuda/cpu (default: auto-detect)
 - WHISPER_BATCH_SIZE: Batch size for transcription (default: 16)
 - WHISPER_LANGUAGE: Language code (default: de)
+- WHISPER_IDLE_UNLOAD_SECONDS: free the models after this idle time (default: 300, 0 = keep), see model_holder.py
 
 NOTE: For GPU support, you must set LD_LIBRARY_PATH before starting the server:
   export LD_LIBRARY_PATH=$(python -c "import nvidia.cudnn; print(nvidia.cudnn.__path__[0])")/lib:$LD_LIBRARY_PATH
@@ -142,6 +143,31 @@ def load_models() -> TranscriptionModels:
         diarize_pipeline=diarize_pipeline,
         device=device,
     )
+
+
+def unload_models(models: Optional[TranscriptionModels]) -> None:
+    """Frees the GPU and RAM held by the models (see model_holder.ModelHolder)."""
+    if models is None:
+        return
+    device = models.device
+    # CTranslate2 keeps its weights outside of torch; release them explicitly.
+    try:
+        models.whisper_model.model.model.unload_model()
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f"CTranslate2 unload_model not available: {e}")
+    models.whisper_model = None
+    models.align_model = None
+    models.align_metadata = None
+    models.diarize_pipeline = None
+    del models
+    _cleanup_memory(device)
+    # glibc keeps freed heap pages; hand them back to the system
+    try:
+        import ctypes
+
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _cleanup_memory(device: str) -> None:
