@@ -265,3 +265,30 @@ Nachweise auf dem Testrechner (dort läuft `BRANDING=landkreis-oder-spree`):
 | 24 | pytest (Typen-Verwaltung, Übernahme der bisherigen Prompts in „Standard“, Erzeugung mit Typ-Prompt, Export-Überschrift) + Vitest (veraltet bei Typwechsel) + Browser-Test: Typ in den Einstellungen angelegt, Wechsel auf der Protokollseite markiert 5 Zusammenfassungen veraltet, neu erzeugt mit dem Typ-Prompt, Word-Überschrift „E2E Ergebnisprotokoll: …“ |
 
 Regression unter dem neuen Design: `browser_flow.py` und `features_17_21.py` laufen vollständig durch.
+
+## Erweiterung (2026-12-07): Anforderungen 25, 27, 29
+
+### 25. Sprecher hinzufügen
+- Im Bearbeitungsmodus des Transkripts (siehe 29) bekommen markierte Sätze über „Sprecher ändern“ einen
+  vorhandenen oder einen **neuen Sprecher** (Name Pflicht, internes Label `MANUELL_01` …). Die Erkennung wird
+  nicht neu gestartet.
+- Neue und veränderte Sprecher lassen sich als Sprecherprofil speichern: der Stimm-Fingerabdruck wird aus den
+  Audiostellen ihrer *aktuellen* Sätze berechnet (nie die Mischstimme des ursprünglichen Labels). Beim Verlassen
+  des Bearbeitungsmodus rechnet ein kurzer GPU-Job die Fingerabdrücke geänderter Sprecher neu, damit die
+  Profil-Vorschläge stimmen. Unter etwa 10 s Sprechzeit gibt es einen Hinweis.
+
+### 27. Beim Anhören in die Zeile springen
+- Der offene Sprecher-Drawer macht rechts Platz, statt das Transkript zu verdecken (unter 1100 px Breite liegt er
+  weiter darüber).
+- „Ausschnitt anhören“ / „↻ anderer“ scrollt das Transkript zum Absatz und rahmt ihn ein; während der Wiedergabe
+  läuft die Satz-Hervorhebung mit.
+
+### 29. Bearbeiten im Transkript
+- Schalter „✎ Bearbeiten“ im Transkriptkopf, auf Zuordnungs- und Protokollseite. Im Modus markiert ein Klick Sätze
+  (auch einzelne Sätze im Absatz, Umschalt-Klick für Bereiche) statt TOPs zuzuordnen.
+- Text eines Satzes ändern, **Satz teilen** an der Schreibmarke (beide Teile behalten TOP und Sprecher, Zeiten
+  anteilig nach Textlänge geschätzt), **Satz löschen** (ausgeblendet, wiederherstellbar). Kein Zusammenführen,
+  keine Zeitstempel von Hand.
+- Das Original (`transcript.json`) bleibt unverändert; die Korrekturen liegen als Überlagerung im Arbeitsstand
+  und gelten überall (Anzeige, Suche, Kopieren, Zusammenfassung, automatische Zuordnung, Fingerabdruck). Geänderte
+  Sätze tragen ✎ (Original im Tooltip), „Original wiederherstellen“ pro Satz, ↶/↷ für alle Änderungen.

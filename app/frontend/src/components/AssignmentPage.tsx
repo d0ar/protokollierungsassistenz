@@ -350,7 +350,12 @@ export default function AssignmentPage(props: AssignmentPageProps) {
     ) : null;
 
   return (
-    <div className="h-full min-h-0 flex flex-col gap-3">
+    <div
+      className={`h-full min-h-0 flex flex-col gap-3 transition-[padding] duration-200 ${
+        // requirement 27: the open speaker drawer makes room instead of covering the transcript
+        drawerOpen ? 'min-[1100px]:pr-[30rem]' : ''
+      }`}
+    >
       <div className="flex items-center gap-3 flex-wrap">
         <p
           className="text-xs text-gray-500 mr-auto"
@@ -546,6 +551,8 @@ export default function AssignmentPage(props: AssignmentPageProps) {
         }
         onProfilesChanged={() => void loadSpeakers()}
         onError={(m) => toast({ text: m, duration: 6000 })}
+        onSample={(sid) => panel.current?.showSample(sid)}
+        onPlayback={(t) => panel.current?.externalPlayback(t)}
       />
     </div>
   );

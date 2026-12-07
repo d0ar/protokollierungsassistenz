@@ -17,7 +17,7 @@ const profiles: SpeakerProfile[] = [
   { id: 'p-schmidt', name: 'Herr Schmidt', sample_count: 1, created_at: 0, updated_at: 0, last_used_at: 0 },
 ];
 
-function setup(names: Record<string, string>) {
+function setup(names: Record<string, string>, onSample?: (sid: string) => void) {
   const onNameChange = vi.fn();
   render(
     <SpeakerDrawer
@@ -36,6 +36,7 @@ function setup(names: Record<string, string>) {
       onNameChange={onNameChange}
       onProfilesChanged={() => undefined}
       onError={() => undefined}
+      onSample={onSample}
     />,
   );
   return onNameChange;
@@ -74,5 +75,16 @@ describe('SpeakerDrawer: add to an existing profile', () => {
     fireEvent.click(screen.getByRole('checkbox'));
     expect(document.querySelector('[data-speaker="SPEAKER_02"]')).toBeNull();
     expect(document.querySelector('[data-speaker="SPEAKER_13"]')).not.toBeNull();
+  });
+});
+
+describe('SpeakerDrawer: jump to the sample (requirement 27)', () => {
+  it('reports the first sentence of the played turn', () => {
+    const onSample = vi.fn();
+    setup({}, onSample);
+    const row = document.querySelector('[data-speaker="SPEAKER_02"]') as HTMLElement;
+    const listen = Array.from(row.querySelectorAll('button')).find((b) => b.textContent?.includes('Ausschnitt anhören'))!;
+    fireEvent.click(listen);
+    expect(onSample).toHaveBeenCalledWith('s1');
   });
 });

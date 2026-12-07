@@ -16,6 +16,8 @@ export interface TranscriptViewProps {
   matches: SearchMatch[];
   currentMatch: SearchMatch | null;
   playingSentenceId: string | null;
+  /** the unit containing this sentence gets a frame (voice sample from the speaker drawer) */
+  framedSentenceId?: string | null;
   /** sentence ids of the clicked unit (one sentence or one paragraph), index of the unit */
   onUnitClick?: (sentenceIds: string[], unitIndex: number, e: MouseEvent) => void;
   onPlay?: (sentence: Sentence) => void;
@@ -98,6 +100,7 @@ const TranscriptView = forwardRef<HTMLDivElement, TranscriptViewProps>(function 
           })
           .join(',');
         const playingHere = playingSentenceId !== null && unit.sentences.some((s) => s.id === playingSentenceId);
+        const framed = !!props.framedSentenceId && unit.sentences.some((s) => s.id === props.framedSentenceId);
         const unitMarks = marks ? unit.sentences.map((s) => marks[s.id]) : [];
         const named = !!speakerNames[unit.speaker]?.trim();
         const signature = [
@@ -109,6 +112,7 @@ const TranscriptView = forwardRef<HTMLDivElement, TranscriptViewProps>(function 
           termsKey,
           displayName(unit.speaker, speakerNames),
           unit.showSpeaker ? 1 : 0,
+          framed ? 1 : 0,
         ].join('|');
         return (
           <Row
@@ -128,6 +132,7 @@ const TranscriptView = forwardRef<HTMLDivElement, TranscriptViewProps>(function 
             handlers={handlers}
             clickable={clickable}
             sentenceMode={mode === 'sentences'}
+            framed={framed}
           />
         );
       })}
@@ -151,6 +156,7 @@ interface RowProps {
   handlers: React.MutableRefObject<Pick<TranscriptViewProps, 'onUnitClick' | 'onPlay' | 'onSpeakerClick'>>;
   clickable: boolean;
   sentenceMode: boolean;
+  framed: boolean;
 }
 
 const Row = memo(
@@ -169,6 +175,7 @@ const Row = memo(
     handlers,
     clickable,
     sentenceMode,
+    framed,
   }: RowProps) {
     const distinct = new Set(assigned);
     const mixed = distinct.size > 1;
@@ -183,7 +190,9 @@ const Row = memo(
         onDoubleClick={() => handlers.current.onPlay?.(first)}
         className={`px-3 rounded border-l-4 transition-colors ${sentenceMode ? (unit.showSpeaker ? 'mt-2 py-1' : 'py-0.5') : 'py-2 mb-1'} ${
           clickable ? 'cursor-pointer' : ''
-        } ${rowColor ? `${rowColor.bg} ${rowColor.border}` : mixed ? 'border-gray-400 bg-white' : 'border-transparent hover:bg-gray-100'}`}
+        } ${rowColor ? `${rowColor.bg} ${rowColor.border}` : mixed ? 'border-gray-400 bg-white' : 'border-transparent hover:bg-gray-100'} ${
+          framed ? 'ring-2 ring-primary-500 ring-offset-1' : ''
+        }`}
       >
         {unit.showSpeaker &&
           (speakerNamed ? (

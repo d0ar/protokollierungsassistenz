@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { sentenceAt } from '../lib/transcript';
 import type { Sentence } from '../types';
@@ -11,6 +11,10 @@ export interface TranscriptPanelHandle {
   /** Scroll to a sentence; with remember=true a "back" chip returns to the old position. */
   jumpTo: (sentenceId: string, remember?: boolean) => void;
   playFrom: (time: number) => void;
+  /** a voice sample from the speaker drawer starts here: scroll to it and frame its paragraph (requirement 27) */
+  showSample: (sentenceId: string) => void;
+  /** playback position of another player (speaker drawer), null when it stops */
+  externalPlayback: (time: number | null) => void;
 }
 
 interface TranscriptPanelProps {
@@ -38,6 +42,8 @@ const TranscriptPanel = forwardRef<TranscriptPanelHandle, TranscriptPanelProps>(
   const [playing, setPlaying] = useState<string | null>(null);
   const [follow, setFollow] = useState(true);
   const [back, setBack] = useState<number | null>(null);
+  const [framed, setFramed] = useState<string | null>(null);
+  const unframe = useRef<number | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const player = useRef<AudioPlayerHandle>(null);
   const search = useTranscriptSearch(sentences);
@@ -56,9 +62,27 @@ const TranscriptPanel = forwardRef<TranscriptPanelHandle, TranscriptPanelProps>(
         scrollToSid(sid);
       },
       playFrom: (t) => player.current?.playFrom(t),
+      showSample: (sid) => {
+        if (unframe.current !== null) window.clearTimeout(unframe.current);
+        setFramed(sid);
+        setFollow(true);
+        scrollToSid(sid);
+      },
+      externalPlayback: (t) => {
+        if (t !== null) {
+          onTimeRef.current(t);
+          return;
+        }
+        setPlaying(null);
+        if (unframe.current !== null) window.clearTimeout(unframe.current);
+        unframe.current = window.setTimeout(() => setFramed(null), 1500);
+      },
     }),
     [scrollToSid],
   );
+  useEffect(() => () => {
+    if (unframe.current !== null) window.clearTimeout(unframe.current);
+  }, []);
 
   // current search hit into view
   const { currentMatch } = search;
@@ -78,6 +102,10 @@ const TranscriptPanel = forwardRef<TranscriptPanelHandle, TranscriptPanelProps>(
     },
     [sentences],
   );
+  const onTimeRef = useRef(onTime);
+  useLayoutEffect(() => {
+    onTimeRef.current = onTime;
+  });
 
   // follow playback
   useEffect(() => {
@@ -142,6 +170,7 @@ const TranscriptPanel = forwardRef<TranscriptPanelHandle, TranscriptPanelProps>(
           matches={search.matches}
           currentMatch={search.currentMatch}
           playingSentenceId={playing}
+          framedSentenceId={framed}
           onUnitClick={props.onUnitClick ? (ids, idx, e) => props.onUnitClick!(ids, idx, e, mode) : undefined}
           onPlay={(s) => {
             setFollow(true);

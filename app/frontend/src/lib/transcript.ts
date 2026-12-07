@@ -89,7 +89,7 @@ export interface SpeakerStat {
   seconds: number;
   turns: number;
   /** speaker turns (paragraphs), longest first: candidates for a voice sample */
-  samples: { start: number; end: number; text: string }[];
+  samples: { start: number; end: number; text: string; sentenceId: string }[];
 }
 
 export const SAMPLE_SECONDS = 8;
@@ -109,6 +109,7 @@ export function speakerStats(sentences: Sentence[]): SpeakerStat[] {
       start: p.start,
       end: Math.min(p.end, p.start + SAMPLE_SECONDS),
       text: p.sentences.map((s) => s.text).join(' '),
+      sentenceId: p.sentences[0]!.id,
     });
   }
   for (const st of stats.values()) {

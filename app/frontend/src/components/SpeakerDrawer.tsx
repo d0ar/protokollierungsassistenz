@@ -21,6 +21,10 @@ interface SpeakerDrawerProps {
   /** scroll to and highlight this speaker (click on an unnamed speaker in the transcript) */
   focus?: { speaker: string; nonce: number } | null;
   readOnly?: boolean;
+  /** a voice sample starts: show its place in the transcript (requirement 27) */
+  onSample?: (sentenceId: string) => void;
+  /** playback position of the sample, null when it stops (requirement 27) */
+  onPlayback?: (time: number | null) => void;
 }
 
 /**
@@ -76,6 +80,7 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
     const sample = st?.samples[index];
     if (!sample) return;
     setPlaying(speaker);
+    props.onSample?.(sample.sentenceId);
     player.current?.playSegment(sample.start, sample.end);
   };
 
@@ -119,7 +124,16 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
         </button>
       </div>
       <div className="px-5 py-2 border-b border-gray-100 bg-gray-50">
-        <AudioPlayer ref={player} src={props.audioSrc} compact onSegmentEnd={() => setPlaying(null)} />
+        <AudioPlayer
+          ref={player}
+          src={props.audioSrc}
+          compact
+          onTimeUpdate={(t) => props.onPlayback?.(t)}
+          onSegmentEnd={() => {
+            setPlaying(null);
+            props.onPlayback?.(null);
+          }}
+        />
       </div>
       <div ref={list} className="flex-1 overflow-y-auto divide-y divide-gray-100">
         {stats.filter((st) => !onlyUnnamed || !speakerNames[st.speaker]?.trim()).map((st) => {
