@@ -19,8 +19,10 @@ verwenden diese Begriffe.
 | **Prompt pro TOP / Prompt Gesamtgespräch** | Die beiden bearbeitbaren System-Prompts eines Protokolltyps; der zweite gilt, wenn keine TOPs angegeben wurden. | |
 | **Protokolltyp** | Benannter Satz aus Beschreibung, Prompt pro TOP und Prompt Gesamtgespräch (z. B. „Ergebnisprotokoll“). „Standard“ gibt es immer. Jede Sitzung hat einen Protokolltyp; ein Wechsel macht ihre Zusammenfassungen **veraltet**. | Prompt-Vorlage, Template |
 | **Corporate Design** | Aussehen einer Installation: Name, Farben, Schriften, Logo, Favicon, Fuß und Word-Export aus `branding/<name>/theme.json`, gewählt über `BRANDING`. | Theme (im UI), Skin |
-| **Sprecher** | Von der Diarisierung erkannte Stimme innerhalb einer Sitzung (`SPEAKER_07`), optional mit Namen. | |
-| **Stimm-Fingerabdruck** | Embedding-Vektor eines Sprechers aus der PyAnnote-Diarisierung. Biometrisches Datum. | Embedding (im UI) |
+| **Sprecher** | Von der Diarisierung erkannte Stimme innerhalb einer Sitzung (`SPEAKER_07`) oder von Hand angelegt (`MANUELL_01`), optional mit Namen. | |
+| **Korrektur** | Von Hand geänderter Satz: anderer Sprecher, anderer Text, geteilt oder gelöscht. Liegt als Überlagerung im Arbeitsstand; das Transkript selbst bleibt das Original der Transkription. | Bearbeitetes Transkript (als eigene Datei) |
+| **Bearbeitungsmodus** | Zustand der Transkriptansicht, in dem ein Klick Sätze markiert (statt sie einem TOP zuzuordnen) und Korrekturen möglich sind. | Editiermodus |
+| **Stimm-Fingerabdruck** | Embedding-Vektor eines Sprechers aus der PyAnnote-Diarisierung, nach Korrekturen aus den aktuellen Sätzen des Sprechers neu berechnet. Biometrisches Datum. | Embedding (im UI) |
 | **Sprecherprofil** | Sitzungsübergreifend gespeicherter Name plus bis zu 10 Stimm-Fingerabdrücke. Entsteht nur ausdrücklich. | |
 | **Hörprobe** | Kurzer Audioausschnitt (max. 8 s) eines Sprechers zum Erkennen der Stimme. | Ausschnitt (intern) |
 | **Hervorhebungsbegriffe** | Zentral gespeicherte Liste von Begriffen, die in Transkriptansichten markiert werden. | Keywords |

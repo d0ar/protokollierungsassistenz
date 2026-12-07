@@ -121,6 +121,21 @@ export function useWorkState(sessionId: string | null, readOnly = false) {
     await flush();
   }, [flush]);
 
+  /** Wait until every change is stored (also one already being saved); false on conflict/error. */
+  const settle = useCallback(async () => {
+    for (let i = 0; i < 100; i++) {
+      if (conflict.current) return false;
+      if (!dirty.current && !saving.current) return true;
+      if (dirty.current && !saving.current) {
+        if (timer.current !== null) window.clearTimeout(timer.current);
+        await flush();
+      } else {
+        await new Promise((r) => window.setTimeout(r, 100));
+      }
+    }
+    return false;
+  }, [flush]);
+
   // save immediately when the page is hidden / closed
   useEffect(() => {
     const onHide = () => {
@@ -137,5 +152,5 @@ export function useWorkState(sessionId: string | null, readOnly = false) {
     };
   }, [flush]);
 
-  return { state, setState, saveStatus: status, getState, flush: flushNow, reload };
+  return { state, setState, saveStatus: status, getState, flush: flushNow, settle, reload };
 }

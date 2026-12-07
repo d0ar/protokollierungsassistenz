@@ -1,14 +1,14 @@
 /**
- * Undo/redo for the assignment page (requirement 21). Only the agenda-related part of
- * the working state is restored; speaker names and protocol metadata are not part of
- * the history.
+ * Undo/redo (requirement 21). Only the agenda-related part of the working state and the
+ * transcript corrections (requirements 25/29) are restored; speaker names and protocol
+ * metadata are not part of the history.
  */
 
 import type { WorkState } from '../types';
 
 export const MAX_HISTORY = 100;
 
-const UNDOABLE = ['tops', 'trash', 'assignments', 'invitationTops', 'mode', 'autoAssign'] as const;
+const UNDOABLE = ['tops', 'trash', 'assignments', 'invitationTops', 'mode', 'autoAssign', 'transcriptEdits'] as const;
 export type UndoablePart = Pick<WorkState, (typeof UNDOABLE)[number]>;
 
 export interface HistoryEntry {

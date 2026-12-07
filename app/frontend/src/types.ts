@@ -10,6 +10,22 @@ export interface Sentence {
   text: string;
   start: number;
   end: number;
+  /** corrected sentence (requirements 25/29): the sentence as transcribed */
+  original?: { text: string; speaker: string };
+  /** deleted by hand; only present in the edit-mode view */
+  deleted?: boolean;
+}
+
+/** One part of a corrected sentence (state.transcriptEdits, see lib/edits.ts). */
+export interface SentencePart {
+  id: string;
+  text: string;
+  /** missing: the speaker of the original sentence */
+  speaker?: string;
+  deleted?: boolean;
+  /** only for split parts: estimated times */
+  start?: number;
+  end?: number;
 }
 
 export type JobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
@@ -17,7 +33,7 @@ export type JobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancell
 export interface Job {
   id: string;
   session_id: string;
-  kind: 'transcribe' | 'summarize' | 'extract_agenda' | 'auto_assign';
+  kind: 'transcribe' | 'summarize' | 'extract_agenda' | 'auto_assign' | 'speaker_embeddings';
   params: Record<string, unknown>;
   status: JobStatus;
   progress: number;
@@ -163,6 +179,8 @@ export interface SpeakerMatch {
 
 export interface SessionSpeaker {
   has_embedding: boolean;
+  /** sentences changed by hand, the voice fingerprint is being recomputed (requirement 25) */
+  pending?: boolean;
   linked_profile: SpeakerProfile | null;
   match: SpeakerMatch | null;
 }
@@ -206,6 +224,8 @@ export interface WorkState {
   autoAssign?: AppliedAutoAssign | null;
   /** protocol type of this session (requirement 24); default type if missing */
   protocolTypeId?: string;
+  /** corrections of the transcript: original sentence id -> its parts (requirements 25/29) */
+  transcriptEdits?: Record<string, SentencePart[]>;
   ui: { speakerOverlaySeen?: boolean };
 }
 

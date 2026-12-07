@@ -1,4 +1,4 @@
-import { forwardRef, memo, useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react';
+import { forwardRef, memo, useLayoutEffect, useMemo, useRef, type MouseEvent, type ReactNode } from 'react';
 import { segmentText, termRanges, type Range, type SearchMatch } from '../lib/highlight';
 import { displayName, formatTime, toParagraphs, topColor } from '../lib/transcript';
 import type { Sentence } from '../types';
@@ -26,6 +26,27 @@ export interface TranscriptViewProps {
   /** markers of automatically set TOP boundaries: sentence id -> label (requirement 17) */
   boundaryMarks?: Record<string, { label: string; evidenced: boolean }>;
   emptyText?: string;
+  /** edit mode (requirements 25/29): clicks select sentences instead of assigning TOPs */
+  editing?: TranscriptEditing;
+}
+
+export interface TranscriptEditing {
+  selected: ReadonlySet<string>;
+  editingId: string | null;
+  /** click on a sentence (one id) or on a speaker label (all sentences of the row) */
+  onSelect: (sentenceIds: string[], e: MouseEvent) => void;
+  onStartEdit: (sentenceId: string) => void;
+  renderEditor: (sentence: Sentence) => ReactNode;
+}
+
+/** Changed by hand (text, speaker or split), for the ✎ marker. */
+function editNote(s: Sentence): string | null {
+  const o = s.original;
+  if (!o || (o.text === s.text && o.speaker === s.speaker)) return null;
+  const parts = [];
+  if (o.speaker !== s.speaker) parts.push(`Sprecher ursprünglich ${o.speaker}`);
+  if (o.text !== s.text) parts.push(`Original: „${o.text}“`);
+  return `Von Hand bearbeitet – ${parts.join(' · ')}`;
 }
 
 interface Unit {
@@ -71,10 +92,16 @@ const TranscriptView = forwardRef<HTMLDivElement, TranscriptViewProps>(function 
   }, [matches]);
 
   // handlers via ref so memoized rows need not re-render when the parent re-creates them
-  const handlers = useRef({ onUnitClick: props.onUnitClick, onPlay: props.onPlay, onSpeakerClick: props.onSpeakerClick });
-  useLayoutEffect(() => {
-    handlers.current = { onUnitClick: props.onUnitClick, onPlay: props.onPlay, onSpeakerClick: props.onSpeakerClick };
+  const handlers = useRef<Handlers>({
+    onUnitClick: props.onUnitClick,
+    onPlay: props.onPlay,
+    onSpeakerClick: props.onSpeakerClick,
+    editing: props.editing,
   });
+  useLayoutEffect(() => {
+    handlers.current = { onUnitClick: props.onUnitClick, onPlay: props.onPlay, onSpeakerClick: props.onSpeakerClick, editing: props.editing };
+  });
+  const editing = props.editing;
   const marks = props.boundaryMarks;
   const clickable = !!props.onUnitClick;
   const termsKey = highlightTerms.join('\u0000');
@@ -113,6 +140,11 @@ const TranscriptView = forwardRef<HTMLDivElement, TranscriptViewProps>(function 
           displayName(unit.speaker, speakerNames),
           unit.showSpeaker ? 1 : 0,
           framed ? 1 : 0,
+          editing
+            ? `E${unit.sentences.map((s) => (editing.selected.has(s.id) ? 1 : 0)).join('')}:${
+                unit.sentences.some((s) => s.id === editing.editingId) ? editing.editingId : ''
+              }`
+            : '',
         ].join('|');
         return (
           <Row
@@ -133,6 +165,10 @@ const TranscriptView = forwardRef<HTMLDivElement, TranscriptViewProps>(function 
             clickable={clickable}
             sentenceMode={mode === 'sentences'}
             framed={framed}
+            editMode={!!editing}
+            selectedIds={editing?.selected ?? null}
+            editingId={editing?.editingId ?? null}
+            renderEditor={editing?.renderEditor ?? null}
           />
         );
       })}
@@ -153,10 +189,25 @@ interface RowProps {
   matchesBySentence: Map<string, Range[]>;
   currentMatch: SearchMatch | null;
   playingSentenceId: string | null;
-  handlers: React.MutableRefObject<Pick<TranscriptViewProps, 'onUnitClick' | 'onPlay' | 'onSpeakerClick'>>;
+  handlers: React.MutableRefObject<Handlers>;
   clickable: boolean;
   sentenceMode: boolean;
   framed: boolean;
+  editMode: boolean;
+  /** not compared: the signature covers selection and editor */
+  selectedIds: ReadonlySet<string> | null;
+  editingId: string | null;
+  renderEditor: ((s: Sentence) => ReactNode) | null;
+}
+
+type Handlers = Pick<TranscriptViewProps, 'onUnitClick' | 'onPlay' | 'onSpeakerClick' | 'editing'>;
+
+/** Rows re-render only when their sentences (by identity) or their signature change. */
+function sameUnit(a: Unit, b: Unit): boolean {
+  if (a === b) return true;
+  if (a.key !== b.key || a.speaker !== b.speaker || a.showSpeaker !== b.showSpeaker) return false;
+  if (a.sentences.length !== b.sentences.length) return false;
+  return a.sentences.every((s, i) => s === b.sentences[i]);
 }
 
 const Row = memo(
@@ -176,6 +227,10 @@ const Row = memo(
     clickable,
     sentenceMode,
     framed,
+    editMode,
+    selectedIds,
+    editingId,
+    renderEditor,
   }: RowProps) {
     const distinct = new Set(assigned);
     const mixed = distinct.size > 1;
@@ -186,16 +241,29 @@ const Row = memo(
     return (
       <div
         data-sid={first.id}
-        onClick={(e) => handlers.current.onUnitClick?.(unit.sentences.map((s) => s.id), unitIndex, e)}
-        onDoubleClick={() => handlers.current.onPlay?.(first)}
+        onClick={(e) => {
+          if (!editMode) handlers.current.onUnitClick?.(unit.sentences.map((s) => s.id), unitIndex, e);
+        }}
+        onDoubleClick={() => {
+          if (!editMode) handlers.current.onPlay?.(first);
+        }}
         className={`px-3 rounded border-l-4 transition-colors ${sentenceMode ? (unit.showSpeaker ? 'mt-2 py-1' : 'py-0.5') : 'py-2 mb-1'} ${
-          clickable ? 'cursor-pointer' : ''
+          clickable && !editMode ? 'cursor-pointer' : ''
         } ${rowColor ? `${rowColor.bg} ${rowColor.border}` : mixed ? 'border-gray-400 bg-white' : 'border-transparent hover:bg-gray-100'} ${
           framed ? 'ring-2 ring-primary-500 ring-offset-1' : ''
         }`}
       >
         {unit.showSpeaker &&
-          (speakerNamed ? (
+          (editMode ? (
+            <button
+              type="button"
+              onClick={(e) => handlers.current.editing?.onSelect(unit.sentences.map((s) => s.id), e)}
+              className={`mr-1 hover:text-primary-700 hover:underline ${speakerNamed ? 'font-semibold text-gray-600' : 'italic text-gray-400'}`}
+              title="Alle Sätze dieser Zeile markieren"
+            >
+              {speakerLabel}:
+            </button>
+          ) : speakerNamed ? (
             <span className="font-semibold text-gray-600 mr-1">{speakerLabel}:</span>
           ) : (
             <button
@@ -222,13 +290,41 @@ const Row = memo(
             currentMatch?.sentenceId === s.id ? currentMatch.range : null,
           );
           const mark = marks[i];
+          if (editMode && renderEditor && editingId === s.id) {
+            return (
+              <span key={s.id} data-sid={s.id} className="block my-1" onClick={(e) => e.stopPropagation()}>
+                {renderEditor(s)}
+              </span>
+            );
+          }
+          const selected = editMode && !!selectedIds?.has(s.id);
+          const note = editNote(s);
           return (
             <span
               key={s.id}
               data-sid={s.id}
+              data-selected={selected || undefined}
+              onClick={
+                editMode
+                  ? (e) => {
+                      e.stopPropagation();
+                      handlers.current.editing?.onSelect([s.id], e);
+                    }
+                  : undefined
+              }
+              onDoubleClick={
+                editMode
+                  ? (e) => {
+                      e.stopPropagation();
+                      handlers.current.editing?.onStartEdit(s.id);
+                    }
+                  : undefined
+              }
               className={`${color ? `${color.bg} rounded px-0.5` : ''} ${
                 playingSentenceId === s.id ? 'ring-2 ring-accent-500 rounded bg-accent-50' : ''
-              }`}
+              } ${editMode ? 'cursor-pointer rounded hover:bg-primary-50' : ''} ${
+                selected ? 'bg-primary-100 ring-1 ring-primary-400' : ''
+              } ${s.deleted ? 'line-through text-gray-400' : ''}`}
             >
               {mark && (
                 <span
@@ -253,7 +349,12 @@ const Row = memo(
                 >
                   {seg.text}
                 </span>
-              ))}{' '}
+              ))}
+              {note && (
+                <span className="ml-0.5 text-[10px] text-gray-400 align-super" title={note} aria-label={note}>
+                  ✎
+                </span>
+              )}{' '}
             </span>
           );
         })}
@@ -266,7 +367,12 @@ const Row = memo(
       </div>
     );
   },
-  (a, b) => a.signature === b.signature && a.unit === b.unit && a.sentenceMode === b.sentenceMode && a.clickable === b.clickable,
+  (a, b) =>
+    a.signature === b.signature &&
+    sameUnit(a.unit, b.unit) &&
+    a.sentenceMode === b.sentenceMode &&
+    a.clickable === b.clickable &&
+    a.editMode === b.editMode,
 );
 
 export default TranscriptView;

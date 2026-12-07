@@ -27,12 +27,20 @@ KI-Zusammenfassung pro TOP → **Export**.
   Klick auf einen TOP springt zu seinen Abschnitten, Doppelklick spielt ab. Spaltenbreiten sind verschiebbar.
   ↶/↷ (Strg+Z / Strg+Y) machen Zuordnungen und TOP-Änderungen rückgängig; „Kopieren ▾“ kopiert das Transkript
   eines TOP oder das ganze Transkript.
+- **Transkript bearbeiten**: „✎ Bearbeiten“ im Transkriptkopf (Zuordnungs- und Protokollseite). Klick markiert
+  Sätze, auch einzelne innerhalb eines Absatzes (Umschalt-Klick: Bereich). Markierte Sätze bekommen einen
+  anderen oder einen **neuen Sprecher**, Doppelklick ändert den Text, „✂ Hier teilen“ trennt einen Satz an der
+  Schreibmarke, „Löschen“ blendet erfundene Sätze aus. Das Original bleibt erhalten (✎ zeigt es, „Original
+  wiederherstellen“), alles lässt sich mit ↶ zurücknehmen. Die Korrekturen gelten für Zusammenfassung, Kopie,
+  automatische Zuordnung und Export.
 - **Sperre**: Eine Sitzung bearbeitet immer nur ein Browserfenster; andere sehen sie schreibgeschützt (mit Gerät
   und Uhrzeit) und können die Bearbeitung übernehmen.
 - **Sprecher**: Seitenleiste mit Namen, Hörprobe pro Sprecher und Redezeit; unbenannte Sprecher sind markiert und
-  im Transkript anklickbar. Stimmen können als
+  im Transkript anklickbar. Die Seitenleiste schiebt das Transkript zur Seite; eine Hörprobe springt im
+  Transkript an ihre Stelle und rahmt sie ein, damit man aus dem Zusammenhang erkennt, wer spricht. Stimmen können als
   **Sprecherprofil** gespeichert und in späteren Sitzungen automatisch erkannt werden (biometrische Daten –
-  siehe unten).
+  siehe unten). Bei von Hand geänderten oder neuen Sprechern wird der Stimm-Fingerabdruck nach dem Bearbeiten
+  aus ihren aktuellen Sätzen neu berechnet (kurzer GPU-Job).
 - **Protokoll**: Zusammenfassungen erscheinen live, Status pro TOP, „Neu generieren“ nutzt immer den aktuellen
   Prompt, die vorherige Fassung lässt sich wiederherstellen. Veraltete Zusammenfassungen (Prompt, Zuordnung
   oder Protokolltyp geändert) werden markiert.
@@ -504,7 +512,8 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 | `/api/sessions/{id}/export/audio/{top}`    | GET        | MP3 of one TOP (assigned blocks, 64 kbit/s mono)         |
 | `/api/sessions/{id}/export/audio.zip`      | GET        | MP3s of all TOPs                                         |
 | `/api/sessions/{id}/export/protocol.{docx,md,txt}` | GET | Protocol                                                 |
-| `/api/sessions/{id}/speakers`              | GET        | Per speaker: linked profile and best profile match       |
+| `/api/sessions/{id}/speakers`              | GET        | Per speaker: linked profile, best profile match, `pending` while the fingerprint is recomputed |
+| `/api/sessions/{id}/speaker-embeddings`    | POST       | Recompute fingerprints of speakers changed by hand (GPU job; `job: null` if none) |
 | `/api/sessions/{id}/speakers/{spk}/profile` | POST / DELETE | Save speaker as / add to a profile · unlink           |
 | `/api/speaker-profiles` · `/{id}` · `/{id}/merge` | GET · PATCH, DELETE · POST | Profile management         |
 | `/api/sessions/{id}/agenda-extraction`     | GET        | Agenda extracted by the backend job after the upload (or null) |

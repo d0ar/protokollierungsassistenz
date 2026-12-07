@@ -190,6 +190,10 @@ export const saveSpeakerProfile = (
 export const unlinkSpeakerProfile = (id: string, speaker: string) =>
   request<{ unlinked: string }>(`/api/sessions/${id}/speakers/${speaker}/profile`, { method: 'DELETE' });
 
+/** Recompute the voice fingerprints of speakers changed by hand (requirement 25); job null if nothing to do. */
+export const startSpeakerEmbeddings = (id: string) =>
+  request<{ job: Job | null }>(`/api/sessions/${id}/speaker-embeddings`, { method: 'POST' });
+
 export const listProfiles = () => request<{ profiles: SpeakerProfile[] }>('/api/speaker-profiles');
 
 export const renameProfile = (profileId: string, name: string) =>

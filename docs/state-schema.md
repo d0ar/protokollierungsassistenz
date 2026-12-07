@@ -16,10 +16,18 @@ für das Backend undurchsichtig.
       "sentenceIds": ["s00012", …], "deletedAt": 1796250000 }
   ],
   "assignments": { "s00012": "t-…" },         // Satz -> TOP-ID                              [Backend: Export]
-  "speakerNames": { "SPEAKER_03": "Frau Müller" },
+  "speakerNames": { "SPEAKER_03": "Frau Müller", "MANUELL_01": "Herr Schulz" },
   "autoNamed": { "SPEAKER_03": "profile-id" }, // automatisch aus Sprecherprofil eingetragen
   "meta": { "committee": "…", "date": "03.11.2026", "location": "…" },   //         [Backend: Export]
   "invitationTops": [ { "number", "title" } ], // zuletzt extrahierte Tagesordnung
+  "transcriptEdits": {                        // Korrekturen (Anf. 25/29, ADR-0008)  [Backend: Export, Zuordnung, Fingerabdruck]
+    "s00012": [                               // ursprüngliche Satz-ID -> ihre Teile
+      { "id": "s00012", "text": "…", "start": 12.0, "end": 13.4 },        // erster Teil behält die ID
+      { "id": "s00012~1", "text": "…", "speaker": "MANUELL_01",           // weitere Teile nach dem Teilen
+        "start": 13.4, "end": 15.0 }
+    ],
+    "s00040": [ { "id": "s00040", "text": "…", "deleted": true } ]        // gelöscht (wiederherstellbar)
+  },
   "ui": { "speakerOverlaySeen": true }
 }
 ```

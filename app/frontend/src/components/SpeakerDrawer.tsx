@@ -4,6 +4,9 @@ import { formatDuration, speakerStats } from '../lib/transcript';
 import type { Sentence, SessionSpeaker, SpeakerProfile } from '../types';
 import AudioPlayer, { type AudioPlayerHandle } from './AudioPlayer';
 
+/** below this talk time a voice profile recognizes poorly (requirement 25) */
+const MIN_PROFILE_SECONDS = 10;
+
 interface SpeakerDrawerProps {
   open: boolean;
   onClose: () => void;
@@ -227,7 +230,17 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
                         </button>
                       </div>
                     )}
-                    {info?.has_embedding && (
+                    {info?.pending && (
+                      <div className="text-gray-500" title="Die Sätze dieses Sprechers wurden von Hand geändert">
+                        ⏳ Stimm-Fingerabdruck wird aus den geänderten Sätzen neu berechnet …
+                      </div>
+                    )}
+                    {info?.has_embedding && !info.pending && st.seconds < MIN_PROFILE_SECONDS && (
+                      <div className="text-amber-700">
+                        Nur {Math.round(st.seconds)} s Sprechzeit – die Wiedererkennung aus einem Profil wird unsicher sein.
+                      </div>
+                    )}
+                    {info?.has_embedding && !info.pending && (
                       <ProfileSave
                         disabled={readOnly || busy === st.speaker}
                         name={name}

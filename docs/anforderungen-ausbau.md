@@ -292,3 +292,15 @@ Regression unter dem neuen Design: `browser_flow.py` und `features_17_21.py` lau
 - Das Original (`transcript.json`) bleibt unverändert; die Korrekturen liegen als Überlagerung im Arbeitsstand
   und gelten überall (Anzeige, Suche, Kopieren, Zusammenfassung, automatische Zuordnung, Fingerabdruck). Geänderte
   Sätze tragen ✎ (Original im Tooltip), „Original wiederherstellen“ pro Satz, ↶/↷ für alle Änderungen.
+
+### Stand der Umsetzung 25, 27, 29 (2026-12-07)
+
+Nachweise auf dem Testrechner (RTX 5090, `features_25_29.py` mit einem 10-Minuten-Ausschnitt einer echten Sitzung):
+
+| # | Nachweis |
+|---|---|
+| 25 | Vitest (Sprecher ändern, `MANUELL_01` anlegen) + pytest (Fingerabdruck nur für geänderte Sprecher neu, Profil erst danach, Wiedererkennung in der Folgesitzung) + Browser-Test: Satz bekommt neuen Sprecher, Job rechnet `MANUELL_01`, `SPEAKER_00`, `SPEAKER_01` in ca. 1 s neu, „Als Profil speichern“ wird freigegeben, Hinweis bei 1 s Sprechzeit. Messung: aus den Sätzen berechneter Fingerabdruck vs. Diarisierung Kosinus 0,99 (fremde Sprecher ≈ 0,2) |
+| 27 | Vitest (Hörprobe meldet ihren Satz) + Browser-Test: Transkript endet links vom Drawer, Hörprobe eines Sprechers scrollt seinen Absatz ins Bild und rahmt ihn ein |
+| 29 | Vitest (Überlagerung, Teilen mit Zeitschätzung, Löschen, Original, Rückgängig; Bedienung im Modus) + pytest (automatische Zuordnung liest korrigierten Text) + Browser-Test: Text ändern mit ✎, Satz teilen, löschen, ↶/↷, auf der Protokollseite ändern und mit ↶ zurück |
+
+Regression: `features_17_21.py` läuft vollständig durch, Backend-Tests im GPU-Image 81/81.

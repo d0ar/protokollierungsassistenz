@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { extractSessionTops, getSessionSpeakers, listProfiles, uploadInvitation } from '../api';
+import { extractSessionTops, getSessionSpeakers, listProfiles, startSpeakerEmbeddings, uploadInvitation } from '../api';
+import type { EditOp } from '../lib/edits';
 import type { RecordState } from '../App';
 import * as agenda from '../lib/agenda';
 import { autoAssignCounts, dropTouchedBoundaries, type AutoMode } from '../lib/autoassign';
@@ -13,6 +14,7 @@ import Modal from './Modal';
 import ReextractDialog from './ReextractDialog';
 import SpeakerDrawer from './SpeakerDrawer';
 import SplitColumns from './SplitColumns';
+import type { SpeakerOption } from './TranscriptEditTools';
 import type { ToastMessage } from './Toast';
 import TranscriptPanel, { type TranscriptPanelHandle } from './TranscriptPanel';
 import type { TranscriptMode } from './TranscriptView';
@@ -37,6 +39,13 @@ interface AssignmentPageProps {
   toast: (t: ToastMessage) => void;
   onSessionChanged: (s: Session) => void;
   onNext: () => void;
+  /** requirements 25/29: transcript including deleted sentences, speakers, corrections */
+  editSentences: Sentence[];
+  speakerOptions: SpeakerOption[];
+  onEditOp: (op: EditOp) => void;
+  onEditModeChange: (on: boolean) => Promise<void> | void;
+  /** changes when a recomputation of voice fingerprints ends: reload the speaker matches */
+  speakersRefresh: string;
 }
 
 export default function AssignmentPage(props: AssignmentPageProps) {
@@ -66,10 +75,14 @@ export default function AssignmentPage(props: AssignmentPageProps) {
   const selectedTop = state.tops.find((t) => t.id === selected) ?? null;
   const topIndex = useMemo(() => Object.fromEntries(state.tops.map((t, i) => [t.id, i])), [state.tops]);
   const counts = useMemo(() => {
+    // over the corrected transcript: deleted sentences and stale ids do not count
     const c: Record<string, number> = {};
-    for (const tid of Object.values(state.assignments)) c[tid] = (c[tid] ?? 0) + 1;
+    for (const s of sentences) {
+      const tid = state.assignments[s.id];
+      if (tid) c[tid] = (c[tid] ?? 0) + 1;
+    }
     return c;
-  }, [state.assignments]);
+  }, [sentences, state.assignments]);
   const assignedCount = useMemo(
     () => sentences.filter((s) => state.assignments[s.id] && topIndex[state.assignments[s.id]!] !== undefined).length,
     [sentences, state.assignments, topIndex],
@@ -88,11 +101,22 @@ export default function AssignmentPage(props: AssignmentPageProps) {
     }
   }, [session.id]);
 
+  const sentencesRef = useRef(sentences);
+  useLayoutEffect(() => {
+    sentencesRef.current = sentences;
+  });
   const autoApplied = useRef(false);
+  const recomputeAsked = useRef(false);
   useEffect(() => {
     void loadSpeakers().then((sp) => {
       if (autoApplied.current) return;
       autoApplied.current = true;
+      const sentences = sentencesRef.current;
+      // speakers changed by hand without a recomputed fingerprint (e.g. the tab was closed in edit mode)
+      if (!readOnly && !recomputeAsked.current && Object.values(sp).some((i) => i.pending)) {
+        recomputeAsked.current = true;
+        void startSpeakerEmbeddings(session.id).catch(() => undefined);
+      }
       // fill in names of confidently recognized speakers that have no name yet
       const prev = stateRef.current;
       const autoNames: Record<string, { name: string; profile: string }> = {};
@@ -127,7 +151,16 @@ export default function AssignmentPage(props: AssignmentPageProps) {
         return { ...cur, speakerNames, autoNamed, ui: { ...cur.ui, speakerOverlaySeen: true } };
       });
     });
-  }, [loadSpeakers, setState, sentences]);
+  }, [loadSpeakers, setState, readOnly, session.id]);
+
+  // a recomputation of voice fingerprints started or ended: fresh matches and pending flags
+  const refresh = props.speakersRefresh;
+  const firstRefresh = useRef(refresh);
+  useEffect(() => {
+    if (refresh === firstRefresh.current) return;
+    firstRefresh.current = refresh;
+    void loadSpeakers();
+  }, [refresh, loadSpeakers]);
 
   const stats = useMemo(() => speakerStats(sentences), [sentences]);
   const unnamed = stats.filter((s) => !state.speakerNames[s.speaker]?.trim()).length;
@@ -452,6 +485,21 @@ export default function AssignmentPage(props: AssignmentPageProps) {
                   highlightTerms={props.highlightTerms}
                   modeKey="view:assign"
                   onUnitClick={readOnly ? undefined : onUnitClick}
+                  editing={
+                    readOnly
+                      ? undefined
+                      : {
+                          allSentences: props.editSentences,
+                          speakers: props.speakerOptions,
+                          onOp: props.onEditOp,
+                          onModeChange: (on) => {
+                            // afterwards the drawer shows the changed speakers as "being recomputed"
+                            void Promise.resolve(props.onEditModeChange(on)).then(() => {
+                              if (!on) void loadSpeakers();
+                            });
+                          },
+                        }
+                  }
                   onSpeakerClick={(speaker) => {
                     setDrawerFocus({ speaker, nonce: Date.now() });
                     setDrawerOpen(true);

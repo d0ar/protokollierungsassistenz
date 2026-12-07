@@ -271,6 +271,67 @@ def transcribe_audio(
         logger.info("Memory cleanup complete")
 
 
+EMBED_WINDOW_SECONDS = 10.0
+EMBED_MAX_SECONDS = 120.0
+EMBED_MIN_SECONDS = 1.0
+
+
+def embed_speakers(
+    file_path: str,
+    segments_by_speaker: Dict[str, List[tuple]],
+    models: TranscriptionModels,
+) -> Dict[str, Optional[List[float]]]:
+    """
+    Voice fingerprint per speaker from the given time ranges (requirement 25), with the
+    embedding model of the loaded PyAnnote pipeline (the one the diarization uses).
+
+    Up to EMBED_MAX_SECONDS of speech (longest turns first) are cut into windows of
+    EMBED_WINDOW_SECONDS; the fingerprint is the mean of the normalized window
+    embeddings. Less than EMBED_MIN_SECONDS of speech gives None.
+    """
+    import numpy as np
+    import whisperx
+
+    sr = 16000
+    audio = whisperx.load_audio(file_path)
+    embedding = models.diarize_pipeline.model._embedding
+    window = int(EMBED_WINDOW_SECONDS * sr)
+    result: Dict[str, Optional[List[float]]] = {}
+    try:
+        for speaker, segments in segments_by_speaker.items():
+            pieces = []
+            total = 0.0
+            for start, end in sorted(segments, key=lambda r: r[1] - r[0], reverse=True):
+                if total >= EMBED_MAX_SECONDS:
+                    break
+                piece = audio[int(start * sr):int(end * sr)]
+                if len(piece) < int(0.3 * sr):
+                    continue
+                pieces.append(piece)
+                total += len(piece) / sr
+            if total < EMBED_MIN_SECONDS:
+                result[speaker] = None
+                continue
+            speech = np.concatenate(pieces)[: int(EMBED_MAX_SECONDS * sr)]
+            windows = [speech[i:i + window] for i in range(0, len(speech), window)]
+            if len(windows) > 1 and len(windows[-1]) < 3 * sr:
+                windows.pop()
+            vectors = []
+            full = [w for w in windows if len(w) == window]
+            if full:
+                vectors.extend(embedding(torch.from_numpy(np.stack(full)).unsqueeze(1)))
+            for w in windows:
+                if len(w) != window:
+                    vectors.extend(embedding(torch.from_numpy(np.ascontiguousarray(w))[None, None, :]))
+            units = [v / np.linalg.norm(v) for v in vectors if np.all(np.isfinite(v)) and np.linalg.norm(v) > 0]
+            result[speaker] = np.mean(units, axis=0).tolist() if units else None
+            logger.info(f"Voice fingerprint for {speaker}: {total:.1f}s speech, {len(units)} windows")
+    finally:
+        del audio
+        _cleanup_memory(models.device)
+    return result
+
+
 def parse_transcript_file(file_path: str) -> List[Dict[str, str]]:
     """
     Parse existing transcript file in [SPEAKER_XX]: text format.

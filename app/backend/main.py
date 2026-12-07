@@ -45,6 +45,7 @@ from speakers import ProfileNotFound, ProfileStore
 from summaries import SummaryStore, prompt_hash
 from storage import data_dir
 from summarize import stream_summary, top_label
+from voices import EDITED_EMBEDDINGS, current_fingerprints, pending_speakers
 
 logging.basicConfig(
     level=logging.INFO,
@@ -109,6 +110,52 @@ def make_transcription_handler(app: FastAPI):
     return run_transcription
 
 
+# ----- Voice fingerprints after corrections (requirement 25) -----
+
+
+def _fingerprints(store: SessionStore, session_id: str) -> dict[str, dict[str, Any]]:
+    raw = (store.read_transcript(session_id) or {}).get("sentences", [])
+    return current_fingerprints(
+        raw,
+        store.effective_sentences(session_id),
+        store.read_speaker_embeddings(session_id),
+        store.read_extra(session_id, EDITED_EMBEDDINGS),
+    )
+
+
+def make_embeddings_handler(app: FastAPI):
+    def run_embeddings(ctx: JobContext) -> dict[str, Any]:
+        store: SessionStore = app.state.sessions
+        embed_fn = getattr(app.state, "embed_fn", None)  # tests inject a fake
+        if embed_fn is None:
+            from transcribe import embed_speakers as embed_fn
+        computed: list[str] = []
+        # the sentences may change again while we compute: a few rounds until nothing is pending
+        for _ in range(3):
+            fingerprints = _fingerprints(store, ctx.session_id)
+            pending = pending_speakers(fingerprints)
+            if not pending:
+                break
+            ctx.progress(10, f"Stimm-Fingerabdruck für {len(pending)} Sprecher wird berechnet …")
+            holder: ModelHolder = app.state.model_holder
+            with holder.use(on_load=lambda: ctx.progress(5, "Lade Modelle...")) as models:
+                result = embed_fn(
+                    str(store.audio_path(ctx.session_id)),
+                    {speaker: fingerprints[speaker]["segments"] for speaker in pending},
+                    models,
+                )
+            ctx.check_cancelled()
+            stored = store.read_extra(ctx.session_id, EDITED_EMBEDDINGS) or {}
+            for speaker in pending:
+                stored[speaker] = {"signature": fingerprints[speaker]["signature"], "embedding": result.get(speaker)}
+            store.write_extra(ctx.session_id, EDITED_EMBEDDINGS, stored)
+            computed.extend(pending)
+        logger.info(f"[Session {ctx.session_id}] voice fingerprints recomputed: {', '.join(computed) or '-'}")
+        return {"speakers": computed}
+
+    return run_embeddings
+
+
 # ----- Agenda extraction and automatic assignment (requirement 17) -----
 
 
@@ -156,8 +203,7 @@ def _maybe_auto_assign(app: FastAPI, session_id: str) -> None:
 def make_auto_assign_handler(app: FastAPI):
     def run_auto_assign(ctx: JobContext) -> dict[str, Any]:
         store: SessionStore = app.state.sessions
-        transcript = store.read_transcript(ctx.session_id) or {}
-        sentences = transcript.get("sentences", [])
+        sentences = store.effective_sentences(ctx.session_id)  # with the corrections (requirement 29)
         tops = ctx.params["tops"]
         ctx.progress(5, "Automatische Zuordnung wird vorbereitet …")
         context = getattr(app.state, "context_tokens", None) or context_tokens()
@@ -291,6 +337,7 @@ async def lifespan(app: FastAPI):
     jobs.register("summarize", "llm", make_summary_handler(app))
     jobs.register("extract_agenda", "llm", make_extraction_handler(app))
     jobs.register("auto_assign", "llm", make_auto_assign_handler(app))
+    jobs.register("speaker_embeddings", "gpu", make_embeddings_handler(app))
     app.state.jobs = jobs
     jobs.start()
 
@@ -983,7 +1030,7 @@ def cancel_summary(session_id: str, top_id: str, http: Request):
 def _export_inputs(session_id: str) -> tuple[dict[str, Any], dict[str, Any], list[dict]]:
     meta = _session_or_404(session_id)
     state = _store().read_state(session_id).get("state") or {}
-    sentences = (_store().read_transcript(session_id) or {}).get("sentences", [])
+    sentences = _store().effective_sentences(session_id)
     return meta, state, sentences
 
 
@@ -1119,20 +1166,38 @@ def merge_speaker_profiles(profile_id: str, request: MergeProfileRequest):
 
 @app.get("/api/sessions/{session_id}/speakers")
 def session_speakers(session_id: str):
-    """Per diarized speaker: linked profile (already stored) and best profile match."""
+    """
+    Per speaker of the corrected transcript: linked profile (already stored), best profile
+    match, and whether the voice fingerprint is being recomputed after corrections.
+    """
     _session_or_404(session_id)
-    embeddings = _store().read_speaker_embeddings(session_id)
+    fingerprints = _fingerprints(_store(), session_id)
+    embeddings = {s: v["embedding"] for s, v in fingerprints.items() if v["embedding"] is not None}
     links = _profiles().linked_profiles(session_id)
     matches = _profiles().match(embeddings, session_id=session_id)
     profiles = {p["id"]: p for p in _profiles().list()}
     return {"speakers": {
         speaker: {
-            "has_embedding": True,
+            "has_embedding": v["embedding"] is not None,
+            "pending": v["pending"],
             "linked_profile": profiles.get(links.get(speaker)) if speaker in links else None,
             "match": matches.get(speaker),
         }
-        for speaker in embeddings
+        for speaker, v in fingerprints.items()
     }}
+
+
+@app.post("/api/sessions/{session_id}/speaker-embeddings")
+def recompute_speaker_embeddings(session_id: str, http: Request):
+    """Recompute the fingerprints of speakers changed by hand (gpu queue); job null if none is pending."""
+    _session_or_404(session_id)
+    _require_write(session_id, http)
+    if not pending_speakers(_fingerprints(_store(), session_id)):
+        return {"job": None}
+    for job in _jobs().list(session_id):
+        if job.kind == "speaker_embeddings" and job.status == "queued":
+            return {"job": _job_view(job)}  # it reads the state when it starts
+    return {"job": _job_view(_jobs().submit(session_id, "speaker_embeddings"))}
 
 
 @app.post("/api/sessions/{session_id}/speakers/{speaker}/profile")
@@ -1140,7 +1205,10 @@ def save_speaker_profile(session_id: str, speaker: str, request: SpeakerProfileR
     """Create a profile from this session speaker (name) or add it to an existing one (profile_id)."""
     _session_or_404(session_id)
     _require_write(session_id, http)
-    embedding = _store().read_speaker_embeddings(session_id).get(speaker)
+    fingerprint = _fingerprints(_store(), session_id).get(speaker)
+    if fingerprint and fingerprint["pending"]:
+        raise HTTPException(status_code=409, detail="Der Stimm-Fingerabdruck wird nach der Bearbeitung noch berechnet")
+    embedding = fingerprint["embedding"] if fingerprint else None
     if embedding is None:
         raise HTTPException(status_code=404, detail="Für diesen Sprecher gibt es keinen Stimm-Fingerabdruck")
     try:

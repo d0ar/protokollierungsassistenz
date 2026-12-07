@@ -3,9 +3,11 @@ import { cancelSummary, editSummary, exportUrls, restoreSummary } from '../api';
 import { topSummaryInfo, type TopStatus, type useSummaries } from '../hooks/useSummaries';
 import { longerText, newerJob } from '../lib/jobs';
 import { sentencesForTop, topColor } from '../lib/transcript';
+import type { EditOp } from '../lib/edits';
 import type { Job, Sentence, Session, SettingsView, WorkState } from '../types';
 import SplitColumns from './SplitColumns';
 import SummaryPanel from './SummaryPanel';
+import type { SpeakerOption } from './TranscriptEditTools';
 import type { ToastMessage } from './Toast';
 import TranscriptPanel, { type TranscriptPanelHandle } from './TranscriptPanel';
 
@@ -25,6 +27,15 @@ interface ProtocolPageProps {
   /** session locked by another tab (requirement 18): view and export only */
   readOnly: boolean;
   onBack: () => void;
+  /** requirements 25/29: corrections of the transcript, also from the protocol page */
+  editSentences: Sentence[];
+  speakerOptions: SpeakerOption[];
+  onEditOp: (op: EditOp) => void;
+  onEditModeChange: (on: boolean) => Promise<void> | void;
+  undo: () => void;
+  redo: () => void;
+  undoLabel: string | null;
+  redoLabel: string | null;
 }
 
 const STATUS_DOT: Record<TopStatus, string> = {
@@ -76,6 +87,11 @@ export default function ProtocolPage(props: ProtocolPageProps) {
     [top, sentences, state.assignments],
   );
   const topIndex = useMemo(() => Object.fromEntries(state.tops.map((t, i) => [t.id, i])), [state.tops]);
+  const topEditSentences = useMemo(
+    () => (top ? sentencesForTop(props.editSentences, state.assignments, top.id) : []),
+    [top, props.editSentences, state.assignments],
+  );
+  const undoButton = 'px-2 py-1 rounded border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-40';
 
   const regenerate = async (topId: string, confirmEdited = true) => {
     const t = state.tops.find((x) => x.id === topId);
@@ -238,7 +254,7 @@ export default function ProtocolPage(props: ProtocolPageProps) {
               content: (
                 <TranscriptPanel
                   ref={transcript}
-                  title={`Originaltranskript (${topSentences.length} Sätze)`}
+                  title={`Transkript (${topSentences.length} Sätze)`}
                   audioSrc={props.audioSrc}
                   sentences={topSentences}
                   assignments={state.assignments}
@@ -247,6 +263,38 @@ export default function ProtocolPage(props: ProtocolPageProps) {
                   highlightTerms={settings?.settings.highlight_terms ?? []}
                   modeKey="view:protocol"
                   emptyText="Diesem TOP sind keine Sätze zugeordnet."
+                  editing={
+                    readOnly
+                      ? undefined
+                      : {
+                          allSentences: topEditSentences,
+                          speakers: props.speakerOptions,
+                          onOp: props.onEditOp,
+                          onModeChange: props.onEditModeChange,
+                          toolbarExtra: (
+                            <>
+                              <button
+                                type="button"
+                                className={undoButton}
+                                disabled={!props.undoLabel}
+                                onClick={props.undo}
+                                title={props.undoLabel ? `Rückgängig: ${props.undoLabel}` : 'Nichts rückgängig zu machen'}
+                              >
+                                ↶
+                              </button>
+                              <button
+                                type="button"
+                                className={undoButton}
+                                disabled={!props.redoLabel}
+                                onClick={props.redo}
+                                title={props.redoLabel ? `Wiederholen: ${props.redoLabel}` : 'Nichts zu wiederholen'}
+                              >
+                                ↷
+                              </button>
+                            </>
+                          ),
+                        }
+                  }
                 />
               ),
             },

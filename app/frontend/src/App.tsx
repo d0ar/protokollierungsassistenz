@@ -10,6 +10,7 @@ import {
   getTranscript,
   markAutoAssignmentApplied,
   startAutoAssign,
+  startSpeakerEmbeddings,
 } from './api';
 import AssignmentPage from './components/AssignmentPage';
 import Layout from './components/Layout';
@@ -25,6 +26,9 @@ import { topSummaryInfo, useSummaries } from './hooks/useSummaries';
 import { useSessionLock } from './hooks/useSessionLock';
 import { useWorkState, type SaveStatus } from './hooks/useWorkState';
 import { applyAutoAssignment, type AutoMode } from './lib/autoassign';
+import { applyEdits, applyEditOp, type EditOp } from './lib/edits';
+import { displayName } from './lib/transcript';
+import type { SpeakerOption } from './components/TranscriptEditTools';
 import { applyPart, EMPTY_HISTORY, pickUndoable, pushEntry, redoStep, undoStep, type History } from './lib/history';
 import { newId } from './lib/agenda';
 import { newerJob } from './lib/jobs';
@@ -127,13 +131,14 @@ interface SessionScreenProps {
 function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: SessionScreenProps) {
   const [session, setSession] = useState<Session | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [sentences, setSentences] = useState<Sentence[] | null>(null);
+  // transcript as transcribed; the pages get it with the corrections applied (requirements 25/29)
+  const [rawSentences, setRawSentences] = useState<Sentence[] | null>(null);
   const events = useSessionEvents(sessionId);
   // session lock (requirement 18): only the holder edits, everybody else views
   const flushRef = useRef<() => Promise<void>>(async () => undefined);
   const lock = useSessionLock(sessionId, () => flushRef.current());
   const readOnly = lock.mode !== 'editing';
-  const { state, setState, saveStatus, flush, getState, reload } = useWorkState(sessionId, readOnly);
+  const { state, setState, saveStatus, flush, settle, getState, reload } = useWorkState(sessionId, readOnly);
   useEffect(() => {
     flushRef.current = flush;
   }, [flush]);
@@ -177,6 +182,8 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
   const activeJobs = allJobs.filter((j) => j.status === 'queued' || j.status === 'running');
   const extractionJob = session?.extraction_job_id ? (allJobs.find((j) => j.id === session.extraction_job_id) ?? null) : null;
   const autoJob = [...allJobs].reverse().find((j) => j.kind === 'auto_assign') ?? null;
+  const embedJob = [...allJobs].reverse().find((j) => j.kind === 'speaker_embeddings') ?? null;
+  const speakersRefresh = embedJob ? `${embedJob.id}:${embedJob.status}` : '';
 
   // fallback when the event stream does not get through: poll the session
   const busy = !transcriptionDone || activeJobs.length > 0;
@@ -189,12 +196,23 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
   }, [session, busy, sessionId]);
 
   useEffect(() => {
-    if (!transcribed || sentences) return;
+    if (!transcribed || rawSentences) return;
     getTranscript(sessionId)
-      .then((t) => setSentences(t.sentences))
+      .then((t) => setRawSentences(t.sentences))
       .catch((e: Error) => setLoadError(e.message));
     void getSession(sessionId).then(setSession);
-  }, [transcribed, sentences, sessionId]);
+  }, [transcribed, rawSentences, sessionId]);
+
+  const edits = state?.transcriptEdits;
+  const sentences = useMemo(() => (rawSentences ? applyEdits(rawSentences, edits) : null), [rawSentences, edits]);
+  const editSentences = useMemo(() => (rawSentences ? applyEdits(rawSentences, edits, true) : null), [rawSentences, edits]);
+  const speakerNames = state?.speakerNames;
+  const speakerOptions: SpeakerOption[] = useMemo(() => {
+    const labels = [...new Set((sentences ?? []).map((s) => s.speaker))];
+    return labels
+      .map((label) => ({ label, name: speakerNames?.[label]?.trim() ?? '' }))
+      .sort((a, b) => (a.name ? 0 : 1) - (b.name ? 0 : 1) || (a.name || a.label).localeCompare(b.name || b.label, 'de'));
+  }, [sentences, speakerNames]);
 
   // requirement 24: a session gets the default protocol type the first time it is edited
   useEffect(() => {
@@ -229,6 +247,33 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
     setHistory(r.history);
     toast({ text: `Wiederholt: ${r.entry.label}`, duration: 3000 });
   }, [history, readOnly, setState, toast]);
+
+  // ----- transcript corrections (requirements 25/29) -----
+  const onEditOp = useCallback(
+    (op: EditOp) => {
+      const cur = getState();
+      if (!cur || !rawSentences || readOnly) return;
+      const name = (label: string) => displayName(label, cur.speakerNames);
+      const { label } = applyEditOp(cur, rawSentences, op, name);
+      recordState((prev) => applyEditOp(prev, rawSentences, op, name).state, label);
+    },
+    [getState, rawSentences, readOnly, recordState],
+  );
+  // leaving the edit mode: voice fingerprints of changed speakers are recomputed
+  const onEditModeChange = useCallback(
+    async (on: boolean) => {
+      if (on || readOnly) return;
+      // the job reads the stored corrections
+      if (!(await settle())) return;
+      try {
+        const r = await startSpeakerEmbeddings(sessionId);
+        if (r.job) setSession((s) => (s ? { ...s, active_jobs: [...s.active_jobs, r.job!] } : s));
+      } catch {
+        /* the speaker drawer asks again */
+      }
+    },
+    [settle, readOnly, sessionId],
+  );
 
   // ----- agenda from the invitation (backend job, requirement 17) -----
   const agendaDone = useRef(false);
@@ -465,6 +510,11 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
             toast={toast}
             onSessionChanged={setSession}
             onNext={() => void goToProtocol()}
+            editSentences={editSentences!}
+            speakerOptions={speakerOptions}
+            onEditOp={onEditOp}
+            onEditModeChange={onEditModeChange}
+            speakersRefresh={speakersRefresh}
           />
         ) : (
           <ProtocolPage
@@ -481,6 +531,14 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
             flush={flush}
             readOnly={readOnly}
             onBack={() => navigate('assign')}
+            editSentences={editSentences!}
+            speakerOptions={speakerOptions}
+            onEditOp={onEditOp}
+            onEditModeChange={onEditModeChange}
+            undo={undo}
+            redo={redo}
+            undoLabel={history.undo[history.undo.length - 1]?.label ?? null}
+            redoLabel={history.redo[history.redo.length - 1]?.label ?? null}
           />
         )}
       </div>

@@ -7,7 +7,9 @@ Layout under <data>/sessions/<id>/:
     invitation.pdf           optional invitation (Einladung)
     transcript.json          {"sentences": [...], ...}  - written by the transcription job
     speaker_embeddings.json  {speaker: [float, ...]}    - biometric, never sent to the browser
-    state.json               {"revision": n, "state": {...}} - the frontend's working state
+    speaker_embeddings_edited.json  recomputed after corrections (voices.py), biometric too
+    state.json               {"revision": n, "state": {...}} - the frontend's working state,
+                             incl. the transcript corrections (transcriptEdits, ADR-0008)
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Optional
 
 from storage import read_json, write_json_atomic
+from transcript import apply_edits
 
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
 AUDIO_EXTENSIONS = (".mp3", ".wav", ".m4a")
@@ -203,6 +206,13 @@ class SessionStore:
     def read_speaker_embeddings(self, session_id: str) -> dict[str, list[float]]:
         self.get(session_id)
         return read_json(self.dir(session_id) / "speaker_embeddings.json", {}) or {}
+
+    def effective_sentences(self, session_id: str, keep_deleted: bool = False) -> list[dict[str, Any]]:
+        """The transcript with the corrections of the working state (requirements 25/29)."""
+        sentences = (self.read_transcript(session_id) or {}).get("sentences", [])
+        state = self.read_state(session_id).get("state")
+        edits = state.get("transcriptEdits") if isinstance(state, dict) else None
+        return apply_edits(sentences, edits, keep_deleted)
 
     # ----- additional JSON files (agenda extraction, automatic assignment) -----
 
