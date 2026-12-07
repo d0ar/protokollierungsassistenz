@@ -194,6 +194,7 @@ def transcribe_audio(
     file_path: str,
     models: TranscriptionModels,
     progress_callback: Optional[Callable[[int, str], None]] = None,
+    diarize: bool = True,
 ) -> TranscriptionResult:
     """
     Transcribe audio file with speaker diarization using WhisperX.
@@ -205,6 +206,8 @@ def transcribe_audio(
         file_path: Path to audio file (MP3, WAV, M4A)
         models: Pre-loaded TranscriptionModels from load_models()
         progress_callback: Optional callback for progress updates (progress%, message)
+        diarize: False for a single speaker (requirement 30): no speaker detection, every
+            sentence gets SINGLE_SPEAKER and there are no voice embeddings
     """
     import whisperx
     from transcript import sentences_from_segments
@@ -245,13 +248,19 @@ def transcribe_audio(
         )
         logger.info(f"Alignment complete, {len(result['segments'])} sentences")
 
-        report(65, "Sprechererkennung läuft...")
-        diarize_segments, speaker_embeddings = models.diarize_pipeline(audio, return_embeddings=True)
-        speaker_embeddings = speaker_embeddings or {}
-        logger.info(f"Diarization complete, {len(speaker_embeddings)} speaker embeddings")
+        if diarize:
+            report(65, "Sprechererkennung läuft...")
+            diarize_segments, speaker_embeddings = models.diarize_pipeline(audio, return_embeddings=True)
+            speaker_embeddings = speaker_embeddings or {}
+            logger.info(f"Diarization complete, {len(speaker_embeddings)} speaker embeddings")
 
-        report(85, "Segmente werden zusammengeführt...")
-        result = whisperx.assign_word_speakers(diarize_segments, result)
+            report(85, "Segmente werden zusammengeführt...")
+            result = whisperx.assign_word_speakers(diarize_segments, result)
+        else:
+            logger.info("Single speaker: diarization skipped")
+            speaker_embeddings = {}
+            for segment in result["segments"]:
+                segment["speaker"] = SINGLE_SPEAKER
 
         report(95, "Transkript wird erstellt...")
         sentences = sentences_from_segments(result["segments"])
@@ -270,6 +279,8 @@ def transcribe_audio(
         _cleanup_memory(models.device)
         logger.info("Memory cleanup complete")
 
+
+SINGLE_SPEAKER = "SPEAKER_00"
 
 EMBED_WINDOW_SECONDS = 10.0
 EMBED_MAX_SECONDS = 120.0

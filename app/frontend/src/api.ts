@@ -82,12 +82,53 @@ export const listSessions = () =>
 
 export const getSession = (id: string) => request<Session>(`/api/sessions/${id}`);
 
-export function createSession(audio: File, invitation: File | null): Promise<Session> {
+/** Choices when a session starts (requirement 30). */
+export interface SessionStartOptions {
+  title?: string;
+  protocolTypeId?: string | null;
+  singleSpeaker: boolean;
+  speakerName?: string;
+}
+
+function startForm(options: SessionStartOptions, invitation: File | null): FormData {
   const form = new FormData();
-  form.append('audio', audio);
   if (invitation) form.append('invitation', invitation);
+  if (options.title?.trim()) form.append('title', options.title.trim());
+  if (options.protocolTypeId) form.append('protocol_type_id', options.protocolTypeId);
+  form.append('single_speaker', options.singleSpeaker ? 'true' : 'false');
+  if (options.singleSpeaker && options.speakerName?.trim()) form.append('speaker_name', options.speakerName.trim());
+  return form;
+}
+
+export function createSession(
+  audio: File,
+  invitation: File | null,
+  options: SessionStartOptions = { singleSpeaker: false },
+): Promise<Session> {
+  const form = startForm(options, invitation);
+  form.append('audio', audio);
   return request<Session>('/api/sessions', { method: 'POST', body: form });
 }
+
+// ----- Live recordings (requirement 30) -----
+
+export function createRecording(mime: string, invitation: File | null, options: SessionStartOptions): Promise<Session> {
+  const form = startForm(options, invitation);
+  form.append('mime', mime);
+  return request<Session>('/api/recordings', { method: 'POST', body: form });
+}
+
+export const appendRecordingChunk = (id: string, part: number, seq: number, data: Blob) =>
+  request<{ part: number; next_seq: number; bytes: number }>(`/api/sessions/${id}/recording/chunks?part=${part}&seq=${seq}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: data,
+  });
+
+export const newRecordingPart = (id: string, mime: string) =>
+  request<{ part: number }>(`/api/sessions/${id}/recording/parts`, json('POST', { mime }));
+
+export const finishRecording = (id: string) => request<Session>(`/api/sessions/${id}/recording/finish`, { method: 'POST' });
 
 export const deleteSession = (id: string) =>
   request<{ deleted: string }>(`/api/sessions/${id}`, { method: 'DELETE' });
@@ -168,7 +209,9 @@ export const updateProtocolType = (
 export const deleteProtocolType = (id: string) =>
   request<SettingsView>(`/api/protocol-types/${id}`, { method: 'DELETE' });
 
-export const resetStandardType = () => request<SettingsView>('/api/protocol-types/standard/reset', { method: 'POST' });
+/** Shipped prompts again ("Standard" and shipped types such as "Diktat"). */
+export const resetProtocolType = (id: string) =>
+  request<SettingsView>(`/api/protocol-types/${id}/reset`, { method: 'POST' });
 
 export const setDefaultProtocolType = (id: string) =>
   request<SettingsView>('/api/protocol-types/default', json('PUT', { id }));

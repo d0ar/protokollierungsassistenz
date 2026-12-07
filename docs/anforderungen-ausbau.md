@@ -304,3 +304,28 @@ Nachweise auf dem Testrechner (RTX 5090, `features_25_29.py` mit einem 10-Minute
 | 29 | Vitest (Überlagerung, Teilen mit Zeitschätzung, Löschen, Original, Rückgängig; Bedienung im Modus) + pytest (automatische Zuordnung liest korrigierten Text) + Browser-Test: Text ändern mit ✎, Satz teilen, löschen, ↶/↷, auf der Protokollseite ändern und mit ↶ zurück |
 
 Regression: `features_17_21.py` läuft vollständig durch, Backend-Tests im GPU-Image 81/81.
+
+## Erweiterung (2026-12-07): Anforderung 30
+
+### 30. Live-Aufnahme und Aufbereitung
+- „🎙 Live aufnehmen“ auf der Startseite: Aufnahme im Browser mit Pegel, Laufzeit, Pause/Weiter, Stopp und
+  Mikrofon-Auswahl; danach Transkription (kein Echtzeit-Mitlesen). Titel und Einladung optional.
+- Die Aufnahme geht alle paar Sekunden stückweise an den Server; Abbrüche hinterlassen eine „Aufnahme
+  unterbrochen“ zum Fortsetzen oder Abschließen (ADR-0009). Upload nimmt zusätzlich WebM, OGG und Opus.
+- „Nur eine Person spricht“ (ohne Einladung voreingestellt): keine Sprechererkennung, optional ein Name.
+- Ohne Einladung (aufgenommen oder hochgeladen) gilt der Diktat-Ablauf: ohne Tagesordnung, sofort
+  zusammengefasst, Start auf der Protokollseite. Protokolltyp schon beim Start wählbar; mitgeliefert wird der Typ
+  „Diktat“ (Vermerk: Anliegen, Kernaussagen, nächste Schritte), anpassbar, zurücksetzbar, löschbar.
+- Mikrofon nur über https: dafür sorgt ein Reverse-Proxy des Betreibers (README); über http erklärt die App das.
+- Handy: die Aufnahmeansicht ist dafür ausgelegt, der Bildschirm bleibt während der Aufnahme an; die übrige
+  Anwendung ist am Handy nur lesbar.
+
+### Stand der Umsetzung 30 (2026-12-07)
+
+| Nachweis | |
+|---|---|
+| pytest | Aufnahme in Abschnitten (Reihenfolge, doppelte Abschnitte, Lücke → 409, Fortsetzen, verspäteter letzter Abschnitt, leere Aufnahme), Zusammenfügen mit echtem ffmpeg, eine Person ohne Sprechererkennung und ohne Fingerabdruck, Optionen beim Start, Typ „Diktat“ (einmal mitgeliefert, zurücksetzbar, gelöscht bleibt gelöscht) – 88/88 im GPU-Image |
+| Vitest | Übertragung mit Wiederholung bei Netzfehlern, Überspringen bereits gespeicherter Abschnitte, Abbruch bei Sperre; Startseite (Vorschläge je nach Einladung, Optionen im Upload, Hinweis über http) |
+| Browser-Test (`features_30.py`, Chromium mit eingespieltem Mikrofon auf dem Testrechner) | Aufnahme mit Pause, Verlassen der Seite → „Aufnahme unterbrochen“, Fortsetzen als zweiter Abschnitt, Stopp → 28 s MP3, ein Sprecher mit Namen, Zusammenfassung mit „Diktat“, Start auf der Protokollseite |
+
+Regression: `features_25_29.py` und `features_23_24.py` laufen vollständig durch.

@@ -13,6 +13,7 @@ from storage import read_json, write_json_atomic
 
 PROMPT_TOP_FILE = "prompt_llama.txt"
 PROMPT_GENERIC_FILE = "prompt_generic.txt"
+PROMPT_DICTATION_FILE = "prompt_dictation.txt"
 
 MAX_PROMPT_CHARS = 50_000
 MAX_TERMS = 1000
@@ -108,6 +109,25 @@ class SettingsStore:
 # settings.json under "protocol_types"; "default_type_id" is preselected for new sessions.
 
 STANDARD_TYPE_ID = "standard"
+DICTATION_TYPE_ID = "diktat"
+
+
+def shipped_types() -> dict[str, dict[str, Any]]:
+    """
+    Types delivered with the application besides "standard" (requirement 30). They are
+    written into settings.json once (seed) and then behave like own types: editable,
+    deletable (stays deleted) and resettable to the shipped prompts.
+    """
+    dictation = load_prompt(PROMPT_DICTATION_FILE)
+    return {
+        DICTATION_TYPE_ID: {
+            "id": DICTATION_TYPE_ID,
+            "name": "Diktat",
+            "description": "Vermerk aus einem Diktat: Anliegen, Kernaussagen, nächste Schritte",
+            "prompt_top": dictation,
+            "prompt_generic": dictation,
+        },
+    }
 MAX_TYPE_NAME = 80
 MAX_TYPE_DESCRIPTION = 500
 
@@ -142,8 +162,30 @@ class ProtocolTypes:
             "builtin": True,
             "customized": custom["prompt_top"] or custom["prompt_generic"],
         }
-        others = [{**t, "builtin": False, "customized": True} for t in self._stored().get("protocol_types", [])]
-        return [standard, *others]
+        shipped = shipped_types()
+        others = []
+        for t in self._stored().get("protocol_types", []):
+            original = shipped.get(t["id"])
+            customized = original is None or any(t.get(k) != original[k] for k in ("prompt_top", "prompt_generic"))
+            others.append({**t, "builtin": False, "shipped": original is not None, "customized": customized})
+        return [{**standard, "shipped": True}, *others]
+
+    def seed(self) -> None:
+        """Add shipped types that were never added before (a deleted one stays deleted)."""
+        with self.settings._lock:
+            stored = self._stored()
+            seeded = stored.setdefault("seeded_types", [])
+            types = stored.setdefault("protocol_types", [])
+            changed = False
+            for type_id, entry in shipped_types().items():
+                if type_id in seeded:
+                    continue
+                seeded.append(type_id)
+                changed = True
+                if not any(t["id"] == type_id for t in types):
+                    types.append(dict(entry))
+            if changed:
+                self._write(stored)
 
     def get(self, type_id: Optional[str]) -> dict[str, Any]:
         """The type, falling back to the default and then to "standard" for unknown ids."""
@@ -220,8 +262,25 @@ class ProtocolTypes:
                 stored["default_type_id"] = STANDARD_TYPE_ID
             self._write(stored)
 
+    def reset(self, type_id: str) -> None:
+        """Back to the shipped prompts ("standard" and shipped types only)."""
+        if type_id == STANDARD_TYPE_ID:
+            self.settings.reset(["prompt_top", "prompt_generic"])
+            return
+        original = shipped_types().get(type_id)
+        if original is None:
+            raise SettingsError("Nur mitgelieferte Protokolltypen lassen sich zurücksetzen")
+        with self.settings._lock:
+            stored = self._stored()
+            entry = next((t for t in stored.get("protocol_types", []) if t["id"] == type_id), None)
+            if entry is None:
+                raise KeyError(type_id)
+            entry["prompt_top"] = original["prompt_top"]
+            entry["prompt_generic"] = original["prompt_generic"]
+            self._write(stored)
+
     def reset_standard(self) -> None:
-        self.settings.reset(["prompt_top", "prompt_generic"])
+        self.reset(STANDARD_TYPE_ID)
 
     def set_default(self, type_id: str) -> None:
         if type_id not in {t["id"] for t in self.list()}:

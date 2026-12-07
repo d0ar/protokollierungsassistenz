@@ -2,7 +2,7 @@ import { useState } from 'react';
 import {
   createProtocolType,
   deleteProtocolType,
-  resetStandardType,
+  resetProtocolType,
   setDefaultProtocolType,
   updateProtocolType,
 } from '../api';
@@ -157,10 +157,10 @@ function TypeEditor({
         <button onClick={onCopy} className="text-primary-700 hover:underline">
           Kopieren
         </button>
-        {type.builtin && type.customized && (
+        {(type.builtin || type.shipped) && type.customized && (
           <button
             onClick={async () => {
-              const v = await run(() => resetStandardType());
+              const v = await run(() => resetProtocolType(type.id));
               const t = v?.protocol_types.find((x) => x.id === type.id);
               if (t) {
                 top.reset(t.prompt_top);

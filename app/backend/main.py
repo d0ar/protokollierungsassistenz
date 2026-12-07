@@ -19,7 +19,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, List, Optional
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
@@ -35,6 +36,8 @@ from jobs import ACTIVE_STATES, JobContext, JobManager
 from sessions import (
     AUDIO_EXTENSIONS,
     MAX_STATE_BYTES,
+    ChunkGap,
+    RecordingError,
     SessionNotFound,
     SessionStore,
     StateConflict,
@@ -77,8 +80,9 @@ def make_transcription_handler(app: FastAPI):
         whisper_model = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
         batch_size = os.environ.get("WHISPER_BATCH_SIZE", "16")
         holder: ModelHolder = app.state.model_holder
+        diarize = ctx.job.params.get("diarize", True)  # False: one speaker (requirement 30)
         with holder.use(on_load=lambda: ctx.progress(2, "Lade Modelle...")) as models:
-            result = transcribe_fn(str(audio_path), models, ctx.progress)
+            result = transcribe_fn(str(audio_path), models, ctx.progress, diarize=diarize)
         ctx.check_cancelled()
 
         speakers = sorted({s["speaker"] for s in result.sentences})
@@ -115,12 +119,17 @@ def make_transcription_handler(app: FastAPI):
 
 def _fingerprints(store: SessionStore, session_id: str) -> dict[str, dict[str, Any]]:
     raw = (store.read_transcript(session_id) or {}).get("sentences", [])
-    return current_fingerprints(
+    fingerprints = current_fingerprints(
         raw,
         store.effective_sentences(session_id),
         store.read_speaker_embeddings(session_id),
         store.read_extra(session_id, EDITED_EMBEDDINGS),
     )
+    if (store.get(session_id).get("options") or {}).get("single_speaker"):
+        # one speaker without speaker detection (requirement 30): no voice biometrics at all
+        for entry in fingerprints.values():
+            entry.update(embedding=None, pending=False)
+    return fingerprints
 
 
 def make_embeddings_handler(app: FastAPI):
@@ -307,6 +316,7 @@ async def lifespan(app: FastAPI):
     app.state.sessions = SessionStore(root)
     app.state.settings = SettingsStore(root)
     app.state.protocol_types = ProtocolTypes(app.state.settings)
+    app.state.protocol_types.seed()  # shipped types such as "Diktat" (requirement 30)
     app.state.summaries = SummaryStore(app.state.sessions)
     app.state.profiles = ProfileStore(root)
     app.state.locks = LockManager()
@@ -420,9 +430,28 @@ def _session_view(meta: dict[str, Any]) -> dict[str, Any]:
 
 
 def _validate_audio(upload: UploadFile) -> None:
-    allowed_types = ["audio/mpeg", "audio/wav", "audio/x-wav", "audio/mp4", "audio/x-m4a", "audio/mp3"]
+    allowed_types = ["audio/mpeg", "audio/wav", "audio/x-wav", "audio/mp4", "audio/x-m4a", "audio/mp3",
+                     "audio/webm", "audio/ogg", "audio/opus"]
     if upload.content_type not in allowed_types and not (upload.filename or "").lower().endswith(AUDIO_EXTENSIONS):
-        raise HTTPException(status_code=400, detail="Ungültiger Dateityp. Erlaubt: MP3, WAV, M4A")
+        raise HTTPException(status_code=400, detail="Ungültiger Dateityp. Erlaubt: MP3, WAV, M4A, WebM, OGG, Opus")
+
+
+def _session_options(protocol_type_id: Optional[str], single_speaker: bool, speaker_name: Optional[str],
+                     has_invitation: bool) -> dict[str, Any]:
+    """Choices made when a session starts (requirement 30). Without an invitation it is a dictation."""
+    known = {t["id"] for t in app.state.protocol_types.list()}
+    return {
+        "protocol_type_id": protocol_type_id if protocol_type_id in known else None,
+        "single_speaker": bool(single_speaker),
+        "speaker_name": (speaker_name or "").strip()[:80] or None,
+        "dictation": not has_invitation,
+    }
+
+
+def _start_transcription(meta: dict[str, Any]) -> dict[str, Any]:
+    single = bool((meta.get("options") or {}).get("single_speaker"))
+    job = _jobs().submit(meta["id"], "transcribe", {"diarize": not single})
+    return _store().update(meta["id"], transcription_job_id=job.id)
 
 
 def _validate_pdf(upload: UploadFile) -> None:
@@ -446,17 +475,17 @@ def _require_write(session_id: str, request: Request) -> None:
         )
 
 
-def _create_session(audio: UploadFile, invitation: Optional[UploadFile]) -> dict[str, Any]:
+def _create_session(audio: UploadFile, invitation: Optional[UploadFile], options: dict[str, Any],
+                    title: Optional[str] = None) -> dict[str, Any]:
     _require_models()
     _validate_audio(audio)
     if invitation is not None:
         _validate_pdf(invitation)
     store = _store()
-    meta = store.create(audio.file, audio.filename or "aufnahme.mp3")
+    meta = store.create(audio.file, audio.filename or "aufnahme.mp3", options, title=title)
     if invitation is not None:
         meta = store.save_invitation(meta["id"], invitation.file, invitation.filename or "einladung.pdf")
-    job = _jobs().submit(meta["id"], "transcribe")
-    meta = store.update(meta["id"], transcription_job_id=job.id)
+    meta = _start_transcription(meta)
     if invitation is not None:
         # the agenda is read in parallel to the transcription (llm queue)
         extraction = _jobs().submit(meta["id"], "extract_agenda")
@@ -652,9 +681,10 @@ def delete_protocol_type(type_id: str):
     return _types_call(lambda: app.state.protocol_types.delete(type_id))
 
 
-@app.post("/api/protocol-types/standard/reset")
-def reset_standard_type():
-    return _types_call(lambda: app.state.protocol_types.reset_standard())
+@app.post("/api/protocol-types/{type_id}/reset")
+def reset_protocol_type(type_id: str):
+    """Shipped prompts again ("standard" and shipped types such as "diktat")."""
+    return _types_call(lambda: app.state.protocol_types.reset(type_id))
 
 
 @app.put("/api/protocol-types/default")
@@ -672,8 +702,86 @@ def list_sessions():
 
 
 @app.post("/api/sessions")
-def create_session(audio: UploadFile = File(...), invitation: Optional[UploadFile] = File(None)):
-    meta = _create_session(audio, invitation)
+def create_session(
+    audio: UploadFile = File(...),
+    invitation: Optional[UploadFile] = File(None),
+    title: Optional[str] = Form(None),
+    protocol_type_id: Optional[str] = Form(None),
+    single_speaker: bool = Form(False),
+    speaker_name: Optional[str] = Form(None),
+):
+    options = _session_options(protocol_type_id, single_speaker, speaker_name, invitation is not None)
+    meta = _create_session(audio, invitation, options, title=(title or "").strip() or None)
+    return _session_view(meta)
+
+
+# ----- Live recordings (requirement 30) -----
+
+
+@app.post("/api/recordings")
+def create_recording(
+    mime: str = Form("audio/webm"),
+    title: Optional[str] = Form(None),
+    invitation: Optional[UploadFile] = File(None),
+    protocol_type_id: Optional[str] = Form(None),
+    single_speaker: bool = Form(False),
+    speaker_name: Optional[str] = Form(None),
+):
+    """A session recorded in the browser: chunks follow, /recording/finish starts the transcription."""
+    if invitation is not None:
+        _validate_pdf(invitation)
+    options = _session_options(protocol_type_id, single_speaker, speaker_name, invitation is not None)
+    stamp = time.strftime("%d.%m.%Y %H:%M")
+    meta = _store().create_recording((title or "").strip() or f"Aufnahme {stamp}", mime, options)
+    if invitation is not None:
+        meta = _store().save_invitation(meta["id"], invitation.file, invitation.filename or "einladung.pdf")
+        # the agenda is read while recording
+        extraction = _jobs().submit(meta["id"], "extract_agenda")
+        meta = _store().update(meta["id"], extraction_job_id=extraction.id)
+    logger.info(f"Recording session {meta['id']} started ({mime})")
+    return _session_view(meta)
+
+
+def _recording_call(fn):
+    try:
+        return fn()
+    except SessionNotFound:
+        raise HTTPException(status_code=404, detail="Sitzung nicht gefunden")
+    except ChunkGap as e:
+        raise HTTPException(status_code=409, detail={"message": "Teil der Aufnahme fehlt", "expected": e.expected})
+    except RecordingError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@app.post("/api/sessions/{session_id}/recording/chunks")
+async def append_recording_chunk(session_id: str, part: int, seq: int, http: Request):
+    _require_write(session_id, http)
+    data = await http.body()
+    rec = await run_in_threadpool(lambda: _recording_call(lambda: _store().append_chunk(session_id, part, seq, data)))
+    entry = rec["parts"][part]
+    return {"part": part, "next_seq": entry["next_seq"], "bytes": entry["bytes"]}
+
+
+class RecordingPartRequest(BaseModel):
+    mime: str = "audio/webm"
+
+
+@app.post("/api/sessions/{session_id}/recording/parts")
+def new_recording_part(session_id: str, body: RecordingPartRequest, http: Request):
+    """Continue an interrupted recording: a new part with its own container header."""
+    _session_or_404(session_id)
+    _require_write(session_id, http)
+    return {"part": _recording_call(lambda: _store().new_recording_part(session_id, body.mime))}
+
+
+@app.post("/api/sessions/{session_id}/recording/finish")
+def finish_recording(session_id: str, http: Request):
+    _session_or_404(session_id)
+    _require_write(session_id, http)
+    _require_models()
+    meta = _recording_call(lambda: _store().finish_recording(session_id))
+    meta = _start_transcription(meta)
+    logger.info(f"Recording session {session_id} finished: {meta['duration_seconds']}s, {meta['audio_bytes']} bytes")
     return _session_view(meta)
 
 
@@ -704,7 +812,9 @@ def get_transcript(session_id: str):
 
 @app.get("/api/sessions/{session_id}/audio")
 def get_audio(session_id: str):
-    _session_or_404(session_id)
+    meta = _session_or_404(session_id)
+    if not meta.get("audio_file"):
+        raise HTTPException(status_code=404, detail="Die Aufnahme läuft noch")
     path = _store().audio_path(session_id)
     if not path.exists():
         raise HTTPException(status_code=404, detail="Audio nicht mehr verfügbar")

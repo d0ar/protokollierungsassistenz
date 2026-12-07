@@ -31,9 +31,15 @@ FAKE_SENTENCES = [
 ]
 
 
-def fake_transcribe(path, models, progress):
+def fake_transcribe(path, models, progress, diarize=True):
     progress(15, "Transkription läuft...")
     assert Path(path).exists()
+    if not diarize:  # one speaker, no embeddings (requirement 30)
+        return FakeResult(
+            sentences=[{**s, "speaker": "SPEAKER_00"} for s in FAKE_SENTENCES],
+            speaker_embeddings={},
+            audio_duration_seconds=6.0,
+        )
     return FakeResult(
         sentences=[dict(s) for s in FAKE_SENTENCES],
         speaker_embeddings={"SPEAKER_00": [1.0, 0.0], "SPEAKER_01": [0.0, 1.0]},

@@ -51,7 +51,7 @@ def test_api_and_generation_use_the_selected_type(client, audio_bytes, fake_llm)
     view = client.post("/api/protocol-types", json={"name": "Kurzprotokoll", "copy_from": "standard"}).json()
     tid = view["created_id"]
     view = client.patch(f"/api/protocol-types/{tid}", json={"prompt_top": "Zwei Sätze.", "description": "kurz"}).json()
-    assert [t["name"] for t in view["protocol_types"]] == ["Standard", "Kurzprotokoll"]
+    assert [t["name"] for t in view["protocol_types"]] == ["Standard", "Diktat", "Kurzprotokoll"]
     assert view["type_prompt_hashes"][tid]["top"] != view["type_prompt_hashes"]["standard"]["top"]
     assert client.patch("/api/protocol-types/nope", json={"name": "x"}).status_code == 404
     assert client.post("/api/protocol-types", json={"name": " "}).status_code == 422

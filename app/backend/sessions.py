@@ -28,7 +28,9 @@ from storage import read_json, write_json_atomic
 from transcript import apply_edits
 
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
-AUDIO_EXTENSIONS = (".mp3", ".wav", ".m4a")
+AUDIO_EXTENSIONS = (".mp3", ".wav", ".m4a", ".webm", ".ogg", ".opus")
+# browser recordings (MediaRecorder) by MIME type; Safari records MP4/AAC
+RECORDING_EXTENSIONS = {"audio/webm": ".webm", "audio/ogg": ".ogg", "audio/mp4": ".m4a"}
 
 # Upper bound for the frontend working state (sentence assignments of a 3 h recording
 # are well below 1 MB).
@@ -37,6 +39,32 @@ MAX_STATE_BYTES = 10 * 1024 * 1024
 
 class SessionNotFound(Exception):
     pass
+
+
+class RecordingError(Exception):
+    """The recording is not open, empty or could not be converted."""
+
+
+class ChunkGap(Exception):
+    """A chunk arrived before an earlier one; the browser resends from `expected`."""
+
+    def __init__(self, expected: int):
+        super().__init__(f"chunk {expected} expected")
+        self.expected = expected
+
+
+def concat_audio(inputs: list[Path], target: Path) -> None:
+    """Join the parts of a browser recording into one MP3 (mono, speech quality)."""
+    cmd = ["ffmpeg", "-v", "error", "-y"]
+    for path in inputs:
+        cmd += ["-i", str(path)]
+    if len(inputs) > 1:
+        streams = "".join(f"[{i}:a]" for i in range(len(inputs)))
+        cmd += ["-filter_complex", f"{streams}concat=n={len(inputs)}:v=0:a=1[a]", "-map", "[a]"]
+    cmd += ["-vn", "-ac", "1", "-b:a", "64k", str(target)]
+    out = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
+    if out.returncode != 0 or not target.exists():
+        raise RecordingError(f"Aufnahme konnte nicht umgewandelt werden: {out.stderr.strip()[-300:]}")
 
 
 class StateConflict(Exception):
@@ -98,36 +126,124 @@ class SessionStore:
 
     # ----- metadata -----
 
-    def create(self, audio: BinaryIO, audio_filename: str) -> dict[str, Any]:
-        """Create a session and stream the audio to disk (no full read into memory)."""
+    def _new(self, title: str, options: Optional[dict[str, Any]], **fields: Any) -> tuple[Path, dict[str, Any]]:
         session_id = uuid.uuid4().hex
         directory = self.root / session_id
         directory.mkdir(parents=True)
-        ext = Path(audio_filename).suffix.lower()
-        if ext not in AUDIO_EXTENSIONS:
-            ext = ".mp3"
-        audio_file = f"audio{ext}"
-        with open(directory / audio_file, "wb") as f:
-            shutil.copyfileobj(audio, f, length=1024 * 1024)
         now = time.time()
         meta = {
             "id": session_id,
             "created_at": now,
             "updated_at": now,
-            "title": Path(audio_filename).stem or "Sitzung",
-            "audio_filename": audio_filename,
-            "audio_file": audio_file,
-            "audio_bytes": (directory / audio_file).stat().st_size,
-            "duration_seconds": probe_duration(directory / audio_file),
+            "title": title or "Sitzung",
+            "audio_filename": None,
+            "audio_file": None,
+            "audio_bytes": 0,
+            "duration_seconds": None,
             "invitation_filename": None,
             "invitation_file": None,
             "transcription_job_id": None,
             "sentence_count": 0,
             "speaker_count": 0,
             "top_count": 0,
+            # requirement 30: single_speaker, speaker_name, protocol_type_id, dictation
+            "options": dict(options or {}),
+            **fields,
         }
+        return directory, meta
+
+    def create(self, audio: BinaryIO, audio_filename: str, options: Optional[dict[str, Any]] = None,
+               title: Optional[str] = None) -> dict[str, Any]:
+        """Create a session and stream the audio to disk (no full read into memory)."""
+        directory, meta = self._new(title or Path(audio_filename).stem, options)
+        ext = Path(audio_filename).suffix.lower()
+        if ext not in AUDIO_EXTENSIONS:
+            ext = ".mp3"
+        audio_file = f"audio{ext}"
+        with open(directory / audio_file, "wb") as f:
+            shutil.copyfileobj(audio, f, length=1024 * 1024)
+        meta.update(
+            audio_filename=audio_filename,
+            audio_file=audio_file,
+            audio_bytes=(directory / audio_file).stat().st_size,
+            duration_seconds=probe_duration(directory / audio_file),
+        )
         write_json_atomic(directory / "session.json", meta)
         return meta
+
+    # ----- live recordings (requirement 30) -----
+
+    def create_recording(self, title: str, mime: str, options: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+        """A session whose audio arrives in chunks while it is being recorded."""
+        directory, meta = self._new(title, options, recording={
+            "state": "recording", "started_at": time.time(), "last_chunk_at": None, "parts": [],
+        })
+        write_json_atomic(directory / "session.json", meta)
+        self.new_recording_part(meta["id"], mime)
+        return self.get(meta["id"])
+
+    def new_recording_part(self, session_id: str, mime: str) -> int:
+        """Start a part (first recording or "Fortsetzen"): each part has its own container header."""
+        with self.lock(session_id):
+            meta = self.get(session_id)
+            rec = meta.get("recording")
+            if not rec or rec["state"] != "recording":
+                raise RecordingError("Die Aufnahme ist bereits abgeschlossen")
+            ext = RECORDING_EXTENSIONS.get(mime.split(";")[0].strip().lower(), ".webm")
+            index = len(rec["parts"])
+            rec["parts"].append({"file": f"recording-{index}{ext}", "mime": mime, "bytes": 0, "next_seq": 0})
+            (self.dir(session_id) / rec["parts"][-1]["file"]).touch()
+            self.update(session_id, recording=rec)
+            return index
+
+    def append_chunk(self, session_id: str, part: int, seq: int, data: bytes) -> dict[str, Any]:
+        """Append chunk `seq` of `part`; repeated chunks are ignored, gaps raise ChunkGap."""
+        with self.lock(session_id):
+            meta = self.get(session_id)
+            rec = meta.get("recording")
+            if not rec or rec["state"] != "recording":
+                raise RecordingError("Die Aufnahme ist bereits abgeschlossen")
+            if not 0 <= part < len(rec["parts"]):
+                raise RecordingError("Unbekannter Abschnitt der Aufnahme")
+            # an older part still accepts its last chunks (sent after "Fortsetzen" began a new one)
+            entry = rec["parts"][part]
+            if seq < entry["next_seq"]:
+                return rec  # sent twice (lost response): already stored
+            if seq > entry["next_seq"]:
+                raise ChunkGap(entry["next_seq"])
+            with open(self.dir(session_id) / entry["file"], "ab") as f:
+                f.write(data)
+            entry["next_seq"] += 1
+            entry["bytes"] += len(data)
+            rec["last_chunk_at"] = time.time()
+            self.update(session_id, recording=rec, audio_bytes=sum(p["bytes"] for p in rec["parts"]))
+            return rec
+
+    def finish_recording(self, session_id: str) -> dict[str, Any]:
+        """Join the parts into audio.mp3; afterwards the session is like an uploaded one."""
+        with self.lock(session_id):
+            meta = self.get(session_id)
+            rec = meta.get("recording")
+            if not rec or rec["state"] != "recording":
+                raise RecordingError("Die Aufnahme ist bereits abgeschlossen")
+            directory = self.dir(session_id)
+            parts = [directory / p["file"] for p in rec["parts"] if p["bytes"] > 0]
+            if not parts:
+                raise RecordingError("Die Aufnahme ist leer")
+            target = directory / "audio.mp3"
+            concat_audio(parts, target)
+            for p in rec["parts"]:
+                (directory / p["file"]).unlink(missing_ok=True)
+            rec["state"] = "done"
+            rec["finished_at"] = time.time()
+            return self.update(
+                session_id,
+                recording=rec,
+                audio_file="audio.mp3",
+                audio_filename=f"{meta['title']}.mp3",
+                audio_bytes=target.stat().st_size,
+                duration_seconds=probe_duration(target),
+            )
 
     def get(self, session_id: str) -> dict[str, Any]:
         meta = read_json(self._meta_path(session_id))

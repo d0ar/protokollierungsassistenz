@@ -52,7 +52,7 @@ export interface Session {
   created_at: number;
   updated_at: number;
   title: string;
-  audio_filename: string;
+  audio_filename: string | null;
   audio_bytes: number;
   duration_seconds: number | null;
   invitation_filename: string | null;
@@ -66,6 +66,26 @@ export interface Session {
   active_jobs: Job[];
   extraction_job_id?: string | null;
   lock: { client_id: string; browser_id: string; device: string; ip: string; since: number } | null;
+  /** choices made at the start (requirement 30); missing for older sessions */
+  options?: SessionOptions;
+  /** live recording in the browser (requirement 30) */
+  recording?: Recording | null;
+}
+
+export interface SessionOptions {
+  protocol_type_id: string | null;
+  single_speaker: boolean;
+  speaker_name: string | null;
+  /** no invitation: summarize at once and open the protocol page */
+  dictation: boolean;
+}
+
+export interface Recording {
+  state: 'recording' | 'done';
+  started_at: number;
+  last_chunk_at: number | null;
+  finished_at?: number;
+  parts: { file: string; mime: string; bytes: number; next_seq: number }[];
 }
 
 export interface AgendaExtraction {
@@ -146,6 +166,8 @@ export interface ProtocolType {
   prompt_top: string;
   prompt_generic: string;
   builtin: boolean;
+  /** delivered with the application ("Standard", "Diktat"): can be reset to the shipped prompts */
+  shipped?: boolean;
   customized: boolean;
 }
 

@@ -16,6 +16,7 @@ import AssignmentPage from './components/AssignmentPage';
 import Layout from './components/Layout';
 import ProcessingView from './components/ProcessingView';
 import ProtocolPage from './components/ProtocolPage';
+import RecordingView from './components/RecordingView';
 import SettingsDrawer from './components/SettingsDrawer';
 import StartPage from './components/StartPage';
 import StepIndicator from './components/StepIndicator';
@@ -96,7 +97,11 @@ export default function App() {
           toast={toast}
         />
       ) : (
-        <StartPage backendAvailable={backendAvailable} onOpen={(id) => navigate({ session: id, view: 'assign' })} />
+        <StartPage
+          backendAvailable={backendAvailable}
+          settings={settings.view}
+          onOpen={(id) => navigate({ session: id, view: 'assign' })}
+        />
       )}
       <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} view={settings.view} update={settings.update} onView={settings.replace} />
       {toastView}
@@ -214,11 +219,23 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
       .sort((a, b) => (a.name ? 0 : 1) - (b.name ? 0 : 1) || (a.name || a.label).localeCompare(b.name || b.label, 'de'));
   }, [sentences, speakerNames]);
 
-  // requirement 24: a session gets the default protocol type the first time it is edited
+  // requirement 24: a session gets a protocol type the first time it is edited – the one
+  // chosen at the start (requirement 30) or the default; likewise the name of a single speaker
   useEffect(() => {
-    if (readOnly || !state || !settings || state.protocolTypeId) return;
-    setState((prev) => (prev.protocolTypeId ? prev : { ...prev, protocolTypeId: settings.default_type_id }));
-  }, [readOnly, state, settings, setState]);
+    if (readOnly || !state || !settings || !session || state.protocolTypeId) return;
+    const chosen = session.options?.protocol_type_id;
+    const typeId = chosen && settings.protocol_types.some((t) => t.id === chosen) ? chosen : settings.default_type_id;
+    const name = session.options?.single_speaker ? session.options.speaker_name : null;
+    setState((prev) =>
+      prev.protocolTypeId
+        ? prev
+        : {
+            ...prev,
+            protocolTypeId: typeId,
+            speakerNames: name && !prev.speakerNames.SPEAKER_00 ? { ...prev.speakerNames, SPEAKER_00: name } : prev.speakerNames,
+          },
+    );
+  }, [readOnly, state, settings, session, setState]);
 
   // ----- undo / redo (requirement 21) -----
   const [history, setHistory] = useState<History>(EMPTY_HISTORY);
@@ -387,6 +404,24 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
     }
   }, [getState, sentences, summaries, settings, navigate, toast, flush, readOnly]);
 
+  // requirement 30: a session without invitation (dictation) is summarized as a whole right
+  // after the transcription and opens on the protocol page
+  const dictationStarted = useRef(false);
+  useEffect(() => {
+    if (readOnly || !state || !sentences || !session?.options?.dictation || dictationStarted.current) return;
+    if (!state.protocolTypeId) return; // the chosen type (e.g. "Diktat") must be set before generating
+    dictationStarted.current = true;
+    if (state.tops.length > 0 || state.mode) return; // already set up (or an agenda added by hand)
+    const top: Top = { id: newId(), number: '', title: 'Gesamtes Gespräch' };
+    setState((prev) => ({
+      ...prev,
+      mode: 'generic',
+      tops: [top],
+      assignments: Object.fromEntries(sentences.map((s) => [s.id, top.id])),
+    }));
+    void goToProtocol();
+  }, [readOnly, state, sentences, session, setState, goToProtocol]);
+
   const highlightTerms = useMemo(() => settings?.settings.highlight_terms ?? [], [settings]);
 
   if (loadError) {
@@ -422,7 +457,7 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
           enabled={ready ? ['upload', 'assign', 'protocol'] : ['upload']}
           onSelect={(s) => (s === 'upload' ? goHome() : s === 'protocol' ? void goToProtocol() : navigate('assign'))}
         />
-        <span className="text-sm text-gray-700 font-medium truncate max-w-md" title={session.audio_filename}>
+        <span className="text-sm text-gray-700 font-medium truncate max-w-md" title={session.audio_filename ?? undefined}>
           {session.title}
         </span>
         {!events.live && (
@@ -475,7 +510,21 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
         </div>
       )}
       <div className="flex-1 min-h-0">
-        {!ready ? (
+        {session.recording?.state === 'recording' ? (
+          <RecordingView
+            session={session}
+            readOnly={readOnly}
+            onSession={setSession}
+            onDiscard={async () => {
+              try {
+                await deleteSession(sessionId);
+                goHome();
+              } catch (e) {
+                toast({ text: `Aufnahme kann nicht gelöscht werden: ${e instanceof Error ? e.message : e}`, duration: 8000 });
+              }
+            }}
+          />
+        ) : !ready ? (
           <ProcessingView
             session={session}
             job={transcriptionJob}

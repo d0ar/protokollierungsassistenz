@@ -27,6 +27,10 @@ KI-Zusammenfassung pro TOP → **Export**.
   Klick auf einen TOP springt zu seinen Abschnitten, Doppelklick spielt ab. Spaltenbreiten sind verschiebbar.
   ↶/↷ (Strg+Z / Strg+Y) machen Zuordnungen und TOP-Änderungen rückgängig; „Kopieren ▾“ kopiert das Transkript
   eines TOP oder das ganze Transkript.
+- **Live aufnehmen**: Aufnahme direkt im Browser (auch am Handy), laufend auf dem Server gesichert, mit Pause und
+  Fortsetzen nach einer Unterbrechung. Ohne Einladung wird sie als **Diktat** behandelt: Protokolltyp „Diktat“
+  (Vermerk mit Anliegen, Kernaussagen, nächsten Schritten), sofort zusammengefasst. „Nur eine Person spricht“
+  lässt die Sprechererkennung weg. Braucht https – siehe [Live aufnehmen](#live-aufnehmen--live-recording-https).
 - **Transkript bearbeiten**: „✎ Bearbeiten“ im Transkriptkopf (Zuordnungs- und Protokollseite). Klick markiert
   Sätze, auch einzelne innerhalb eines Absatzes (Umschalt-Klick: Bereich). Markierte Sätze bekommen einen
   anderen oder einen **neuen Sprecher**, Doppelklick ändert den Text, „✂ Hier teilen“ trennt einen Satz an der
@@ -282,6 +286,51 @@ Sitzungen, Einstellungen und Sprecherprofile liegen in `./data` und bleiben dabe
 
 ---
 
+## Live aufnehmen / Live recording (https)
+
+„🎙 Live aufnehmen“ auf der Startseite nimmt direkt im Browser auf (Pegel, Pause, Mikrofon-Auswahl). Die Aufnahme
+wird alle 5 Sekunden auf den Server übertragen; bricht etwas ab (Tab geschlossen, WLAN weg, Handy gesperrt),
+steht die Sitzung als „Aufnahme unterbrochen“ in der Liste und lässt sich fortsetzen oder abschließen. Nach dem
+Stopp wird transkribiert – ohne Einladung als **Diktat**: sofort zusammengefasst (Protokolltyp „Diktat“), die
+Sitzung öffnet auf der Protokollseite. „Nur eine Person spricht“ schaltet die Sprechererkennung ab.
+
+Browser geben das Mikrofon **nur über https** (oder auf `localhost`) frei. Über `http://<server>:3000` erscheint
+statt des Aufnahmeknopfs ein Hinweis; Hochladen geht weiterhin. Für die Aufnahme gehört ein Reverse-Proxy mit
+Zertifikat vor das Frontend, z. B. nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name protokoll.example.de;
+    ssl_certificate     /etc/ssl/protokoll.crt;   # Zertifikat der eigenen IT
+    ssl_certificate_key /etc/ssl/protokoll.key;
+    client_max_body_size 2G;                       # Uploads langer Aufnahmen
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;          # Frontend-Container
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;                       # Live-Fortschritt (Server-Sent Events)
+        proxy_request_buffering off;
+        proxy_read_timeout 600s;
+    }
+}
+```
+
+oder Caddy (holt sich das Zertifikat selbst bzw. nutzt mit `tls internal` eine eigene Zertifizierungsstelle):
+
+```
+protokoll.example.de {
+    reverse_proxy 127.0.0.1:3000 {
+        flush_interval -1
+    }
+}
+```
+
+---
+
 ## Corporate Design
 
 Das Aussehen kommt aus einem Ordner unter `branding/`, gewählt in `.env`:
@@ -493,7 +542,7 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 | Endpoint                                   | Method     | Description                                              |
 | ------------------------------------------ | ---------- | -------------------------------------------------------- |
 | `/health`                                  | GET        | Health check (200 once the models are loaded)            |
-| `/api/sessions`                            | GET / POST | List sessions / create one (`audio`, optional `invitation` PDF) and queue its transcription |
+| `/api/sessions`                            | GET / POST | List sessions / create one (`audio`, optional `invitation` PDF, `title`, `protocol_type_id`, `single_speaker`, `speaker_name`) and queue its transcription |
 | `/api/sessions/{id}`                       | GET / DELETE | Session with transcription job and active jobs / delete everything of it |
 | `/api/sessions/{id}/transcript`            | GET        | Sentence-level transcript (`sentences[]`)                |
 | `/api/sessions/{id}/audio`                 | GET        | Recording (supports Range requests)                      |
@@ -504,7 +553,7 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 | `/api/jobs/{id}` · `/api/jobs/{id}/cancel` | GET · POST | Job status · cancel                                      |
 | `/api/settings`                            | GET / PUT  | Prompts and highlight terms (central), protocol types, prompt hashes per type |
 | `/api/protocol-types` · `/{id}`            | POST · PATCH, DELETE | Create (optionally as copy) · rename / change prompts, delete |
-| `/api/protocol-types/default` · `/standard/reset` | PUT · POST | Default type for new sessions · restore the shipped Standard prompts |
+| `/api/protocol-types/default` · `/{id}/reset` | PUT · POST | Default type for new sessions · restore the shipped prompts ("standard", "diktat") |
 | `/api/sessions/{id}/extract-tops`          | POST       | Agenda (number + title), committee and date from the stored invitation |
 | `/api/sessions/{id}/summaries`             | GET        | Summaries per TOP-ID (incl. previous version, live text) |
 | `/api/sessions/{id}/summaries/{top}/generate` | POST    | Queue a (re)generation with the current prompt (streamed via `/events`) |
@@ -513,6 +562,10 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 | `/api/sessions/{id}/export/audio.zip`      | GET        | MP3s of all TOPs                                         |
 | `/api/sessions/{id}/export/protocol.{docx,md,txt}` | GET | Protocol                                                 |
 | `/api/sessions/{id}/speakers`              | GET        | Per speaker: linked profile, best profile match, `pending` while the fingerprint is recomputed |
+| `/api/recordings`                          | POST       | Start a live recording (form: `mime`, `title`, `invitation`, `protocol_type_id`, `single_speaker`, `speaker_name`) |
+| `/api/sessions/{id}/recording/chunks?part=&seq=` | POST | Append a chunk (raw body); repeated chunks are ignored, a gap answers 409 with `expected` |
+| `/api/sessions/{id}/recording/parts`       | POST       | New part after an interruption (own container header) |
+| `/api/sessions/{id}/recording/finish`      | POST       | Join the parts into MP3 and start the transcription |
 | `/api/sessions/{id}/speaker-embeddings`    | POST       | Recompute fingerprints of speakers changed by hand (GPU job; `job: null` if none) |
 | `/api/sessions/{id}/speakers/{spk}/profile` | POST / DELETE | Save speaker as / add to a profile · unlink           |
 | `/api/speaker-profiles` · `/{id}` · `/{id}/merge` | GET · PATCH, DELETE · POST | Profile management         |
