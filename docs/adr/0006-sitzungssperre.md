@@ -26,3 +26,5 @@ Anmeldung und keine Benutzeridentität.
 - Kein Schutz gegen Absicht: Wer übernehmen will, kann es. Ziel ist, versehentliches paralleles
   Bearbeiten zu verhindern.
 - Der Revisionszähler bleibt als zweite Sicherung bestehen.
+- *Ergänzt durch ADR-0010:* Mit Anmeldung zeigt die Sperre zusätzlich den Namen der Person; die Sperre bleibt
+  pro Tab.

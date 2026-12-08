@@ -30,4 +30,5 @@ die Erzeugung.
 - `./data` muss als Volume gemountet sein.
 - Ein einzelner Backend-Prozess (uvicorn ohne mehrere Worker), weil die Warteschlangen im
   Prozess laufen.
-- Keine Anmeldung: Wer die Instanz erreicht, sieht alle Sitzungen.
+- Keine Anmeldung: Wer die Instanz erreicht, sieht alle Sitzungen. *Abgelöst durch ADR-0010:* Sitzungen
+  gehören einer Gruppe; die Aufbewahrung gilt pro Gruppe.

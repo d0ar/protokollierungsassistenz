@@ -329,3 +329,37 @@ Regression: `features_17_21.py` läuft vollständig durch, Backend-Tests im GPU-
 | Browser-Test (`features_30.py`, Chromium mit eingespieltem Mikrofon auf dem Testrechner) | Aufnahme mit Pause, Verlassen der Seite → „Aufnahme unterbrochen“, Fortsetzen als zweiter Abschnitt, Stopp → 28 s MP3, ein Sprecher mit Namen, Zusammenfassung mit „Diktat“, Start auf der Protokollseite |
 
 Regression: `features_25_29.py` und `features_23_24.py` laufen vollständig durch.
+
+## Erweiterung (2026-12-08): Anforderung 31
+
+Geklärt in einer Anforderungsrunde („grill-me“). Einsatz: etwa 20 Personen, nur internes Netz bzw. VPN.
+Tragende Entscheidungen: [ADR-0010](adr/0010-anmeldung-mit-gruppen-als-arbeitsbereiche.md).
+
+### 31. Anmeldung und Gruppen
+- **Gruppen als Arbeitsbereiche:** Jede Sitzung gehört einer Gruppe; nur deren Mitglieder sehen und bearbeiten
+  sie. Gruppenwahl beim Anlegen (entfällt bei nur einer Gruppe); Sitzungsliste nach Gruppe filterbar.
+- **Rollen:** Administrator (Konten, Gruppen, Mitgliedschaften, Aufbewahrung je Gruppe, Sitzungen verschieben,
+  sieht alle Sitzungen) und Nutzer.
+- **Pro Gruppe:** Protokolltypen und Hervorhebungsbegriffe (von allen Mitgliedern pflegbar; neue Gruppe mit Kopien
+  der mitgelieferten Typen), Sprecherprofile (nicht verschiebbar), Aufbewahrungsfrist (≤ `SESSION_RETENTION_DAYS_MAX`,
+  Warnung vor dem Verkürzen).
+- **Gruppe auflösen** löscht alles darin nach Eintippen des Namens. **Umstieg:** Bestehendes kommt in „Allgemein“.
+- **Konten** in der Anwendung, Benutzername = Windows-Anmeldename; Passwortprüfung austauschbar (später LDAP/AD).
+  Sperren statt Löschen.
+- **Passwörter:** mindestens 8 Zeichen, Groß-/Kleinbuchstaben, Ziffer, Ablauf nach 365 Tagen; Sperrliste häufiger
+  Passwörter; nicht gleich dem bisherigen; Argon2id. Erst- und Ersatzpasswort als Einmalpasswort vom Administrator
+  (7 Tage gültig). Ab dem 5. Fehlversuch wachsende Wartezeit bis 15 min, keine Sperre.
+- **Erster Administrator / Notfall:** `docker compose exec backend python -m auth admin <name>`.
+- **Anmeldung:** serverseitig, Cookie `HttpOnly`/`Secure`/`SameSite=Strict`. Ohne „Angemeldet bleiben“ bis zum
+  Schließen des Browsers (serverseitig 12 h ohne Anfrage), mit höchstens 30 Tage (verkürzbar, standardmäßig aus).
+  „Meine Anmeldungen“ mit Beenden; Sperre oder Passwortwechsel beendet alle. Abgelaufene Anmeldung → Anmeldefenster
+  über der Seite, Arbeit und Live-Aufnahme bleiben erhalten.
+- **Durchsetzung im Backend** an jedem Endpunkt außer `/health` und Anmeldung; Port `8010` nicht mehr
+  veröffentlicht; https über den Reverse-Proxy der IT (`TRUSTED_PROXY`), Anmeldung nur über https.
+- **Änderungsprotokoll** der Sicherheitsereignisse inkl. Zugriffen von Administratoren auf fremde Gruppen; keine
+  Lesezugriffe; nur für Administratoren; 12 Monate.
+- **Betrieb (README):** `./data` und Backups verschlüsselt ablegen; Port 3000 per Firewall nur für den Proxy;
+  Personalrat und Datenschutzbeauftragte beteiligen.
+
+Umsetzung in Blöcken: (1) Konten und Anmeldung, (2) Gruppen und Datenumzug, (3) Gruppeneinstellungen und
+Sprecherprofile pro Gruppe, (4) Verwaltungsoberfläche und Änderungsprotokoll.

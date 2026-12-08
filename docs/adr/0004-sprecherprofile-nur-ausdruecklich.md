@@ -36,3 +36,5 @@ niedriger liegen; dann greift eher der Vorschlag.
   zu erwähnen.
 - Die Stimm-Fingerabdrücke einer Sitzung werden mit der Sitzung gelöscht; Profile
   bleiben bis zum ausdrücklichen Löschen.
+- *Ergänzt durch ADR-0010:* Sprecherprofile gehören einer Gruppe und sind nicht zwischen Gruppen
+  verschiebbar; sie werden mit der Gruppe gelöscht.

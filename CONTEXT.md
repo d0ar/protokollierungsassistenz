@@ -25,8 +25,14 @@ verwenden diese Begriffe.
 | **Korrektur** | Von Hand geänderter Satz: anderer Sprecher, anderer Text, geteilt oder gelöscht. Liegt als Überlagerung im Arbeitsstand; das Transkript selbst bleibt das Original der Transkription. | Bearbeitetes Transkript (als eigene Datei) |
 | **Bearbeitungsmodus** | Zustand der Transkriptansicht, in dem ein Klick Sätze markiert (statt sie einem TOP zuzuordnen) und Korrekturen möglich sind. | Editiermodus |
 | **Stimm-Fingerabdruck** | Embedding-Vektor eines Sprechers aus der PyAnnote-Diarisierung, nach Korrekturen aus den aktuellen Sätzen des Sprechers neu berechnet. Biometrisches Datum. | Embedding (im UI) |
-| **Sprecherprofil** | Sitzungsübergreifend gespeicherter Name plus bis zu 10 Stimm-Fingerabdrücke. Entsteht nur ausdrücklich. | |
+| **Sprecherprofil** | Sitzungsübergreifend gespeicherter Name plus bis zu 10 Stimm-Fingerabdrücke. Entsteht nur ausdrücklich und gehört einer Gruppe. | |
 | **Hörprobe** | Kurzer Audioausschnitt (max. 8 s) eines Sprechers zum Erkennen der Stimme. | Ausschnitt (intern) |
 | **Hervorhebungsbegriffe** | Zentral gespeicherte Liste von Begriffen, die in Transkriptansichten markiert werden. | Keywords |
 | **Job** | Gespeicherte Hintergrundarbeit im Backend (Transkription, Zusammenfassung). Läuft in einer **Warteschlange** (GPU oder LLM) und übersteht Neustarts. | Task |
-| **Einstellungen** | Zentral gespeicherte Protokolltypen und Hervorhebungsbegriffe (`./data/settings.json`). Darstellungsvorlieben (Spaltenbreiten, Ansicht Absätze/Sätze) gehören nicht dazu, sie liegen im Browser. | |
+| **Einstellungen** | Protokolltypen und Hervorhebungsbegriffe einer **Gruppe**, auf dem Server gespeichert. Darstellungsvorlieben (Spaltenbreiten, Ansicht Absätze/Sätze) gehören nicht dazu, sie liegen im Browser. | |
+| **Konto** | Zugang einer Person: Benutzername (= Windows-Anmeldename), Anzeigename, Rolle, Gruppen. Wird gesperrt, nicht gelöscht. | Benutzer, User |
+| **Gruppe** | Arbeitsbereich, dem jede Sitzung, jedes Sprecherprofil und ein Satz Einstellungen gehört; ihre Mitglieder sehen und bearbeiten alles darin. Hat eine eigene Aufbewahrungsfrist. | Team, Mandant |
+| **Administrator** | Rolle, die Konten, Gruppen und Mitgliedschaften verwaltet und alle Sitzungen sieht. Gegenstück: **Nutzer**. | Admin (im UI) |
+| **Anmeldung** | Technische Login-Session eines Kontos auf einem Gerät (Cookie, serverseitig gespeichert, einzeln beendbar). | Sitzung, Session |
+| **Einmalpasswort** | Vom Administrator erzeugtes Passwort für die erste Anmeldung oder nach dem Zurücksetzen; muss sofort ersetzt werden. | Startpasswort |
+| **Änderungsprotokoll** | Liste der Sicherheitsereignisse (Anmeldungen, Konten, Gruppen, Löschungen, Zugriffe von Administratoren auf fremde Gruppen); nur für Administratoren, 12 Monate. | Audit-Log (im UI), Logbuch |

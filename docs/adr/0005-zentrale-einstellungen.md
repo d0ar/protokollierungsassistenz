@@ -20,4 +20,5 @@ einer Person genutzt.
 
 ## Folgen
 
-- Ohne Anmeldung kann jeder, der die Instanz erreicht, die Einstellungen ändern.
+- Ohne Anmeldung kann jeder, der die Instanz erreicht, die Einstellungen ändern. *Abgelöst durch ADR-0010:*
+  Protokolltypen und Hervorhebungsbegriffe liegen pro Gruppe; ihre Mitglieder ändern sie.
