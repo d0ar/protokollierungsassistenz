@@ -2,43 +2,37 @@ import { useCallback, useEffect, useState } from 'react';
 import { getSettings, putSettings } from '../api';
 import type { Settings, SettingsView } from '../types';
 
-const LEGACY_KEY = 'llm-settings';
-const MIGRATED_KEY = 'llm-settings-migrated';
-
 /**
- * Central settings (ADR-0005). On first load a prompt the user had customised in the
- * old browser-only settings is taken over once, if the server prompt is untouched.
+ * Settings of a group: protocol types and highlight terms (ADR-0005, ADR-0010).
+ * `view` is only ever the one of `groupId` (null while it loads or without a group).
  */
-export function useSettings() {
+export function useSettings(groupId: string | null) {
   const [view, setView] = useState<SettingsView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
-    getSettings()
-      .then(async (v) => {
-        try {
-          if (!localStorage.getItem(MIGRATED_KEY)) {
-            const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) ?? 'null') as
-              | { systemPrompt?: string; promptModified?: boolean }
-              | null;
-            localStorage.setItem(MIGRATED_KEY, '1');
-            if (legacy?.promptModified && legacy.systemPrompt?.trim() && !v.customized.prompt_top) {
-              v = await putSettings({ prompt_top: legacy.systemPrompt });
-            }
-          }
-        } catch {
-          /* storage unavailable or migration failed: keep server settings */
-        }
-        setView(v);
-      })
-      .catch((e: Error) => setError(e.message));
-  }, []);
+    if (!groupId) return;
+    let alive = true;
+    getSettings(groupId)
+      .then((v) => alive && setView(v))
+      .catch((e: Error) => alive && setError(e.message));
+    return () => {
+      alive = false;
+    };
+  }, [groupId, nonce]);
 
-  const update = useCallback(async (changes: Partial<Settings> & { reset?: (keyof Settings)[] }) => {
-    const v = await putSettings(changes);
-    setView(v);
-    return v;
-  }, []);
+  const update = useCallback(
+    async (changes: Partial<Settings> & { reset?: (keyof Settings)[] }) => {
+      if (!groupId) throw new Error('Keine Gruppe gewählt');
+      const v = await putSettings(groupId, changes);
+      setView(v);
+      return v;
+    },
+    [groupId],
+  );
 
-  return { view, error, update, replace: setView };
+  const reload = useCallback(() => setNonce((n) => n + 1), []);
+
+  return { view: view && view.group_id === groupId ? view : null, error, update, replace: setView, reload };
 }

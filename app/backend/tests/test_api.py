@@ -1,6 +1,7 @@
 import json
 
 from conftest import FAKE_SENTENCES, wait_for
+from conftest import gurl
 
 
 def create_session(client, audio_bytes, invitation=None):
@@ -104,12 +105,12 @@ def test_events_stream_job_snapshots(client, audio_bytes):
 
 
 def test_settings_defaults_update_and_reset(client):
-    view = client.get("/api/settings").json()
+    view = client.get(gurl("/settings")).json()
     assert view["settings"]["highlight_terms"] == []
     assert view["settings"]["prompt_top"] == view["defaults"]["prompt_top"]
     assert view["customized"] == {"prompt_top": False, "prompt_generic": False, "highlight_terms": False}
 
-    r = client.put("/api/settings", json={"highlight_terms": [" Haushalt ", "haushalt", "", "Bebauungsplan Nr. 12"],
+    r = client.put(gurl("/settings"), json={"highlight_terms": [" Haushalt ", "haushalt", "", "Bebauungsplan Nr. 12"],
                                           "prompt_top": "Fasse zusammen."})
     assert r.status_code == 200
     s = r.json()
@@ -117,9 +118,9 @@ def test_settings_defaults_update_and_reset(client):
     assert s["settings"]["prompt_top"] == "Fasse zusammen."
     assert s["customized"]["prompt_top"] is True
 
-    assert client.put("/api/settings", json={"prompt_generic": "  "}).status_code == 422
+    assert client.put(gurl("/settings"), json={"prompt_generic": "  "}).status_code == 422
 
-    r = client.put("/api/settings", json={"reset": ["prompt_top"]})
+    r = client.put(gurl("/settings"), json={"reset": ["prompt_top"]})
     assert r.json()["settings"]["prompt_top"] == view["defaults"]["prompt_top"]
     assert r.json()["settings"]["highlight_terms"] == ["Haushalt", "Bebauungsplan Nr. 12"]
 

@@ -3,6 +3,7 @@ import pytest
 
 from speakers import MAX_SAMPLES, ProfileNotFound, ProfileStore
 from test_api import create_session, wait_transcribed
+from conftest import gurl
 
 
 def vec(*xs):
@@ -74,8 +75,8 @@ def test_speaker_endpoints(client, audio_bytes):
     wait_transcribed(client, s2)
     match = client.get(f"/api/sessions/{s2}/speakers").json()["speakers"]["SPEAKER_00"]["match"]
     assert match["name"] == "Vorsitzender" and match["decision"] == "auto"
-    assert "embedding" not in str(client.get("/api/speaker-profiles").json())
+    assert "embedding" not in str(client.get(gurl("/speaker-profiles")).json())
 
-    assert client.patch(f"/api/speaker-profiles/{pid}", json={"name": "Herr Becker"}).json()["name"] == "Herr Becker"
+    assert client.patch(gurl(f"/speaker-profiles/{pid}"), json={"name": "Herr Becker"}).json()["name"] == "Herr Becker"
     client.delete(f"/api/sessions/{s1}/speakers/SPEAKER_00/profile")
-    assert client.get("/api/speaker-profiles").json()["profiles"] == []
+    assert client.get(gurl("/speaker-profiles")).json()["profiles"] == []

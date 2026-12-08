@@ -5,6 +5,7 @@ import time
 import pytest
 
 from conftest import TEST_PASSWORD, add_account, new_client, sign_in
+from conftest import gurl
 
 
 def _detail(r):
@@ -81,7 +82,7 @@ def test_everything_needs_a_sign_in(client):
     anon = new_client()
     r = anon.get("/api/sessions")
     assert r.status_code == 401 and _detail(r)["code"] == "signed_out"
-    assert anon.get("/api/settings").status_code == 401
+    assert anon.get(gurl("/settings")).status_code == 401
     assert anon.get("/api/sessions/x/audio").status_code == 401
     assert anon.get("/api/sessions/x/events").status_code == 401
     assert anon.get("/api/sessions/x/export/protocol.docx").status_code == 401
@@ -266,12 +267,12 @@ def test_sign_in_only_over_https(client, monkeypatch):
 
 
 def test_foreign_origin_is_rejected(client):
-    evil = client.post("/api/protocol-types", json={"name": "X"}, headers={"origin": "https://evil.example"})
+    evil = client.post(gurl("/protocol-types"), json={"name": "X"}, headers={"origin": "https://evil.example"})
     assert evil.status_code == 403 and _detail(evil)["code"] == "foreign_origin"
-    own = client.post("/api/protocol-types", json={"name": "X"}, headers={"origin": "https://testserver"})
+    own = client.post(gurl("/protocol-types"), json={"name": "X"}, headers={"origin": "https://testserver"})
     assert own.status_code == 200
     # nginx passes Host without the port, the browser's Origin has it
-    own_port = client.post("/api/protocol-types", json={"name": "Y"},
+    own_port = client.post(gurl("/protocol-types"), json={"name": "Y"},
                            headers={"origin": "http://testserver:3000", "host": "testserver"})
     assert own_port.status_code == 200
 

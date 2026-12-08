@@ -27,6 +27,7 @@ const type = (id: string, name: string): ProtocolType => ({
   customized: false,
 });
 const settings = {
+  group_id: 'g-bau', // settings of the chosen group (ADR-0010)
   protocol_types: [type('standard', 'Standard'), type('diktat', 'Diktat'), type('pt-1', 'Ergebnisprotokoll')],
   default_type_id: 'pt-1',
 } as unknown as SettingsView;
@@ -113,6 +114,7 @@ describe('StartPage (requirement 30)', () => {
     fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [audio] } });
     const button = screen.getByRole('button', { name: /Hochladen und transkribieren/ }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
+    expect((screen.getByLabelText('Protokolltyp') as HTMLSelectElement).textContent).toBe('erst Gruppe wählen');
     fireEvent.change(screen.getByLabelText('Gruppe der neuen Sitzung'), { target: { value: 'g-jugend' } });
     expect(button.disabled).toBe(false);
     await act(async () => {

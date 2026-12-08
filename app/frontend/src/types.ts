@@ -186,6 +186,8 @@ export interface ProtocolType {
 }
 
 export interface SettingsView {
+  /** settings belong to a group (ADR-0010) */
+  group_id: string;
   settings: Settings;
   defaults: Settings;
   customized: Record<keyof Settings, boolean>;

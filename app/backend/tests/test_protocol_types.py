@@ -12,6 +12,7 @@ from conftest import wait_for
 from settings_store import ProtocolTypes, SettingsError, SettingsStore
 from test_api import create_session, wait_transcribed
 from test_summaries import fake_llm, generate, summary, wait_status  # noqa: F401 (fixture)
+from conftest import gurl
 
 
 def test_store_standard_custom_default(tmp_path):
@@ -48,13 +49,13 @@ def test_existing_prompts_become_standard(tmp_path):
 
 def test_api_and_generation_use_the_selected_type(client, audio_bytes, fake_llm):
     calls, _ = fake_llm
-    view = client.post("/api/protocol-types", json={"name": "Kurzprotokoll", "copy_from": "standard"}).json()
+    view = client.post(gurl("/protocol-types"), json={"name": "Kurzprotokoll", "copy_from": "standard"}).json()
     tid = view["created_id"]
-    view = client.patch(f"/api/protocol-types/{tid}", json={"prompt_top": "Zwei Sätze.", "description": "kurz"}).json()
+    view = client.patch(gurl(f"/protocol-types/{tid}"), json={"prompt_top": "Zwei Sätze.", "description": "kurz"}).json()
     assert [t["name"] for t in view["protocol_types"]] == ["Standard", "Diktat", "Kurzprotokoll"]
     assert view["type_prompt_hashes"][tid]["top"] != view["type_prompt_hashes"]["standard"]["top"]
-    assert client.patch("/api/protocol-types/nope", json={"name": "x"}).status_code == 404
-    assert client.post("/api/protocol-types", json={"name": " "}).status_code == 422
+    assert client.patch(gurl("/protocol-types/nope"), json={"name": "x"}).status_code == 404
+    assert client.post(gurl("/protocol-types"), json={"name": " "}).status_code == 422
 
     sid = create_session(client, audio_bytes)["id"]
     wait_transcribed(client, sid)
@@ -64,13 +65,13 @@ def test_api_and_generation_use_the_selected_type(client, audio_bytes, fake_llm)
     assert calls[-1]["system_prompt"] == "Zwei Sätze."
     assert done["prompt_hash"] == view["type_prompt_hashes"][tid]["top"]
 
-    client.put("/api/protocol-types/default", json={"id": tid})
-    assert client.get("/api/settings").json()["default_type_id"] == tid
-    assert client.delete(f"/api/protocol-types/{tid}").json()["default_type_id"] == "standard"
+    client.put(gurl("/protocol-types/default"), json={"id": tid})
+    assert client.get(gurl("/settings")).json()["default_type_id"] == tid
+    assert client.delete(gurl(f"/protocol-types/{tid}")).json()["default_type_id"] == "standard"
 
 
 def test_export_heading_follows_the_protocol_type(client, audio_bytes):
-    tid = client.post("/api/protocol-types", json={"name": "Ergebnisprotokoll"}).json()["created_id"]
+    tid = client.post(gurl("/protocol-types"), json={"name": "Ergebnisprotokoll"}).json()["created_id"]
     sid = create_session(client, audio_bytes)["id"]
     wait_transcribed(client, sid)
     state = {"tops": [{"id": "t1", "number": "1", "title": "Eröffnung"}], "assignments": {},

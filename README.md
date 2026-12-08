@@ -59,8 +59,8 @@ KI-Zusammenfassung pro TOP → **Export**.
 
 Alle Daten bleiben auf diesem Server (`./data`); nur der Text der Zusammenfassungen geht an den konfigurierten
 LLM-Endpunkt. Es gibt keine Telemetrie. **Sprecherprofile** speichern Stimmmerkmale und sind damit biometrische
-Daten (Art. 9 DSGVO): Sie entstehen nur, wenn jemand „Als Profil speichern“ wählt, und lassen sich in den
-Einstellungen löschen. Die rechtliche Grundlage (z. B. Einwilligung) liegt beim Betreiber.
+Daten (Art. 9 DSGVO): Sie entstehen nur, wenn jemand „Als Profil speichern“ wählt, gelten nur in der Gruppe, in der
+sie angelegt wurden, und lassen sich in den Einstellungen löschen. Die rechtliche Grundlage (z. B. Einwilligung) liegt beim Betreiber.
 
 Die Anwendung verlangt eine **Anmeldung** (siehe [Anmeldung](#anmeldung--sign-in)). `./data` und Backups gehören auf
 einen **verschlüsselten Datenträger** (LUKS, BitLocker): Die Anwendung selbst verschlüsselt die gespeicherten Daten
@@ -588,7 +588,9 @@ The shipped prompts (protocol type „Standard“) live in `app/backend/prompt_*
 
 ### API Endpoints
 
-Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr/0002` and `0005`).
+Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr/0002`, `0005` and `0010`); settings and
+speaker profiles of a group under `./data/groups/<id>/`. Members (and administrators) reach `/api/groups/{g}/…`; all
+other groups answer 404.
 
 | Endpoint                                   | Method     | Description                                              |
 | ------------------------------------------ | ---------- | -------------------------------------------------------- |
@@ -612,9 +614,9 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 | `/api/sessions/{id}/jobs`                  | GET        | Jobs of the session                                      |
 | `/api/sessions/{id}/events`                | GET        | Server-Sent Events: job snapshots and streamed text      |
 | `/api/jobs/{id}` · `/api/jobs/{id}/cancel` | GET · POST | Job status · cancel                                      |
-| `/api/settings`                            | GET / PUT  | Prompts and highlight terms (central), protocol types, prompt hashes per type |
-| `/api/protocol-types` · `/{id}`            | POST · PATCH, DELETE | Create (optionally as copy) · rename / change prompts, delete |
-| `/api/protocol-types/default` · `/{id}/reset` | PUT · POST | Default type for new sessions · restore the shipped prompts ("standard", "diktat") |
+| `/api/groups/{g}/settings`                 | GET / PUT  | Highlight terms and protocol types of a group, prompt hashes per type |
+| `/api/groups/{g}/protocol-types` · `/{id}` | POST · PATCH, DELETE | Create (optionally as copy) · rename / change prompts, delete |
+| `/api/groups/{g}/protocol-types/default` · `/{id}/reset` | PUT · POST | Default type for new sessions · restore the shipped prompts ("standard", "diktat") |
 | `/api/sessions/{id}/extract-tops`          | POST       | Agenda (number + title), committee and date from the stored invitation |
 | `/api/sessions/{id}/summaries`             | GET        | Summaries per TOP-ID (incl. previous version, live text) |
 | `/api/sessions/{id}/summaries/{top}/generate` | POST    | Queue a (re)generation with the current prompt (streamed via `/events`) |
@@ -629,7 +631,8 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 | `/api/sessions/{id}/recording/finish`      | POST       | Join the parts into MP3 and start the transcription |
 | `/api/sessions/{id}/speaker-embeddings`    | POST       | Recompute fingerprints of speakers changed by hand (GPU job; `job: null` if none) |
 | `/api/sessions/{id}/speakers/{spk}/profile` | POST / DELETE | Save speaker as / add to a profile · unlink           |
-| `/api/speaker-profiles` · `/{id}` · `/{id}/merge` | GET · PATCH, DELETE · POST | Profile management         |
+| `/api/groups/{g}/speaker-profiles` · `/{id}` · `/{id}/merge` | GET · PATCH, DELETE · POST | Profile management of a group |
+| `/api/sessions/{id}/speaker-profiles`      | GET        | Profiles of the session's group                          |
 | `/api/sessions/{id}/agenda-extraction`     | GET        | Agenda extracted by the backend job after the upload (or null) |
 | `/api/sessions/{id}/auto-assign`           | POST       | Start an automatic assignment (`mode`: fill / replace)   |
 | `/api/sessions/{id}/auto-assignment` · `…/applied` | GET · POST | Latest result (or null) · mark as applied        |

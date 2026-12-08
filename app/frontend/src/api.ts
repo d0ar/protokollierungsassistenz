@@ -259,32 +259,35 @@ export const exportUrls = (id: string) => ({
   protocol: (fmt: 'docx' | 'md' | 'txt') => `${API_BASE}/api/sessions/${id}/export/protocol.${fmt}`,
 });
 
-// ----- Settings -----
+// ----- Settings and protocol types of a group (ADR-0010, requirement 24) -----
 
-export const getSettings = () => request<SettingsView>('/api/settings');
+const groupPath = (groupId: string) => `/api/groups/${encodeURIComponent(groupId)}`;
 
-// ----- Protocol types (requirement 24) -----
+export const listGroups = () => request<{ groups: Group[] }>('/api/groups');
 
-export const createProtocolType = (body: { name: string; description?: string; copy_from?: string }) =>
-  request<SettingsView & { created_id: string }>('/api/protocol-types', json('POST', body));
+export const getSettings = (groupId: string) => request<SettingsView>(`${groupPath(groupId)}/settings`);
+
+export const putSettings = (groupId: string, changes: Partial<Settings> & { reset?: (keyof Settings)[] }) =>
+  request<SettingsView>(`${groupPath(groupId)}/settings`, json('PUT', changes));
+
+export const createProtocolType = (groupId: string, body: { name: string; description?: string; copy_from?: string }) =>
+  request<SettingsView & { created_id: string }>(`${groupPath(groupId)}/protocol-types`, json('POST', body));
 
 export const updateProtocolType = (
+  groupId: string,
   id: string,
   body: Partial<{ name: string; description: string; prompt_top: string; prompt_generic: string }>,
-) => request<SettingsView>(`/api/protocol-types/${id}`, json('PATCH', body));
+) => request<SettingsView>(`${groupPath(groupId)}/protocol-types/${id}`, json('PATCH', body));
 
-export const deleteProtocolType = (id: string) =>
-  request<SettingsView>(`/api/protocol-types/${id}`, { method: 'DELETE' });
+export const deleteProtocolType = (groupId: string, id: string) =>
+  request<SettingsView>(`${groupPath(groupId)}/protocol-types/${id}`, { method: 'DELETE' });
 
 /** Shipped prompts again ("Standard" and shipped types such as "Diktat"). */
-export const resetProtocolType = (id: string) =>
-  request<SettingsView>(`/api/protocol-types/${id}/reset`, { method: 'POST' });
+export const resetProtocolType = (groupId: string, id: string) =>
+  request<SettingsView>(`${groupPath(groupId)}/protocol-types/${id}/reset`, { method: 'POST' });
 
-export const setDefaultProtocolType = (id: string) =>
-  request<SettingsView>('/api/protocol-types/default', json('PUT', { id }));
-
-export const putSettings = (changes: Partial<Settings> & { reset?: (keyof Settings)[] }) =>
-  request<SettingsView>('/api/settings', json('PUT', changes));
+export const setDefaultProtocolType = (groupId: string, id: string) =>
+  request<SettingsView>(`${groupPath(groupId)}/protocol-types/default`, json('PUT', { id }));
 
 // ----- Speakers -----
 
@@ -304,16 +307,22 @@ export const unlinkSpeakerProfile = (id: string, speaker: string) =>
 export const startSpeakerEmbeddings = (id: string) =>
   request<{ job: Job | null }>(`/api/sessions/${id}/speaker-embeddings`, { method: 'POST' });
 
-export const listProfiles = () => request<{ profiles: SpeakerProfile[] }>('/api/speaker-profiles');
+/** Speaker profiles of a group; they never leave it (ADR-0010). */
+export const listProfiles = (groupId: string) =>
+  request<{ profiles: SpeakerProfile[] }>(`${groupPath(groupId)}/speaker-profiles`);
 
-export const renameProfile = (profileId: string, name: string) =>
-  request<SpeakerProfile>(`/api/speaker-profiles/${profileId}`, json('PATCH', { name }));
+/** Profiles of the session's group (to add a speaker to an existing profile). */
+export const listSessionProfiles = (sessionId: string) =>
+  request<{ profiles: SpeakerProfile[] }>(`/api/sessions/${sessionId}/speaker-profiles`);
 
-export const deleteProfile = (profileId: string) =>
-  request<{ deleted: string }>(`/api/speaker-profiles/${profileId}`, { method: 'DELETE' });
+export const renameProfile = (groupId: string, profileId: string, name: string) =>
+  request<SpeakerProfile>(`${groupPath(groupId)}/speaker-profiles/${profileId}`, json('PATCH', { name }));
 
-export const mergeProfiles = (targetId: string, sourceId: string) =>
-  request<SpeakerProfile>(`/api/speaker-profiles/${targetId}/merge`, json('POST', { source_id: sourceId }));
+export const deleteProfile = (groupId: string, profileId: string) =>
+  request<{ deleted: string }>(`${groupPath(groupId)}/speaker-profiles/${profileId}`, { method: 'DELETE' });
+
+export const mergeProfiles = (groupId: string, targetId: string, sourceId: string) =>
+  request<SpeakerProfile>(`${groupPath(groupId)}/speaker-profiles/${targetId}/merge`, json('POST', { source_id: sourceId }));
 
 // ----- Jobs / events -----
 

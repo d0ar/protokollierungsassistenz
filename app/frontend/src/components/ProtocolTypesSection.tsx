@@ -35,7 +35,7 @@ export default function ProtocolTypesSection({ view, onView }: Props) {
   };
 
   const create = async (name: string, copyFrom: string) => {
-    const v = await run(() => createProtocolType({ name, copy_from: copyFrom }));
+    const v = await run(() => createProtocolType(view.group_id, { name, copy_from: copyFrom }));
     if (v && 'created_id' in v) setSelected((v as SettingsView & { created_id: string }).created_id);
     setNewName(null);
   };
@@ -94,18 +94,20 @@ export default function ProtocolTypesSection({ view, onView }: Props) {
           </li>
         ))}
       </ul>
-      <TypeEditor key={current.id} type={current} isDefault={current.id === view.default_type_id} run={run} onCopy={() => setNewName(`${current.name} (Kopie)`)} onDeleted={() => setSelected('standard')} />
+      <TypeEditor key={`${view.group_id}:${current.id}`} groupId={view.group_id} type={current} isDefault={current.id === view.default_type_id} run={run} onCopy={() => setNewName(`${current.name} (Kopie)`)} onDeleted={() => setSelected('standard')} />
     </section>
   );
 }
 
 function TypeEditor({
+  groupId,
   type,
   isDefault,
   run,
   onCopy,
   onDeleted,
 }: {
+  groupId: string;
   type: ProtocolType;
   isDefault: boolean;
   run: (fn: () => Promise<SettingsView>) => Promise<SettingsView | null>;
@@ -113,8 +115,8 @@ function TypeEditor({
   onDeleted: () => void;
 }) {
   // saving refreshes the settings view, so "Prompt geändert" hints use the new fingerprints at once
-  const top = useDraft(type.prompt_top, (v) => run(() => updateProtocolType(type.id, { prompt_top: v })));
-  const generic = useDraft(type.prompt_generic, (v) => run(() => updateProtocolType(type.id, { prompt_generic: v })));
+  const top = useDraft(type.prompt_top, (v) => run(() => updateProtocolType(groupId, type.id, { prompt_top: v })));
+  const generic = useDraft(type.prompt_generic, (v) => run(() => updateProtocolType(groupId, type.id, { prompt_generic: v })));
   const [name, setName] = useState(type.name);
   const [description, setDescription] = useState(type.description);
 
@@ -131,7 +133,7 @@ function TypeEditor({
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              onBlur={() => name.trim() && name !== type.name && void run(() => updateProtocolType(type.id, { name }))}
+              onBlur={() => name.trim() && name !== type.name && void run(() => updateProtocolType(groupId, type.id, { name }))}
               className="mt-0.5 w-full px-2 py-1 text-sm border border-gray-300 rounded"
             />
           </label>
@@ -140,7 +142,7 @@ function TypeEditor({
             <input
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              onBlur={() => description !== type.description && void run(() => updateProtocolType(type.id, { description }))}
+              onBlur={() => description !== type.description && void run(() => updateProtocolType(groupId, type.id, { description }))}
               className="mt-0.5 w-full px-2 py-1 text-sm border border-gray-300 rounded"
             />
           </label>
@@ -150,7 +152,7 @@ function TypeEditor({
         {isDefault ? (
           <span className="px-2 py-0.5 rounded bg-primary-50 text-primary-800 border border-primary-200">★ Standard für neue Sitzungen</span>
         ) : (
-          <button onClick={() => void run(() => setDefaultProtocolType(type.id))} className="text-primary-700 hover:underline">
+          <button onClick={() => void run(() => setDefaultProtocolType(groupId, type.id))} className="text-primary-700 hover:underline">
             Als Standard für neue Sitzungen
           </button>
         )}
@@ -160,7 +162,7 @@ function TypeEditor({
         {(type.builtin || type.shipped) && type.customized && (
           <button
             onClick={async () => {
-              const v = await run(() => resetProtocolType(type.id));
+              const v = await run(() => resetProtocolType(groupId, type.id));
               const t = v?.protocol_types.find((x) => x.id === type.id);
               if (t) {
                 top.reset(t.prompt_top);
@@ -176,7 +178,7 @@ function TypeEditor({
           <button
             onClick={async () => {
               if (!window.confirm(`Protokolltyp „${type.name}“ löschen?`)) return;
-              if (await run(() => deleteProtocolType(type.id))) onDeleted();
+              if (await run(() => deleteProtocolType(groupId, type.id))) onDeleted();
             }}
             className="text-red-600 hover:underline ml-auto"
           >

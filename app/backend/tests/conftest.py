@@ -87,6 +87,13 @@ def add_group(name, members=()):
     return group["id"]
 
 
+def gurl(path, group="Bauamt"):
+    """URL of a group's settings / protocol types / speaker profiles (ADR-0010)."""
+    import main
+
+    return f"/api/groups/{main.app.state.groups.by_name(group)['id']}{path}"
+
+
 def new_client():
     """Another browser: same app, own cookies, not signed in (https, so Secure cookies are sent)."""
     from fastapi.testclient import TestClient

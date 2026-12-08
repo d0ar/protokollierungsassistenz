@@ -58,6 +58,7 @@ from groups import (
     effective_retention_days,
     max_retention_days,
 )
+from group_data import GroupData
 from settings_store import STANDARD_TYPE_ID, ProtocolTypes, SettingsError, SettingsStore, default_settings
 from speakers import ProfileNotFound, ProfileStore
 from summaries import SummaryStore, prompt_hash
@@ -337,11 +338,9 @@ async def lifespan(app: FastAPI):
     root = data_dir()
     logger.info(f"Data directory: {root}")
     app.state.sessions = SessionStore(root)
-    app.state.settings = SettingsStore(root)
-    app.state.protocol_types = ProtocolTypes(app.state.settings)
-    app.state.protocol_types.seed()  # shipped types such as "Diktat" (requirement 30)
+    # settings (protocol types, highlight terms) and speaker profiles per group (ADR-0010)
+    app.state.group_data = GroupData(root)
     app.state.summaries = SummaryStore(app.state.sessions)
-    app.state.profiles = ProfileStore(root)
     app.state.locks = LockManager()
     app.state.accounts = AccountStore(root)
     app.state.signins = SignInStore(root)
@@ -448,7 +447,17 @@ def _may_access(account: dict[str, Any], meta: dict[str, Any]) -> bool:
 
 
 def _migrate_to_groups(app: FastAPI) -> None:
-    """Sessions from before the groups go to the start group "Allgemein" (ADR-0010)."""
+    """
+    Data from before the groups goes to the start group "Allgemein" (ADR-0010): sessions
+    without a group, the central settings.json and the speaker profiles.
+    """
+    data: GroupData = app.state.group_data
+    if data.has_legacy():
+        group = app.state.groups.ensure_default()
+        moved = data.adopt_legacy(group["id"])
+        if moved:
+            app.state.audit.record("settings_migrated", actor="system", group=group["id"], files=moved)
+            logger.info(f"Central {', '.join(moved)} moved to group '{group['name']}'")
     store: SessionStore = app.state.sessions
     orphans = [m for m in store.list() if not m.get("group_id")]
     if not orphans:
@@ -464,6 +473,7 @@ def _migrate_to_groups(app: FastAPI) -> None:
 
 
 _SESSION_PATH = re.compile(r"^/api/sessions/([0-9a-f]{32})(/.*)?$")
+_GROUP_PATH = re.compile(r"^/api/groups/([^/]+)/")
 _JOB_PATH = re.compile(r"^/api/jobs/([^/]+)")
 
 
@@ -474,6 +484,12 @@ def _access_guard(request: Request, account: dict[str, Any], signin: dict[str, A
     session of a group he is not a member of is recorded once per sign-in.
     """
     path = request.url.path
+    match = _GROUP_PATH.match(path)
+    if match:  # settings and speaker profiles of a group: members (and administrators)
+        group = _groups().get(match.group(1))
+        if group is None or not (_is_admin(account) or account["username"] in group.get("members", [])):
+            return 404, "Gruppe nicht gefunden"
+        return None
     session_id = None
     match = _SESSION_PATH.match(path)
     if match:
@@ -575,10 +591,10 @@ def _validate_audio(upload: UploadFile) -> None:
         raise HTTPException(status_code=400, detail="Ungültiger Dateityp. Erlaubt: MP3, WAV, M4A, WebM, OGG, Opus")
 
 
-def _session_options(protocol_type_id: Optional[str], single_speaker: bool, speaker_name: Optional[str],
-                     has_invitation: bool) -> dict[str, Any]:
+def _session_options(group_id: str, protocol_type_id: Optional[str], single_speaker: bool,
+                     speaker_name: Optional[str], has_invitation: bool) -> dict[str, Any]:
     """Choices made when a session starts (requirement 30). Without an invitation it is a dictation."""
-    known = {t["id"] for t in app.state.protocol_types.list()}
+    known = {t["id"] for t in _types(group_id).list()}
     return {
         "protocol_type_id": protocol_type_id if protocol_type_id in known else None,
         "single_speaker": bool(single_speaker),
@@ -726,15 +742,24 @@ def health_check():
     return {"status": "healthy", "models_loaded": True, "version": app.version}
 
 
-# ----- Settings -----
+# ----- Settings and protocol types per group (ADR-0010, requirement 24) -----
 
 
-def _settings_view() -> dict[str, Any]:
-    store: SettingsStore = app.state.settings
-    types: ProtocolTypes = app.state.protocol_types
+def _types(group_id: str) -> ProtocolTypes:
+    return app.state.group_data.types(group_id)
+
+
+def _session_group(session_id: str) -> str:
+    return _session_or_404(session_id).get("group_id") or ""
+
+
+def _settings_view(group_id: str) -> dict[str, Any]:
+    store: SettingsStore = app.state.group_data.settings(group_id)
+    types = _types(group_id)
     current = store.get()
     protocol_types = types.list()
     return {
+        "group_id": group_id,
         "settings": current,
         "defaults": default_settings(),
         "customized": store.is_customized(),
@@ -752,14 +777,14 @@ def _settings_view() -> dict[str, Any]:
     }
 
 
-@app.get("/api/settings")
-def get_settings():
-    return _settings_view()
+@app.get("/api/groups/{group_id}/settings")
+def get_settings(group_id: str):
+    return _settings_view(group_id)
 
 
-@app.put("/api/settings")
-def put_settings(update: SettingsUpdate):
-    store: SettingsStore = app.state.settings
+@app.put("/api/groups/{group_id}/settings")
+def put_settings(group_id: str, update: SettingsUpdate):
+    store: SettingsStore = app.state.group_data.settings(group_id)
     changes = {k: v for k, v in update.model_dump(exclude={"reset"}).items() if v is not None}
     try:
         if update.reset:
@@ -768,10 +793,7 @@ def put_settings(update: SettingsUpdate):
             store.update(changes)
     except SettingsError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    return _settings_view()
-
-
-# ----- Protocol types (requirement 24) -----
+    return _settings_view(group_id)
 
 
 class ProtocolTypeCreate(BaseModel):
@@ -791,52 +813,52 @@ class DefaultTypeRequest(BaseModel):
     id: str
 
 
-def _types_call(fn):
+def _types_call(group_id: str, fn):
     try:
         fn()
     except SettingsError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except KeyError:
         raise HTTPException(status_code=404, detail="Protokolltyp nicht gefunden")
-    return _settings_view()
+    return _settings_view(group_id)
 
 
-@app.post("/api/protocol-types")
-def create_protocol_type(body: ProtocolTypeCreate, http: Request):
+@app.post("/api/groups/{group_id}/protocol-types")
+def create_protocol_type(group_id: str, body: ProtocolTypeCreate, http: Request):
     created: dict[str, Any] = {}
-    view = _types_call(lambda: created.update(
-        app.state.protocol_types.create(body.name, body.description, body.copy_from)))
-    audit(http, "protocol_type_created", protocol_type=created.get("id"), name=body.name)
+    view = _types_call(group_id, lambda: created.update(_types(group_id).create(body.name, body.description, body.copy_from)))
+    audit(http, "protocol_type_created", group=group_id, protocol_type=created.get("id"), name=body.name)
     return {**view, "created_id": created.get("id")}
 
 
-@app.patch("/api/protocol-types/{type_id}")
-def update_protocol_type(type_id: str, body: ProtocolTypeUpdate, http: Request):
+# declared before /{type_id} so "default" is not taken for a type id
+@app.put("/api/groups/{group_id}/protocol-types/default")
+def set_default_protocol_type(group_id: str, body: DefaultTypeRequest, http: Request):
+    view = _types_call(group_id, lambda: _types(group_id).set_default(body.id))
+    audit(http, "protocol_type_default", group=group_id, protocol_type=body.id)
+    return view
+
+
+@app.patch("/api/groups/{group_id}/protocol-types/{type_id}")
+def update_protocol_type(group_id: str, type_id: str, body: ProtocolTypeUpdate, http: Request):
     changes = {k: v for k, v in body.model_dump().items() if v is not None}
-    view = _types_call(lambda: app.state.protocol_types.update(type_id, changes))
-    audit(http, "protocol_type_changed", protocol_type=type_id, fields=sorted(changes))
+    view = _types_call(group_id, lambda: _types(group_id).update(type_id, changes))
+    audit(http, "protocol_type_changed", group=group_id, protocol_type=type_id, fields=sorted(changes))
     return view
 
 
-@app.delete("/api/protocol-types/{type_id}")
-def delete_protocol_type(type_id: str, http: Request):
-    view = _types_call(lambda: app.state.protocol_types.delete(type_id))
-    audit(http, "protocol_type_deleted", protocol_type=type_id)
+@app.delete("/api/groups/{group_id}/protocol-types/{type_id}")
+def delete_protocol_type(group_id: str, type_id: str, http: Request):
+    view = _types_call(group_id, lambda: _types(group_id).delete(type_id))
+    audit(http, "protocol_type_deleted", group=group_id, protocol_type=type_id)
     return view
 
 
-@app.post("/api/protocol-types/{type_id}/reset")
-def reset_protocol_type(type_id: str, http: Request):
+@app.post("/api/groups/{group_id}/protocol-types/{type_id}/reset")
+def reset_protocol_type(group_id: str, type_id: str, http: Request):
     """Shipped prompts again ("standard" and shipped types such as "diktat")."""
-    view = _types_call(lambda: app.state.protocol_types.reset(type_id))
-    audit(http, "protocol_type_reset", protocol_type=type_id)
-    return view
-
-
-@app.put("/api/protocol-types/default")
-def set_default_protocol_type(body: DefaultTypeRequest, http: Request):
-    view = _types_call(lambda: app.state.protocol_types.set_default(body.id))
-    audit(http, "protocol_type_default", protocol_type=body.id)
+    view = _types_call(group_id, lambda: _types(group_id).reset(type_id))
+    audit(http, "protocol_type_reset", group=group_id, protocol_type=type_id)
     return view
 
 
@@ -876,7 +898,7 @@ def create_session(
     group_id: Optional[str] = Form(None),
 ):
     group = _target_group(http, group_id)
-    options = _session_options(protocol_type_id, single_speaker, speaker_name, invitation is not None)
+    options = _session_options(group, protocol_type_id, single_speaker, speaker_name, invitation is not None)
     meta = _create_session(audio, invitation, options, title=(title or "").strip() or None, group_id=group)
     audit(http, "session_created", session=meta["id"], title=meta.get("title") or meta.get("audio_filename"),
           group=group)
@@ -901,7 +923,7 @@ def create_recording(
     group = _target_group(http, group_id)
     if invitation is not None:
         _validate_pdf(invitation)
-    options = _session_options(protocol_type_id, single_speaker, speaker_name, invitation is not None)
+    options = _session_options(group, protocol_type_id, single_speaker, speaker_name, invitation is not None)
     stamp = time.strftime("%d.%m.%Y %H:%M")
     meta = _store().create_recording((title or "").strip() or f"Aufnahme {stamp}", mime, options, group_id=group)
     if invitation is not None:
@@ -1122,6 +1144,7 @@ def admin_delete_group(group_id: str, body: GroupDelete, http: Request):
         except SessionNotFound:
             pass
     _groups().delete(group_id)
+    app.state.group_data.delete(group_id)  # protocol types, highlight terms, speaker profiles
     audit(http, "group_deleted", group=group_id, name=group["name"], sessions=len(sessions),
           members=group.get("members", []))
     return {"deleted": group_id, "sessions": len(sessions)}
@@ -1416,7 +1439,7 @@ def generate_top_summary(session_id: str, top_id: str, request: GenerateSummaryR
         raise HTTPException(status_code=422, detail="mode muss 'top' oder 'generic' sein")
     if not request.lines:
         raise HTTPException(status_code=400, detail="Diesem TOP sind keine Sätze zugeordnet")
-    protocol_type = app.state.protocol_types.get(request.protocol_type_id)
+    protocol_type = _types(_session_group(session_id)).get(request.protocol_type_id)
     system_prompt = protocol_type["prompt_top" if request.mode == "top" else "prompt_generic"]
 
     current = _summaries().get(session_id, top_id)
@@ -1558,7 +1581,7 @@ def export_protocol(session_id: str, fmt: str):
     summaries = _summaries().all(session_id)
     title = meta.get("title") or "Sitzung"
     # requirement 24: the protocol type names the document ("Standard" stays "Niederschrift")
-    ptype = app.state.protocol_types.get(state.get("protocolTypeId"))
+    ptype = _types(meta.get("group_id") or "").get(state.get("protocolTypeId"))
     doc_title = "Niederschrift" if ptype["id"] == STANDARD_TYPE_ID else ptype["name"]
     base = f"Protokoll_{exports.safe_filename((state.get('meta') or {}).get('committee') or title)}"
     if fmt == "md":
@@ -1583,43 +1606,50 @@ def export_protocol(session_id: str, fmt: str):
 # ----- Speaker profiles -----
 
 
-def _profiles() -> ProfileStore:
-    return app.state.profiles
+def _profiles(group_id: str) -> ProfileStore:
+    """Speaker profiles of a group; they never leave it (ADR-0010)."""
+    return app.state.group_data.profiles(group_id)
 
 
-@app.get("/api/speaker-profiles")
-def list_speaker_profiles():
-    return {"profiles": _profiles().list()}
+@app.get("/api/groups/{group_id}/speaker-profiles")
+def list_speaker_profiles(group_id: str):
+    return {"profiles": _profiles(group_id).list()}
 
 
-@app.patch("/api/speaker-profiles/{profile_id}")
-def rename_speaker_profile(profile_id: str, request: RenameProfileRequest):
+@app.get("/api/sessions/{session_id}/speaker-profiles")
+def list_session_speaker_profiles(session_id: str):
+    """Profiles of the session's group (to add a speaker to an existing profile)."""
+    return {"profiles": _profiles(_session_group(session_id)).list()}
+
+
+@app.patch("/api/groups/{group_id}/speaker-profiles/{profile_id}")
+def rename_speaker_profile(group_id: str, profile_id: str, request: RenameProfileRequest):
     try:
-        return _profiles().rename(profile_id, request.name)
+        return _profiles(group_id).rename(profile_id, request.name)
     except ProfileNotFound:
         raise HTTPException(status_code=404, detail="Profil nicht gefunden")
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
 
-@app.delete("/api/speaker-profiles/{profile_id}")
-def delete_speaker_profile(profile_id: str, http: Request):
+@app.delete("/api/groups/{group_id}/speaker-profiles/{profile_id}")
+def delete_speaker_profile(group_id: str, profile_id: str, http: Request):
     try:
-        name = next((p["name"] for p in _profiles().list() if p["id"] == profile_id), None)
-        _profiles().delete(profile_id)
+        name = next((p["name"] for p in _profiles(group_id).list() if p["id"] == profile_id), None)
+        _profiles(group_id).delete(profile_id)
     except ProfileNotFound:
         raise HTTPException(status_code=404, detail="Profil nicht gefunden")
-    audit(http, "speaker_profile_deleted", profile=profile_id, name=name)
+    audit(http, "speaker_profile_deleted", group=group_id, profile=profile_id, name=name)
     return {"deleted": profile_id}
 
 
-@app.post("/api/speaker-profiles/{profile_id}/merge")
-def merge_speaker_profiles(profile_id: str, request: MergeProfileRequest, http: Request):
+@app.post("/api/groups/{group_id}/speaker-profiles/{profile_id}/merge")
+def merge_speaker_profiles(group_id: str, profile_id: str, request: MergeProfileRequest, http: Request):
     try:
-        merged = _profiles().merge(profile_id, request.source_id)
+        merged = _profiles(group_id).merge(profile_id, request.source_id)
     except ProfileNotFound:
         raise HTTPException(status_code=404, detail="Profil nicht gefunden")
-    audit(http, "speaker_profile_merged", profile=profile_id, source=request.source_id)
+    audit(http, "speaker_profile_merged", group=group_id, profile=profile_id, source=request.source_id)
     return merged
 
 
@@ -1629,12 +1659,12 @@ def session_speakers(session_id: str):
     Per speaker of the corrected transcript: linked profile (already stored), best profile
     match, and whether the voice fingerprint is being recomputed after corrections.
     """
-    _session_or_404(session_id)
+    profiles_store = _profiles(_session_group(session_id))  # only the profiles of the session's group
     fingerprints = _fingerprints(_store(), session_id)
     embeddings = {s: v["embedding"] for s, v in fingerprints.items() if v["embedding"] is not None}
-    links = _profiles().linked_profiles(session_id)
-    matches = _profiles().match(embeddings, session_id=session_id)
-    profiles = {p["id"]: p for p in _profiles().list()}
+    links = profiles_store.linked_profiles(session_id)
+    matches = profiles_store.match(embeddings, session_id=session_id)
+    profiles = {p["id"]: p for p in profiles_store.list()}
     return {"speakers": {
         speaker: {
             "has_embedding": v["embedding"] is not None,
@@ -1671,9 +1701,12 @@ def save_speaker_profile(session_id: str, speaker: str, request: SpeakerProfileR
     if embedding is None:
         raise HTTPException(status_code=404, detail="Für diesen Sprecher gibt es keinen Stimm-Fingerabdruck")
     try:
-        profile = _profiles().add_sample(embedding, session_id, speaker, name=request.name, profile_id=request.profile_id)
+        group_id = _session_group(session_id)
+        profile = _profiles(group_id).add_sample(embedding, session_id, speaker, name=request.name,
+                                                 profile_id=request.profile_id)
         if not request.profile_id:
-            audit(http, "speaker_profile_created", profile=profile["id"], name=profile.get("name"), session=session_id)
+            audit(http, "speaker_profile_created", group=group_id, profile=profile["id"], name=profile.get("name"),
+                  session=session_id)
         return profile
     except ProfileNotFound:
         raise HTTPException(status_code=404, detail="Profil nicht gefunden")
@@ -1685,7 +1718,7 @@ def save_speaker_profile(session_id: str, speaker: str, request: SpeakerProfileR
 def unlink_speaker_profile(session_id: str, speaker: str, http: Request):
     _session_or_404(session_id)
     _require_write(session_id, http)
-    _profiles().remove_session_sample(session_id, speaker)
+    _profiles(_session_group(session_id)).remove_session_sample(session_id, speaker)
     return {"unlinked": speaker}
 
 

@@ -5,6 +5,7 @@ import pytest
 from conftest import wait_for
 from summarize import SummarizationResult
 from test_api import create_session, wait_transcribed
+from conftest import gurl
 
 LINES = [{"speaker": "Vorsitzender", "text": "Wir kommen zu TOP 1."},
          {"speaker": "Frau Müller", "text": "Keine Einwände."}]
@@ -65,11 +66,11 @@ def test_generate_uses_current_prompt_and_keeps_previous(client, sid, fake_llm):
     assert done["text"] == "Die Niederschrift wurde genehmigt."
     assert done["input_fingerprint"] == "fp-1"
     assert calls[0]["label"] == "TOP 1: Genehmigung der Niederschrift"
-    settings = client.get("/api/settings").json()
+    settings = client.get(gurl("/settings")).json()
     assert done["prompt_hash"] == settings["prompt_hashes"]["top"]
 
     # change the prompt right before regenerating: the new job must use it (requirement 4)
-    client.put("/api/settings", json={"prompt_top": "Neuer Prompt."})
+    client.put(gurl("/settings"), json={"prompt_top": "Neuer Prompt."})
     gate["text"] = "Zweite Fassung."
     regenerating = generate(client, sid)
     assert regenerating["text"] == ""  # old text is gone immediately
@@ -77,7 +78,7 @@ def test_generate_uses_current_prompt_and_keeps_previous(client, sid, fake_llm):
     done2 = wait_status(client, sid, "done")
     assert calls[-1]["system_prompt"] == "Neuer Prompt."
     assert done2["text"] == "Zweite Fassung."
-    assert done2["prompt_hash"] == client.get("/api/settings").json()["prompt_hashes"]["top"]
+    assert done2["prompt_hash"] == client.get(gurl("/settings")).json()["prompt_hashes"]["top"]
 
     restored = client.post(f"/api/sessions/{sid}/summaries/t1/restore").json()
     assert restored["text"] == "Die Niederschrift wurde genehmigt."
@@ -86,7 +87,7 @@ def test_generate_uses_current_prompt_and_keeps_previous(client, sid, fake_llm):
 
 def test_generic_mode_uses_generic_prompt(client, sid, fake_llm):
     calls, _ = fake_llm
-    client.put("/api/settings", json={"prompt_generic": "Gesamt-Prompt."})
+    client.put(gurl("/settings"), json={"prompt_generic": "Gesamt-Prompt."})
     generate(client, sid, mode="generic", top_number=None, top_title="Gesamtes Gespräch")
     wait_status(client, sid, "done")
     assert calls[0]["system_prompt"] == "Gesamt-Prompt."

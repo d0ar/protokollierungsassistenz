@@ -73,7 +73,11 @@ export default function App() {
   const [route, navigate] = useRoute();
   const [backendAvailable, setBackendAvailable] = useState<boolean | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const settings = useSettings();
+  // settings belong to a group (ADR-0010): the open session's, or the one chosen for a new session
+  const [startGroup, setStartGroup] = useState<string | null>(null);
+  const [sessionGroup, setSessionGroup] = useState<string | null>(null);
+  const activeGroup = route.session ? sessionGroup : startGroup;
+  const settings = useSettings(activeGroup);
   const { show: toast, view: toastView } = useToast();
 
   useEffect(() => {
@@ -99,16 +103,23 @@ export default function App() {
           navigate={(view) => navigate({ session: route.session, view })}
           goHome={() => navigate({ session: null, view: 'assign' })}
           settings={settings.view}
+          onGroup={setSessionGroup}
           toast={toast}
         />
       ) : (
         <StartPage
           backendAvailable={backendAvailable}
           settings={settings.view}
+          onGroupChange={setStartGroup}
           onOpen={(id) => navigate({ session: id, view: 'assign' })}
         />
       )}
-      <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} view={settings.view} update={settings.update} onView={settings.replace} />
+      <SettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        initialGroup={activeGroup}
+        onChanged={(groupId) => groupId === activeGroup && settings.reload()}
+      />
       {toastView}
     </Layout>
   );
@@ -135,11 +146,17 @@ interface SessionScreenProps {
   navigate: (view: View) => void;
   goHome: () => void;
   settings: SettingsView | null;
+  /** tells the app the session's group, whose settings it then loads */
+  onGroup: (groupId: string | null) => void;
   toast: (t: ToastMessage) => void;
 }
 
-function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: SessionScreenProps) {
+function SessionScreen({ sessionId, view, navigate, goHome, settings: appSettings, onGroup, toast }: SessionScreenProps) {
   const [session, setSession] = useState<Session | null>(null);
+  const groupId = session?.group_id ?? null;
+  useEffect(() => onGroup(groupId), [groupId, onGroup]);
+  // only the settings of the session's own group (the app may still hold another group's)
+  const settings = appSettings && appSettings.group_id === groupId ? appSettings : null;
   const [loadError, setLoadError] = useState<string | null>(null);
   // transcript as transcribed; the pages get it with the corrections applied (requirements 25/29)
   const [rawSentences, setRawSentences] = useState<Sentence[] | null>(null);

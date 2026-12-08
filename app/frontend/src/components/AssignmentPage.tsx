@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { extractSessionTops, getSessionSpeakers, listProfiles, startSpeakerEmbeddings, uploadInvitation } from '../api';
+import { extractSessionTops, getSessionSpeakers, listSessionProfiles, startSpeakerEmbeddings, uploadInvitation } from '../api';
 import type { EditOp } from '../lib/edits';
 import type { RecordState } from '../App';
 import * as agenda from '../lib/agenda';
@@ -92,7 +92,7 @@ export default function AssignmentPage(props: AssignmentPageProps) {
 
   const loadSpeakers = useCallback(async () => {
     try {
-      const [sp, pr] = await Promise.all([getSessionSpeakers(session.id), listProfiles()]);
+      const [sp, pr] = await Promise.all([getSessionSpeakers(session.id), listSessionProfiles(session.id)]);
       setSpeakers(sp.speakers);
       setProfiles(pr.profiles);
       return sp.speakers;

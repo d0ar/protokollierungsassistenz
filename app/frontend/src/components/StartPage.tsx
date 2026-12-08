@@ -9,7 +9,9 @@ import type { Group, Session, SettingsView } from '../types';
 interface StartPageProps {
   backendAvailable: boolean | null;
   onOpen: (sessionId: string) => void;
+  /** settings of the group chosen for the new session (protocol types) */
   settings: SettingsView | null;
+  onGroupChange?: (groupId: string | null) => void;
 }
 
 const AUDIO_NAME = /\.(mp3|wav|m4a|webm|ogg|opus)$/i;
@@ -43,7 +45,7 @@ function retentionText(groups: Group[], fallback: number): string {
   return `werden ${days[0] ?? fallback} Tage nach der letzten Änderung gelöscht`;
 }
 
-export default function StartPage({ backendAvailable, onOpen, settings }: StartPageProps) {
+export default function StartPage({ backendAvailable, onOpen, settings: groupSettings, onGroupChange }: StartPageProps) {
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [retention, setRetention] = useState(7);
   // groups as workspaces (ADR-0010)
@@ -65,13 +67,16 @@ export default function StartPage({ backendAvailable, onOpen, settings }: StartP
   const [speakerName, setSpeakerName] = useState('');
   const [typeId, setTypeId] = useState<string | null>(null); // null: suggestion
   const support = useMemo(() => recordingSupport(), []);
+  const chosenGroup =
+    groups?.some((g) => g.id === newGroup) ? newGroup : groups?.length === 1 ? (groups[0]?.id ?? null) : null;
+  useEffect(() => onGroupChange?.(chosenGroup), [chosenGroup, onGroupChange]);
+  // protocol types of the chosen group only
+  const settings = groupSettings && groupSettings.group_id === chosenGroup ? groupSettings : null;
   const singleSpeaker = single ?? !invitation;
   const types = settings?.protocol_types ?? [];
   const suggestedType =
     singleSpeaker && types.some((t) => t.id === DICTATION_TYPE) ? DICTATION_TYPE : (settings?.default_type_id ?? null);
   const chosenType = typeId && types.some((t) => t.id === typeId) ? typeId : suggestedType;
-  const chosenGroup =
-    groups?.some((g) => g.id === newGroup) ? newGroup : groups?.length === 1 ? (groups[0]?.id ?? null) : null;
   const noGroup = groups !== null && groups.length === 0;
   const options: SessionStartOptions = { title, protocolTypeId: chosenType, singleSpeaker, speakerName, groupId: chosenGroup };
   const multiGroup = (groups?.length ?? 0) > 1;
@@ -255,8 +260,10 @@ export default function StartPage({ backendAvailable, onOpen, settings }: StartP
               value={chosenType ?? ''}
               onChange={(e) => setTypeId(e.target.value)}
               aria-label="Protokolltyp"
-              className="mt-1 block min-w-48 px-2 py-1.5 text-sm border border-gray-300 rounded bg-white"
+              disabled={types.length === 0}
+              className="mt-1 block min-w-48 px-2 py-1.5 text-sm border border-gray-300 rounded bg-white disabled:bg-gray-50 disabled:text-gray-400"
             >
+              {types.length === 0 && <option value="">{chosenGroup ? 'wird geladen …' : 'erst Gruppe wählen'}</option>}
               {types.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}

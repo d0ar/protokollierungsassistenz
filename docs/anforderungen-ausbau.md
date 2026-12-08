@@ -407,3 +407,23 @@ zentral (Block 3).
 | Smoke-Test | bestanden (Konto `smoketest` in eigener Gruppe „Smoke-Test“, Aufbewahrung 1 Tag) |
 | Browser-Test (`feature_31_block2.py`) | eine Gruppe: keine Auswahl, Sitzung landet dort; zwei Gruppen: Auswahl Pflicht, Filter, „je nach Gruppe 3–7 Tage“; fremde Sitzung „nicht gefunden“, Audio 404; Administrator sieht alle, verschiebt, Zugriff protokolliert; Auflösen löscht die Testsitzungen |
 | Gegenprobe | `feature_31_block1.py` und `check_media_31.py` laufen weiter durch |
+
+### Stand der Umsetzung 31, Block 3: Gruppeneinstellungen und Sprecherprofile (2026-12-08)
+
+Umgesetzt: Protokolltypen, Hervorhebungsbegriffe und Sprecherprofile liegen pro Gruppe unter `./data/groups/<id>/`
+(`group_data.py`) und werden über `/api/groups/<id>/…` angesprochen; nur Mitglieder (und Administratoren) erreichen
+sie, sonst 404. Eine neue Gruppe bekommt die mitgelieferten Protokolltypen und keine Begriffe. Sitzungen nutzen die
+Typen und Profile ihrer Gruppe (Anlegen, Zusammenfassung, Export, Wiedererkennung, „zu Profil hinzufügen“). Beim
+Start wandern die bisherige zentrale `settings.json` und `speakers/profiles.json` nach „Allgemein“; das Auflösen einer
+Gruppe löscht auch ihre Einstellungen und Profile. Frontend: Einstellungen mit Gruppenauswahl (bei mehreren Gruppen),
+Startseite zeigt die Protokolltypen der gewählten Gruppe, Sitzungen die ihrer eigenen. Entfallen: die einmalige
+Übernahme alter Browser-Prompts (ADR-0005).
+
+| Nachweis | |
+|---|---|
+| pytest | 136/136 im GPU-Image, davon 5 neu: eigene Einstellungen je Gruppe, 404 für fremde Gruppen, Sitzungen nutzen die Typen ihrer Gruppe (Prompt bei der Erzeugung), Profile bleiben in der Gruppe (keine Wiedererkennung, kein Hinzufügen über Gruppen hinweg), Auflösen löscht den Ordner, Umzug der zentralen Dateien |
+| Vitest | 86/86, davon 1 neu (Einstellungsfenster wechselt Begriffe und Profile mit der Gruppe) |
+| Datenumzug | Testrechner: `settings.json` und 16 Sprecherprofile byte-gleich nach „Allgemein“ (Sicherung unter `~/workspace/pa-backup-block3`) |
+| Smoke-Test | bestanden |
+| Browser-Test (`feature_31_block3.py`) | Einstellungen der zweiten Gruppe wählen, Begriffe speichern, Typ anlegen; Startseite zeigt Typen der gewählten Gruppe; Person mit einer Gruppe sieht nur deren Einstellungen, fremde Gruppen und Profile 404; 16 Profile nur in „Allgemein“ |
+| Gegenprobe | `feature_31_block1.py`, `feature_31_block2.py` laufen weiter durch |

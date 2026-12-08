@@ -5,8 +5,9 @@ import time
 
 import pytest
 
-from conftest import add_account, add_group, new_client, sign_in
+from conftest import add_account, add_group, gurl, new_client, sign_in
 from test_api import wait_transcribed
+from test_summaries import fake_llm, generate, wait_status  # noqa: F401 (fake_llm is a fixture)
 
 
 def _upload(c, audio_bytes, group_id=None):
@@ -231,3 +232,104 @@ def test_open_event_stream_ends_when_the_membership_ends(client, two_groups, aud
     with hmeier.stream("GET", f"/api/sessions/{sid}/events") as r:
         text = "".join(r.iter_text())
     assert "event: deleted" in text
+
+
+# ----- block 3: settings and speaker profiles per group -----
+
+
+def test_each_group_has_its_own_settings(client, two_groups):
+    hmeier, kschulz = two_groups["hmeier"], two_groups["kschulz"]
+    bau, jugend = gurl("/settings"), gurl("/settings", "Jugendamt")
+    # a new group starts with the shipped types and no highlight terms
+    view = kschulz.get(jugend).json()
+    assert [t["id"] for t in view["protocol_types"]] == ["standard", "diktat"]
+    assert view["settings"]["highlight_terms"] == [] and view["group_id"] == two_groups["jugend"]
+    # members change their group's settings, the other group is untouched
+    assert hmeier.put(bau, json={"highlight_terms": ["Bebauungsplan"]}).status_code == 200
+    created = kschulz.post(gurl("/protocol-types", "Jugendamt"), json={"name": "Hilfeplan"}).json()
+    assert kschulz.get(jugend).json()["settings"]["highlight_terms"] == []
+    assert "Hilfeplan" not in [t["name"] for t in hmeier.get(gurl("/settings")).json()["protocol_types"]]
+    assert created["created_id"] in [t["id"] for t in kschulz.get(jugend).json()["protocol_types"]]
+    # not a member: as if the group did not exist; administrators may
+    assert kschulz.get(bau).status_code == 404
+    assert kschulz.put(bau, json={"highlight_terms": ["x"]}).status_code == 404
+    assert kschulz.get(gurl("/speaker-profiles")).status_code == 404
+    assert client.get(jugend).status_code == 200
+    assert client.get("/api/groups/g-unbekannt/settings").status_code == 404
+
+
+def test_sessions_use_the_protocol_types_of_their_group(client, two_groups, audio_bytes, fake_llm):
+    calls, _ = fake_llm
+    kschulz = two_groups["kschulz"]
+    tid = kschulz.post(gurl("/protocol-types", "Jugendamt"), json={"name": "Hilfeplan", "copy_from": "standard"}).json()["created_id"]
+    kschulz.patch(gurl(f"/protocol-types/{tid}", "Jugendamt"), json={"prompt_top": "Nur Beschlüsse."})
+    other = client.post(gurl("/protocol-types"), json={"name": "Bauakte"}).json()["created_id"]
+
+    files = {"audio": ("s.mp3", io.BytesIO(audio_bytes), "audio/mpeg")}
+    meta = kschulz.post("/api/sessions", files=files, data={"protocol_type_id": tid}).json()
+    assert meta["options"]["protocol_type_id"] == tid
+    files = {"audio": ("s.mp3", io.BytesIO(audio_bytes), "audio/mpeg")}
+    foreign = kschulz.post("/api/sessions", files=files, data={"protocol_type_id": other}).json()
+    assert foreign["options"]["protocol_type_id"] is None  # a type of another group is not taken
+
+    wait_transcribed(kschulz, meta["id"])
+    started = generate(kschulz, meta["id"], protocol_type_id=tid)
+    assert started["protocol_type_name"] == "Hilfeplan"
+    wait_status(kschulz, meta["id"], "done")
+    assert calls[-1]["system_prompt"] == "Nur Beschlüsse."
+
+
+def test_speaker_profiles_stay_in_their_group(client, two_groups, audio_bytes):
+    hmeier, kschulz = two_groups["hmeier"], two_groups["kschulz"]
+    s1 = _upload(hmeier, audio_bytes).json()["id"]
+    wait_transcribed(hmeier, s1)
+    pid = hmeier.post(f"/api/sessions/{s1}/speakers/SPEAKER_00/profile", json={"name": "Bauamtsleiter"}).json()["id"]
+    assert [p["id"] for p in hmeier.get(gurl("/speaker-profiles")).json()["profiles"]] == [pid]
+    assert [p["id"] for p in hmeier.get(f"/api/sessions/{s1}/speaker-profiles").json()["profiles"]] == [pid]
+
+    # same voices in the other group: no recognition, no profile to choose from
+    s2 = _upload(kschulz, audio_bytes).json()["id"]
+    wait_transcribed(kschulz, s2)
+    assert kschulz.get(f"/api/sessions/{s2}/speakers").json()["speakers"]["SPEAKER_00"]["match"] is None
+    assert kschulz.get(f"/api/sessions/{s2}/speaker-profiles").json()["profiles"] == []
+    assert kschulz.get(gurl("/speaker-profiles", "Jugendamt")).json()["profiles"] == []
+    r = kschulz.post(f"/api/sessions/{s2}/speakers/SPEAKER_00/profile", json={"profile_id": pid})
+    assert r.status_code == 404  # the Bauamt profile does not exist for the Jugendamt
+    # within the group it is recognized
+    s3 = _upload(hmeier, audio_bytes).json()["id"]
+    wait_transcribed(hmeier, s3)
+    assert hmeier.get(f"/api/sessions/{s3}/speakers").json()["speakers"]["SPEAKER_00"]["match"]["name"] == "Bauamtsleiter"
+
+
+def test_dissolving_a_group_deletes_its_settings_and_profiles(client, two_groups, audio_bytes):
+    import main
+
+    kschulz = two_groups["kschulz"]
+    sid = _upload(kschulz, audio_bytes).json()["id"]
+    wait_transcribed(kschulz, sid)
+    kschulz.post(f"/api/sessions/{sid}/speakers/SPEAKER_00/profile", json={"name": "Jugendamtsleiterin"})
+    kschulz.put(gurl("/settings", "Jugendamt"), json={"highlight_terms": ["Kindeswohl"]})
+    folder = main.app.state.group_data.dir(two_groups["jugend"])
+    assert (folder / "settings.json").exists() and (folder / "speakers" / "profiles.json").exists()
+    client.post(f"/api/admin/groups/{two_groups['jugend']}/delete", json={"confirm_name": "Jugendamt"})
+    assert not folder.exists()
+
+
+def test_central_settings_and_profiles_move_to_allgemein(data_dir):
+    import json
+
+    from fastapi.testclient import TestClient
+
+    import main
+
+    (data_dir / "settings.json").write_text(json.dumps({"highlight_terms": ["Haushalt"]}))
+    (data_dir / "speakers").mkdir()
+    (data_dir / "speakers" / "profiles.json").write_text(json.dumps({"p1": {
+        "id": "p1", "name": "Landrat", "samples": [], "created_at": 1, "updated_at": 1}}))
+    with TestClient(main.app, base_url="https://testserver"):
+        group = main.app.state.groups.by_name("Allgemein")
+        assert group is not None
+        assert main.app.state.group_data.settings(group["id"]).get()["highlight_terms"] == ["Haushalt"]
+        assert [p["name"] for p in main.app.state.group_data.profiles(group["id"]).list()] == ["Landrat"]
+        assert not (data_dir / "settings.json").exists() and not (data_dir / "speakers").exists()
+        assert main.app.state.audit.entries()[0]["event"] == "settings_migrated"

@@ -1,20 +1,46 @@
 import { useCallback, useEffect, useState } from 'react';
-import { deleteProfile, listProfiles, mergeProfiles, renameProfile } from '../api';
+import { deleteProfile, listGroups, listProfiles, mergeProfiles, renameProfile } from '../api';
 import { parseTerms } from '../lib/highlight';
 import { STATUS_TEXT, useDraft } from '../hooks/useDraft';
-import type { Settings, SettingsView, SpeakerProfile } from '../types';
+import { useSettings } from '../hooks/useSettings';
+import type { Group, Settings, SettingsView, SpeakerProfile } from '../types';
 import ProtocolTypesSection from './ProtocolTypesSection';
 
 interface SettingsDrawerProps {
   open: boolean;
   onClose: () => void;
-  view: SettingsView | null;
-  update: (changes: Partial<Settings> & { reset?: (keyof Settings)[] }) => Promise<SettingsView>;
-  /** replace the settings view after a protocol type change */
-  onView: (view: SettingsView) => void;
+  /** group shown first: the open session's, or the one chosen for a new session */
+  initialGroup: string | null;
+  /** settings of this group were changed (the app reloads them if it uses that group) */
+  onChanged: (groupId: string) => void;
 }
 
-export default function SettingsDrawer({ open, onClose, view, update, onView }: SettingsDrawerProps) {
+/** Settings of a group (ADR-0010): protocol types, highlight terms, speaker profiles. */
+export default function SettingsDrawer({ open, onClose, initialGroup, onChanged }: SettingsDrawerProps) {
+  const [groups, setGroups] = useState<Group[] | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    setChosen(null); // start with the app's current group each time
+    listGroups()
+      .then((r) => setGroups(r.groups))
+      .catch(() => setGroups([]));
+  }, [open]);
+  const groupId =
+    chosen ?? (groups?.some((g) => g.id === initialGroup) ? initialGroup : (groups?.find((g) => g.member !== false)?.id ?? groups?.[0]?.id ?? null));
+  const group = groups?.find((g) => g.id === groupId) ?? null;
+  const settings = useSettings(open ? groupId : null);
+  const view = settings.view;
+  const update = async (changes: Partial<Settings> & { reset?: (keyof Settings)[] }) => {
+    const v = await settings.update(changes);
+    onChanged(v.group_id);
+    return v;
+  };
+  const onView = (v: SettingsView) => {
+    settings.replace(v);
+    onChanged(v.group_id);
+  };
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -38,13 +64,37 @@ export default function SettingsDrawer({ open, onClose, view, update, onView }: 
             ✕
           </button>
         </div>
-        {!view ? (
+        {groups && groups.length > 1 && (
+          <div className="px-6 pt-4">
+            <label className="text-xs text-gray-600">
+              Gruppe
+              <select
+                value={groupId ?? ''}
+                onChange={(e) => setChosen(e.target.value)}
+                aria-label="Gruppe der Einstellungen"
+                className="mt-1 block w-full px-2 py-1.5 text-sm border border-gray-300 rounded bg-white"
+              >
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                    {g.member === false ? ' (nicht Mitglied)' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+        {groups !== null && groups.length === 0 ? (
+          <p className="p-6 text-sm text-gray-500">Sie sind noch keiner Gruppe zugeordnet.</p>
+        ) : !view ? (
           <p className="p-6 text-sm text-gray-500">Einstellungen werden geladen …</p>
         ) : (
-          open && <SettingsContent view={view} update={update} onView={onView} />
+          open && <SettingsContent key={view.group_id} view={view} update={update} onView={onView} />
         )}
         <div className="px-6 py-3 border-t border-gray-200 bg-gray-50 text-xs text-gray-500">
-          Einstellungen gelten für alle, die diese Instanz nutzen, und werden sofort gespeichert.
+          {group
+            ? `Einstellungen gelten für alle Mitglieder der Gruppe „${group.name}“ und werden sofort gespeichert.`
+            : 'Einstellungen werden sofort gespeichert.'}
         </div>
       </aside>
     </>
@@ -57,7 +107,7 @@ function SettingsContent({
   onView,
 }: {
   view: SettingsView;
-  update: SettingsDrawerProps['update'];
+  update: (changes: Partial<Settings> & { reset?: (keyof Settings)[] }) => Promise<SettingsView>;
   onView: (view: SettingsView) => void;
 }) {
   const terms = useDraft(view.settings.highlight_terms.join('\n'), (v) => update({ highlight_terms: parseTerms(v) }));
@@ -93,21 +143,21 @@ function SettingsContent({
         <p className="text-xs text-gray-500">{parseTerms(terms.draft).length} Begriffe</p>
       </section>
 
-      <ProfilesSection />
+      <ProfilesSection groupId={view.group_id} />
     </div>
   );
 }
 
-function ProfilesSection() {
+function ProfilesSection({ groupId }: { groupId: string }) {
   const [profiles, setProfiles] = useState<SpeakerProfile[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(async () => {
     try {
-      setProfiles((await listProfiles()).profiles);
+      setProfiles((await listProfiles(groupId)).profiles);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Fehler');
     }
-  }, []);
+  }, [groupId]);
   useEffect(() => {
     void reload();
   }, [reload]);
@@ -123,8 +173,8 @@ function ProfilesSection() {
     <section>
       <h3 className="text-sm font-semibold text-gray-800">Sprecherprofile</h3>
       <p className="text-xs text-gray-500 mt-1 mb-2">
-        Gespeicherte Stimmen werden in neuen Sitzungen automatisch erkannt. Sie enthalten biometrische Merkmale und
-        bleiben bis zum Löschen auf diesem Server.
+        Gespeicherte Stimmen werden in neuen Sitzungen dieser Gruppe automatisch erkannt. Sie enthalten biometrische
+        Merkmale, gelten nur in dieser Gruppe und bleiben bis zum Löschen auf diesem Server.
       </p>
       {error && <p className="text-xs text-red-600">{error}</p>}
       {profiles === null ? (
@@ -141,7 +191,7 @@ function ProfilesSection() {
                 className="text-xs text-primary-600 hover:underline"
                 onClick={() => {
                   const name = window.prompt('Neuer Name', p.name);
-                  if (name?.trim()) void act(() => renameProfile(p.id, name));
+                  if (name?.trim()) void act(() => renameProfile(groupId, p.id, name));
                 }}
               >
                 umbenennen
@@ -152,7 +202,7 @@ function ProfilesSection() {
                   onChange={(e) => {
                     const source = profiles.find((x) => x.id === e.target.value);
                     if (source && window.confirm(`„${source.name}“ in „${p.name}“ zusammenführen?`)) {
-                      void act(() => mergeProfiles(p.id, source.id));
+                      void act(() => mergeProfiles(groupId, p.id, source.id));
                     }
                   }}
                   className="text-xs border border-gray-200 rounded max-w-[8rem]"
@@ -170,7 +220,7 @@ function ProfilesSection() {
               )}
               <button
                 className="text-xs text-red-600 hover:underline"
-                onClick={() => window.confirm(`Profil „${p.name}“ endgültig löschen?`) && void act(() => deleteProfile(p.id))}
+                onClick={() => window.confirm(`Profil „${p.name}“ endgültig löschen?`) && void act(() => deleteProfile(groupId, p.id))}
               >
                 löschen
               </button>

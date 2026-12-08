@@ -26,7 +26,10 @@ Einen zentralen Anmeldedienst (OIDC) gibt es nicht; ein Active Directory ist vor
 - **Gruppeneinstellungen:** Protokolltypen und Hervorhebungsbegriffe gibt es pro Gruppe; jedes Mitglied darf sie
   ändern. Eine neue Gruppe bekommt Kopien der mitgelieferten Protokolltypen und eine leere Begriffsliste.
 - **Sprecherprofile** gehören einer Gruppe und sind nicht zwischen Gruppen verschiebbar (Zweckbindung der
-  Einwilligung).
+  Einwilligung). Wird eine Sitzung verschoben, bleiben ihre Proben in den Profilen der alten Gruppe; erkannt wird
+  danach mit den Profilen der neuen Gruppe.
+- Einstellungen und Sprecherprofile einer Gruppe liegen unter `./data/groups/<id>/` und werden über
+  `/api/groups/<id>/…` angesprochen. Die einmalige Übernahme alter Browser-Prompts aus ADR-0005 entfällt.
 - **Aufbewahrung** pro Gruppe, vom Administrator festgelegt, höchstens `SESSION_RETENTION_DAYS_MAX` (ohne Angabe
   gleich dem Standard, Gruppen können dann nur verkürzen); Standard für neue Gruppen ist `SESSION_RETENTION_DAYS`.
   Verschieben und Datenumzug lassen „zuletzt geändert“ unverändert, damit die Frist nicht neu beginnt. Vor einer Verkürzung warnt die Oberfläche mit der Zahl der Sitzungen,
