@@ -12,6 +12,7 @@ import {
   startAutoAssign,
   startSpeakerEmbeddings,
 } from './api';
+import AdminPage, { type AdminTab } from './components/admin/AdminPage';
 import AssignmentPage from './components/AssignmentPage';
 import Layout from './components/Layout';
 import ProcessingView from './components/ProcessingView';
@@ -44,11 +45,20 @@ function lockWho(h: { user?: string; device: string; ip: string }): string {
 interface Route {
   session: string | null;
   view: View;
+  /** Verwaltung for administrators (ADR-0010) */
+  admin?: AdminTab | null;
 }
+
+const ADMIN_TABS: AdminTab[] = ['konten', 'gruppen', 'protokoll'];
 
 function readRoute(): Route {
   const p = new URLSearchParams(window.location.search);
-  return { session: p.get('s'), view: p.get('v') === 'protocol' ? 'protocol' : 'assign' };
+  const admin = p.get('verwaltung') as AdminTab | null;
+  return {
+    session: p.get('s'),
+    view: p.get('v') === 'protocol' ? 'protocol' : 'assign',
+    admin: admin && ADMIN_TABS.includes(admin) ? admin : null,
+  };
 }
 
 function useRoute(): [Route, (r: Route) => void] {
@@ -62,6 +72,7 @@ function useRoute(): [Route, (r: Route) => void] {
     const p = new URLSearchParams();
     if (r.session) p.set('s', r.session);
     if (r.session && r.view === 'protocol') p.set('v', 'protocol');
+    if (!r.session && r.admin) p.set('verwaltung', r.admin);
     const qs = p.toString();
     window.history.pushState(null, '', qs ? `?${qs}` : window.location.pathname);
     setRoute(r);
@@ -89,13 +100,16 @@ export default function App() {
       wide={!!route.session}
       onHome={() => navigate({ session: null, view: 'assign' })}
       onSettingsClick={() => setSettingsOpen(true)}
+      onAdmin={() => navigate({ session: null, view: 'assign', admin: 'konten' })}
     >
       {backendAvailable === false && (
         <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg text-sm text-yellow-800">
           Backend nicht erreichbar oder startet noch (Modelle werden geladen).
         </div>
       )}
-      {route.session ? (
+      {route.admin && !route.session ? (
+        <AdminPage tab={route.admin} onTab={(admin) => navigate({ session: null, view: 'assign', admin })} />
+      ) : route.session ? (
         <SessionScreen
           key={route.session}
           sessionId={route.session}

@@ -409,3 +409,20 @@ def test_signing_in_again_replaces_the_browsers_sign_in(client):
     sign_in(client, "tester")
     after = client.get("/api/auth/signins").json()["signins"]
     assert len(before) == len(after) == 1 and before[0]["id"] != after[0]["id"]
+
+
+def test_audit_filters(client, audio_bytes):
+    import main
+    from test_api import create_session
+
+    bau = main.app.state.groups.by_name("Bauamt")["id"]
+    t0 = time.time()
+    create_session(client, audio_bytes)
+    client.post("/api/admin/accounts", json={"username": "kschulz"})
+    by_group = client.get("/api/admin/audit", params={"group": bau}).json()["entries"]
+    assert [e["event"] for e in by_group] == ["session_created"]
+    about = client.get("/api/admin/audit", params={"actor": "kschulz"}).json()["entries"]
+    assert [e["event"] for e in about] == ["account_created"]  # concerning the account, done by tester
+    assert client.get("/api/admin/audit", params={"until": t0}).json()["entries"][0]["event"] == "login"
+    page = client.get("/api/admin/audit", params={"limit": 1}).json()
+    assert len(page["entries"]) == 1 and page["more"] is True

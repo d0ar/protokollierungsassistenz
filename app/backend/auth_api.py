@@ -411,9 +411,12 @@ def end_signin(signin_id: str, request: Request):
 
 @router.get("/api/admin/audit")
 def audit_entries(request: Request, actor: Optional[str] = None, event: Optional[str] = None,
-                  since: float = 0.0, limit: int = 500):
-    return {"entries": _audit(request).entries(since=since, actor=normalize_username(actor) if actor else None,
-                                               event=event, limit=max(1, min(limit, 5000)))}
+                  since: float = 0.0, until: Optional[float] = None, group: Optional[str] = None, limit: int = 500):
+    """Audit log, newest first; filter by person (actor or concerned account), event, group and time."""
+    limit = max(1, min(limit, 5000))
+    entries = _audit(request).entries(since=since, until=until, actor=normalize_username(actor) if actor else None,
+                                      event=event, group=group or None, limit=limit + 1)
+    return {"entries": entries[:limit], "more": len(entries) > limit}
 
 
 def signin_purge_loop_step(app_state) -> None:

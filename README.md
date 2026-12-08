@@ -301,6 +301,13 @@ die Gruppe beim Anlegen. Jede Gruppe kann eine eigene Aufbewahrungsfrist haben, 
 `SESSION_RETENTION_DAYS_MAX`. Sitzungen aus der Zeit vor den Gruppen landen beim ersten Start in der Gruppe
 „Allgemein“; Mitglieder trägt ein Administrator ein.
 
+**Verwaltung** (für Administratoren: „👤 Name ▾ → Verwaltung“):
+- *Konten*: anlegen (zeigt einmal das Einmalpasswort), Name und Rolle ändern, Passwort zurücksetzen, sperren und
+  entsperren, aktive Anmeldungen ansehen und beenden; gesperrte Konten ohne Einträge im Änderungsprotokoll löschen.
+- *Gruppen*: anlegen, umbenennen, Mitglieder, Aufbewahrung (warnt mit den betroffenen Sitzungen, bevor eine kürzere
+  Frist Sitzungen löscht), auflösen nach Eingabe des Namens.
+- *Änderungsprotokoll*: filtern nach Person, Gruppe, Ereignis und Zeitraum.
+
 **Erstes Administratorkonto** (auch der Notfallzugang, wenn alle Administratoren ihr Passwort vergessen haben):
 
 ```bash
@@ -600,7 +607,7 @@ other groups answer 404.
 | `/api/auth/signins` · `/{id}`              | GET · DELETE | Own sign-ins · end one                                  |
 | `/api/admin/accounts` · `/{name}` · `/{name}/reset` | GET, POST · PATCH, DELETE · POST | Accounts (administrators): list, create (returns a one-time password) · name, role, lock, delete · new one-time password |
 | `/api/admin/accounts/{name}/signins` · `/api/admin/signins/{id}` | GET · DELETE | Sign-ins of an account · end one |
-| `/api/admin/audit`                         | GET        | Audit log (`actor`, `event`, `since`, `limit`)           |
+| `/api/admin/audit`                         | GET        | Audit log (`actor`, `event`, `group`, `since`, `until`, `limit`; `more` if there are older entries) |
 | `/api/groups`                              | GET        | Groups of the signed-in person (administrators: all, with `member`) |
 | `/api/sessions/{id}/group`                 | POST       | Move a session to another group (administrators)         |
 | `/api/admin/groups` · `/{id}` · `/{id}/members` | GET, POST · PATCH · PUT | Groups: list, create · rename, retention (`retention_days`, `standard_retention`) · set members |

@@ -427,3 +427,23 @@ Startseite zeigt die Protokolltypen der gewählten Gruppe, Sitzungen die ihrer e
 | Smoke-Test | bestanden |
 | Browser-Test (`feature_31_block3.py`) | Einstellungen der zweiten Gruppe wählen, Begriffe speichern, Typ anlegen; Startseite zeigt Typen der gewählten Gruppe; Person mit einer Gruppe sieht nur deren Einstellungen, fremde Gruppen und Profile 404; 16 Profile nur in „Allgemein“ |
 | Gegenprobe | `feature_31_block1.py`, `feature_31_block2.py` laufen weiter durch |
+
+### Stand der Umsetzung 31, Block 4: Verwaltung und Änderungsprotokoll (2026-12-08)
+
+Umgesetzt: Seite „Verwaltung“ für Administratoren (Personenmenü, Adresse `?verwaltung=konten|gruppen|protokoll`).
+*Konten*: anlegen mit einmal angezeigtem Einmalpasswort, Name und Rolle, Passwort zurücksetzen, sperren/entsperren,
+aktive Anmeldungen ansehen und beenden, gesperrte Konten löschen (nur ohne Protokolleinträge); Status zeigt offenes
+Einmalpasswort, abgelaufenes Passwort, Wartezeit und fehlende Gruppe. *Gruppen*: anlegen, umbenennen, Mitglieder per
+Auswahl, Aufbewahrung mit Warnung samt Titeln der Sitzungen, die eine kürzere Frist löschen würde, Auflösen nach
+Eingabe des Namens. *Änderungsprotokoll*: lesbare Ereignisse mit Namen statt IDs, Filter nach Person (handelnd oder
+betroffen), Gruppe, Ereignis und Zeitraum, Warnereignisse hervorgehoben, ältere Einträge nachladen. Backend: Filter
+`group` und `until`, Kennzeichen `more`.
+
+| Nachweis | |
+|---|---|
+| pytest | 137/137 im GPU-Image, davon 1 neu (Filter des Änderungsprotokolls) |
+| Vitest | 93/93, davon 7 neu (Texte des Änderungsprotokolls; Verwaltung: nur Administratoren, Konto anlegen mit Einmalpasswort, Sperren mit Rückfrage, Mitglieder, Warnung vor kürzerer Aufbewahrung, Auflösen erst nach Name, Protokoll mit Namen und Filtern) |
+| Browser-Test (`feature_31_block4.py`) | alles über die Oberfläche: Verwaltung über das Menü, Konto anlegen und Einmalpasswort ablesen, Gruppe anlegen, Mitglied eintragen, neue Person meldet sich an und arbeitet in der Gruppe, sieht keine Verwaltung, Aufbewahrung 2 Tage, Sperren meldet ab, Protokoll nach Person und Ereignis gefiltert, Gruppe aufgelöst |
+| Gegenprobe | Smoke-Test, `feature_31_block1–3.py` und `check_media_31.py` laufen weiter durch |
+
+Damit ist Anforderung 31 vollständig umgesetzt.

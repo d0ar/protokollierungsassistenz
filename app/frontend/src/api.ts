@@ -124,6 +124,94 @@ export const listMySignIns = () => request<{ signins: SignIn[] }>('/api/auth/sig
 
 export const endMySignIn = (id: string) => request<{ ended: string }>(`/api/auth/signins/${id}`, { method: 'DELETE' });
 
+// ----- Administration (ADR-0010, requirement 31 block 4) -----
+
+export interface AdminAccount {
+  username: string;
+  display_name: string;
+  role: 'admin' | 'user';
+  disabled: boolean;
+  created_at: number | null;
+  password_changed_at: number | null;
+  password_change: 'one_time' | 'expired' | null;
+  one_time_expires_at: number | null;
+  wait_until: number | null;
+  last_sign_in_at: number | null;
+  signins: number;
+  groups: string[];
+}
+
+export interface AdminGroup {
+  id: string;
+  name: string;
+  retention_days: number;
+  /** null: the standard (SESSION_RETENTION_DAYS) */
+  retention_custom: number | null;
+  members: string[];
+  session_count: number;
+  created_at: number | null;
+}
+
+export interface AuditEntry {
+  ts: number;
+  event: string;
+  actor: string | null;
+  ip: string | null;
+  [detail: string]: unknown;
+}
+
+export const listAccounts = () => request<{ accounts: AdminAccount[] }>('/api/admin/accounts');
+
+export const createAccount = (body: { username: string; display_name: string; role: 'admin' | 'user' }) =>
+  request<{ account: AdminAccount; one_time_password: string }>('/api/admin/accounts', json('POST', body));
+
+export const updateAccount = (
+  username: string,
+  body: Partial<{ display_name: string; role: 'admin' | 'user'; disabled: boolean }>,
+) => request<{ account: AdminAccount }>(`/api/admin/accounts/${encodeURIComponent(username)}`, json('PATCH', body));
+
+export const resetAccount = (username: string) =>
+  request<{ account: AdminAccount; one_time_password: string }>(
+    `/api/admin/accounts/${encodeURIComponent(username)}/reset`,
+    { method: 'POST' },
+  );
+
+export const deleteAccount = (username: string) =>
+  request<{ deleted: string }>(`/api/admin/accounts/${encodeURIComponent(username)}`, { method: 'DELETE' });
+
+export const accountSignIns = (username: string) =>
+  request<{ signins: SignIn[] }>(`/api/admin/accounts/${encodeURIComponent(username)}/signins`);
+
+export const endSignIn = (id: string) => request<{ ended: string }>(`/api/admin/signins/${id}`, { method: 'DELETE' });
+
+export const listAdminGroups = () =>
+  request<{ groups: AdminGroup[]; retention_default: number; retention_max: number }>('/api/admin/groups');
+
+export const createGroup = (body: { name: string; retention_days?: number | null }) =>
+  request<AdminGroup>('/api/admin/groups', json('POST', body));
+
+export const updateGroup = (
+  id: string,
+  body: Partial<{ name: string; retention_days: number; standard_retention: boolean }>,
+) => request<AdminGroup>(`/api/admin/groups/${id}`, json('PATCH', body));
+
+export const setGroupMembers = (id: string, usernames: string[]) =>
+  request<AdminGroup>(`/api/admin/groups/${id}/members`, json('PUT', { usernames }));
+
+export const retentionPreview = (id: string, days: number | null) =>
+  request<{ days: number; would_delete: number; titles: string[] }>(
+    `/api/admin/groups/${id}/retention-preview${days === null ? '' : `?days=${days}`}`,
+  );
+
+export const deleteGroup = (id: string, confirmName: string) =>
+  request<{ deleted: string; sessions: number }>(`/api/admin/groups/${id}/delete`, json('POST', { confirm_name: confirmName }));
+
+export const listAudit = (filter: { actor?: string; event?: string; group?: string; since?: number; until?: number; limit?: number }) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(filter)) if (v !== undefined && v !== '') q.set(k, String(v));
+  return request<{ entries: AuditEntry[]; more: boolean }>(`/api/admin/audit?${q.toString()}`);
+};
+
 // ----- Health -----
 
 export async function checkBackendHealth(): Promise<boolean> {

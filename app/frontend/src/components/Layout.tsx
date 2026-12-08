@@ -10,9 +10,11 @@ interface LayoutProps {
   /** full-width workspace without footer (assignment / protocol) */
   wide?: boolean;
   subtitle?: ReactNode;
+  /** opens the Verwaltung (administrators) */
+  onAdmin?: () => void;
 }
 
-export default function Layout({ children, onSettingsClick, onHome, wide, subtitle }: LayoutProps) {
+export default function Layout({ children, onSettingsClick, onHome, wide, subtitle, onAdmin }: LayoutProps) {
   const theme = useTheme();
   return (
     <div className={`flex flex-col bg-surface ${wide ? 'h-screen' : 'min-h-screen'}`}>
@@ -39,7 +41,7 @@ export default function Layout({ children, onSettingsClick, onHome, wide, subtit
               ⚙ Einstellungen
             </button>
           )}
-          <UserMenu />
+          <UserMenu onAdmin={onAdmin} />
         </div>
       </header>
 

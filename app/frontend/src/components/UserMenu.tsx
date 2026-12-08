@@ -65,7 +65,7 @@ export function SignInsDialog({ onClose }: { onClose: () => void }) {
 }
 
 /** Name of the signed-in person with password change, sign-ins and sign-out (header). */
-export default function UserMenu() {
+export default function UserMenu({ onAdmin }: { onAdmin?: () => void }) {
   const { status } = useAuth();
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<'password' | 'signins' | null>(null);
@@ -104,6 +104,18 @@ export default function UserMenu() {
           <div className="px-3 py-2 text-xs text-gray-500 border-b border-gray-100">
             {account.username} · {account.role === 'admin' ? 'Administrator' : 'Nutzer'}
           </div>
+          {account.role === 'admin' && onAdmin && (
+            <button
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onAdmin();
+              }}
+              className="w-full text-left px-3 py-2 hover:bg-gray-50"
+            >
+              Verwaltung
+            </button>
+          )}
           <button role="menuitem" onClick={() => choose('password')} className="w-full text-left px-3 py-2 hover:bg-gray-50">
             Passwort ändern
           </button>

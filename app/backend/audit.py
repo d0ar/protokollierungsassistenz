@@ -36,8 +36,8 @@ class AuditLog:
                 os.fsync(f.fileno())
 
     def entries(self, since: float = 0.0, actor: Optional[str] = None, event: Optional[str] = None,
-                limit: int = 1000) -> list[dict[str, Any]]:
-        """Newest first."""
+                limit: int = 1000, until: Optional[float] = None, group: Optional[str] = None) -> list[dict[str, Any]]:
+        """Newest first. actor: done by or concerning this account; group: concerning this group."""
         result: list[dict[str, Any]] = []
         for path in sorted(self.dir.glob("*.jsonl"), reverse=True):
             with open(path, encoding="utf-8") as f:
@@ -47,7 +47,9 @@ class AuditLog:
                     entry = json.loads(line)
                 except ValueError:
                     continue
-                if entry.get("ts", 0) < since:
+                if entry.get("ts", 0) < since or (until is not None and entry.get("ts", 0) > until):
+                    continue
+                if group and group not in (entry.get("group"), entry.get("from_group"), entry.get("to_group")):
                     continue
                 if actor and entry.get("actor") != actor and entry.get("account") != actor:
                     continue
