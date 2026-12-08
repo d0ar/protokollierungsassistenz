@@ -387,3 +387,23 @@ Nachweise auf dem Testrechner (https über einen Caddy-Testproxy `pa-https-proxy
 
 Nicht erneut gelaufen: die älteren Browser-Tests (`browser_flow.py`, `features_*.py`); sie rufen die API ohne
 Anmeldung auf und müssen dafür angepasst werden.
+
+### Stand der Umsetzung 31, Block 2: Gruppen und Datenumzug (2026-12-08)
+
+Umgesetzt: Gruppen mit Mitgliedern und eigener Aufbewahrung (`groups.py`), jede Sitzung trägt `group_id`; Zugriff
+nur für Mitglieder (fremde Sitzungen und deren Jobs: 404), Administratoren sehen alle, das Öffnen einer fremden
+Gruppe wird einmal pro Anmeldung protokolliert. Beim Start kommen Sitzungen ohne Gruppe nach „Allgemein“.
+Gruppenverwaltung als API (anlegen, umbenennen, Mitglieder, Aufbewahrung mit Vorschau, auflösen mit Namensbestätigung;
+Oberfläche in Block 4); Administratoren verschieben Sitzungen. Frontend: Gruppenwahl beim Anlegen (nur bei mehreren
+Gruppen), Hinweis ohne Gruppe, Filter und Gruppe in der Sitzungsliste, Aufbewahrung je Gruppe, Verschieben für
+Administratoren, Gruppe neben dem Sitzungstitel. Protokolltypen, Hervorhebungsbegriffe und Sprecherprofile sind noch
+zentral (Block 3).
+
+| Nachweis | |
+|---|---|
+| pytest | 131/131 im GPU-Image, davon 12 neu (`test_groups.py`): Sichtbarkeit und 404 für alle Sitzungs-Endpunkte, Gruppenwahl, Filter, Protokoll fremder Zugriffe (einmal), Verschieben ohne neue Frist, Aufbewahrung pro Gruppe mit Höchstwert und Vorschau, Mitglieder, Auflösen, Konto löschen, Datenumzug, Ereignisstrom endet ohne Mitgliedschaft |
+| Vitest | 85/85, davon 4 neu (Gruppenwahl, ohne Gruppe, Filter und Aufbewahrungstext, Verschieben) |
+| Datenumzug | Testrechner: 6 Sitzungen nach „Allgemein“, Zeitstempel unverändert |
+| Smoke-Test | bestanden (Konto `smoketest` in eigener Gruppe „Smoke-Test“, Aufbewahrung 1 Tag) |
+| Browser-Test (`feature_31_block2.py`) | eine Gruppe: keine Auswahl, Sitzung landet dort; zwei Gruppen: Auswahl Pflicht, Filter, „je nach Gruppe 3–7 Tage“; fremde Sitzung „nicht gefunden“, Audio 404; Administrator sieht alle, verschiebt, Zugriff protokolliert; Auflösen löscht die Testsitzungen |
+| Gegenprobe | `feature_31_block1.py` und `check_media_31.py` laufen weiter durch |

@@ -70,6 +70,20 @@ export interface Session {
   options?: SessionOptions;
   /** live recording in the browser (requirement 30) */
   recording?: Recording | null;
+  /** workspace the session belongs to (ADR-0010) */
+  group_id?: string | null;
+  group_name?: string | null;
+  /** days after the last change until the session is deleted (retention of its group) */
+  retention_days?: number;
+}
+
+/** A group as the signed-in person sees it (ADR-0010). */
+export interface Group {
+  id: string;
+  name: string;
+  retention_days: number;
+  /** only for administrators: whether they are a member themselves */
+  member?: boolean;
 }
 
 export interface SessionOptions {

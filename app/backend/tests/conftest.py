@@ -77,6 +77,16 @@ def add_account(username, role="user", display_name=""):
     return username
 
 
+def add_group(name, members=()):
+    """Group with members (ADR-0010); returns its id."""
+    import main
+
+    groups = main.app.state.groups
+    group = groups.create(name)
+    groups.set_members(group["id"], list(members))
+    return group["id"]
+
+
 def new_client():
     """Another browser: same app, own cookies, not signed in (https, so Secure cookies are sent)."""
     from fastapi.testclient import TestClient
@@ -105,6 +115,7 @@ def client(data_dir):
     main.app.state.context_tokens = 100_000
     with TestClient(main.app, base_url="https://testserver") as c:
         add_account("tester", role="admin", display_name="Test Person")
+        add_group("Bauamt", ["tester"])  # the only group: new sessions go there
         sign_in(c, "tester")
         yield c
 

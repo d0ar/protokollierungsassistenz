@@ -12,6 +12,7 @@ import type {
   Sentence,
   Session,
   SessionSpeaker,
+  Group,
   Settings,
   SettingsView,
   SpeakerProfile,
@@ -137,7 +138,11 @@ export async function checkBackendHealth(): Promise<boolean> {
 // ----- Sessions -----
 
 export const listSessions = () =>
-  request<{ sessions: Session[]; retention_days: number }>('/api/sessions');
+  request<{ sessions: Session[]; groups: Group[]; retention_days: number }>('/api/sessions');
+
+/** Administrators: move a session to another group (ADR-0010). */
+export const moveSession = (id: string, groupId: string) =>
+  request<Session>(`/api/sessions/${id}/group`, json('POST', { group_id: groupId }));
 
 export const getSession = (id: string) => request<Session>(`/api/sessions/${id}`);
 
@@ -147,6 +152,8 @@ export interface SessionStartOptions {
   protocolTypeId?: string | null;
   singleSpeaker: boolean;
   speakerName?: string;
+  /** group of the new session; may be left out when the person works in one group only */
+  groupId?: string | null;
 }
 
 function startForm(options: SessionStartOptions, invitation: File | null): FormData {
@@ -156,6 +163,7 @@ function startForm(options: SessionStartOptions, invitation: File | null): FormD
   if (options.protocolTypeId) form.append('protocol_type_id', options.protocolTypeId);
   form.append('single_speaker', options.singleSpeaker ? 'true' : 'false');
   if (options.singleSpeaker && options.speakerName?.trim()) form.append('speaker_name', options.speakerName.trim());
+  if (options.groupId) form.append('group_id', options.groupId);
   return form;
 }
 

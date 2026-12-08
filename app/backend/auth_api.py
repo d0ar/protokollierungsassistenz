@@ -162,6 +162,11 @@ class AuthMiddleware:
         scope.setdefault("state", {})
         scope["state"]["account"] = account
         scope["state"]["signin"] = signin
+        guard = getattr(state, "access_guard", None)  # sessions of other groups (main._access_guard)
+        if guard is not None:
+            denied = guard(StarletteRequest(scope), account, signin)
+            if denied is not None:
+                return await self._deny(send, denied[0], denied[1], "no_access")
         return await self.app(scope, receive, send)
 
     @staticmethod
@@ -327,7 +332,11 @@ def _account_call(fn):
 
 
 def _admin_account_view(request: Request, account: dict[str, Any]) -> dict[str, Any]:
-    return public_account(account) | {"signins": len(_signins(request).list_for(account["username"]))}
+    groups = getattr(request.app.state, "groups", None)
+    return public_account(account) | {
+        "signins": len(_signins(request).list_for(account["username"])),
+        "groups": groups.groups_of(account["username"]) if groups else [],
+    }
 
 
 @router.get("/api/admin/accounts")
@@ -379,6 +388,8 @@ def delete_account(username: str, request: Request):
                                                     "(Einträge werden nach 12 Monaten gelöscht)")
     _account_call(lambda: _accounts(request).delete(name))
     _signins(request).revoke_all(name)
+    if getattr(request.app.state, "groups", None):
+        request.app.state.groups.remove_member_everywhere(name)
     return {"deleted": name}
 
 

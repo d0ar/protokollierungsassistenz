@@ -27,8 +27,9 @@ Einen zentralen Anmeldedienst (OIDC) gibt es nicht; ein Active Directory ist vor
   ändern. Eine neue Gruppe bekommt Kopien der mitgelieferten Protokolltypen und eine leere Begriffsliste.
 - **Sprecherprofile** gehören einer Gruppe und sind nicht zwischen Gruppen verschiebbar (Zweckbindung der
   Einwilligung).
-- **Aufbewahrung** pro Gruppe, vom Administrator festgelegt, höchstens `SESSION_RETENTION_DAYS_MAX`; Standard für
-  neue Gruppen ist `SESSION_RETENTION_DAYS`. Vor einer Verkürzung warnt die Oberfläche mit der Zahl der Sitzungen,
+- **Aufbewahrung** pro Gruppe, vom Administrator festgelegt, höchstens `SESSION_RETENTION_DAYS_MAX` (ohne Angabe
+  gleich dem Standard, Gruppen können dann nur verkürzen); Standard für neue Gruppen ist `SESSION_RETENTION_DAYS`.
+  Verschieben und Datenumzug lassen „zuletzt geändert“ unverändert, damit die Frist nicht neu beginnt. Vor einer Verkürzung warnt die Oberfläche mit der Zahl der Sitzungen,
   die dadurch gelöscht werden.
 - **Gruppe auflösen** löscht Gruppe, Sitzungen, Sprecherprofile und Einstellungen; Bestätigung durch Eintippen des
   Gruppennamens.
@@ -76,7 +77,8 @@ Einen zentralen Anmeldedienst (OIDC) gibt es nicht; ein Active Directory ist vor
 - Anfragen vom Server selbst direkt ans Backend (Loopback, z. B. `curl` im Container) gelten wie `localhost` im
   Browser als sicher; so laufen Smoke-Test und Entwicklungsserver ohne Proxy.
 - Ein offener Ereignisstrom (SSE) prüft die Anmeldung alle 5 s und endet, wenn sie beendet oder das Konto gesperrt
-  wurde.
+  wurde oder die Person keinen Zugriff mehr auf die Sitzung hat.
+- Sitzungen fremder Gruppen (und ihre Jobs) beantwortet das Backend mit 404, als gäbe es sie nicht.
 - https stellt der Reverse-Proxy der IT bereit. Die Anwendung vertraut `X-Forwarded-For`/`X-Forwarded-Proto` nur
   vom `TRUSTED_PROXY` und gibt Anmelde-Cookies nur über https aus (Ausnahme: ausdrücklicher Entwicklungsmodus für
   `localhost`). Port 3000 soll per Firewall nur für den Proxy erreichbar sein (README).

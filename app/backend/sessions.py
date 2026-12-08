@@ -22,7 +22,7 @@ import time
 import uuid
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, BinaryIO, Optional
+from typing import Any, BinaryIO, Callable, Optional, Union
 
 from storage import read_json, write_json_atomic
 from transcript import apply_edits
@@ -153,9 +153,9 @@ class SessionStore:
         return directory, meta
 
     def create(self, audio: BinaryIO, audio_filename: str, options: Optional[dict[str, Any]] = None,
-               title: Optional[str] = None) -> dict[str, Any]:
+               title: Optional[str] = None, group_id: Optional[str] = None) -> dict[str, Any]:
         """Create a session and stream the audio to disk (no full read into memory)."""
-        directory, meta = self._new(title or Path(audio_filename).stem, options)
+        directory, meta = self._new(title or Path(audio_filename).stem, options, group_id=group_id)
         ext = Path(audio_filename).suffix.lower()
         if ext not in AUDIO_EXTENSIONS:
             ext = ".mp3"
@@ -173,9 +173,10 @@ class SessionStore:
 
     # ----- live recordings (requirement 30) -----
 
-    def create_recording(self, title: str, mime: str, options: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    def create_recording(self, title: str, mime: str, options: Optional[dict[str, Any]] = None,
+                         group_id: Optional[str] = None) -> dict[str, Any]:
         """A session whose audio arrives in chunks while it is being recorded."""
-        directory, meta = self._new(title, options, recording={
+        directory, meta = self._new(title, options, group_id=group_id, recording={
             "state": "recording", "started_at": time.time(), "last_chunk_at": None, "parts": [],
         })
         write_json_atomic(directory / "session.json", meta)
@@ -251,11 +252,13 @@ class SessionStore:
             raise SessionNotFound(session_id)
         return meta
 
-    def update(self, session_id: str, **fields: Any) -> dict[str, Any]:
+    def update(self, session_id: str, keep_updated_at: bool = False, **fields: Any) -> dict[str, Any]:
+        """keep_updated_at: administrative changes (group) must not restart the retention period."""
         with self.lock(session_id):
             meta = self.get(session_id)
             meta.update(fields)
-            meta["updated_at"] = time.time()
+            if not keep_updated_at:
+                meta["updated_at"] = time.time()
             write_json_atomic(self._meta_path(session_id), meta)
             return meta
 
@@ -278,12 +281,14 @@ class SessionStore:
                 raise SessionNotFound(session_id)
             shutil.rmtree(directory)
 
-    def purge_expired(self, max_age_seconds: float, now: Optional[float] = None) -> list[str]:
-        """Delete sessions whose last activity is older than max_age_seconds."""
+    def purge_expired(self, max_age_seconds: Union[float, Callable[[dict[str, Any]], float]],
+                      now: Optional[float] = None) -> list[str]:
+        """Delete sessions whose last activity is older than max_age_seconds (a number, or per session)."""
         now = now if now is not None else time.time()
         removed = []
         for meta in self.list():
-            if now - meta.get("updated_at", now) > max_age_seconds:
+            limit = max_age_seconds(meta) if callable(max_age_seconds) else max_age_seconds
+            if now - meta.get("updated_at", now) > limit:
                 try:
                     self.delete(meta["id"])
                     removed.append(meta["id"])

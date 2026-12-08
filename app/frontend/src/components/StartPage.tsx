@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { createRecording, createSession, deleteSession, listSessions, type SessionStartOptions } from '../api';
+import { createRecording, createSession, deleteSession, listSessions, moveSession, type SessionStartOptions } from '../api';
 import { useLocalStorage } from '../hooks/useLocalStorage';
+import { useAuth } from '../lib/auth';
 import { pickMime, recordingSupport } from '../lib/recorder';
 import { formatDuration } from '../lib/transcript';
-import type { Session, SettingsView } from '../types';
+import type { Group, Session, SettingsView } from '../types';
 
 interface StartPageProps {
   backendAvailable: boolean | null;
@@ -35,9 +36,21 @@ function statusText(s: Session): { text: string; tone: 'ok' | 'busy' | 'error' }
 
 const dateFmt = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
 
+/** "werden 7 Tage …" or "je nach Gruppe 7–30 Tage …" for the groups shown. */
+function retentionText(groups: Group[], fallback: number): string {
+  const days = [...new Set(groups.map((g) => g.retention_days))].sort((a, b) => a - b);
+  if (days.length > 1) return `werden je nach Gruppe ${days[0]}–${days[days.length - 1]} Tage nach der letzten Änderung gelöscht`;
+  return `werden ${days[0] ?? fallback} Tage nach der letzten Änderung gelöscht`;
+}
+
 export default function StartPage({ backendAvailable, onOpen, settings }: StartPageProps) {
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [retention, setRetention] = useState(7);
+  // groups as workspaces (ADR-0010)
+  const [groups, setGroups] = useState<Group[] | null>(null);
+  const [groupFilter, setGroupFilter] = useLocalStorage<string>('start:group-filter', '');
+  const [newGroup, setNewGroup] = useLocalStorage<string>('start:group', '');
+  const isAdmin = useAuth().status?.account?.role === 'admin';
   const [audio, setAudio] = useState<File | null>(null);
   const [invitation, setInvitation] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -57,12 +70,19 @@ export default function StartPage({ backendAvailable, onOpen, settings }: StartP
   const suggestedType =
     singleSpeaker && types.some((t) => t.id === DICTATION_TYPE) ? DICTATION_TYPE : (settings?.default_type_id ?? null);
   const chosenType = typeId && types.some((t) => t.id === typeId) ? typeId : suggestedType;
-  const options: SessionStartOptions = { title, protocolTypeId: chosenType, singleSpeaker, speakerName };
+  const chosenGroup =
+    groups?.some((g) => g.id === newGroup) ? newGroup : groups?.length === 1 ? (groups[0]?.id ?? null) : null;
+  const noGroup = groups !== null && groups.length === 0;
+  const options: SessionStartOptions = { title, protocolTypeId: chosenType, singleSpeaker, speakerName, groupId: chosenGroup };
+  const multiGroup = (groups?.length ?? 0) > 1;
+  const filter = multiGroup && groups?.some((g) => g.id === groupFilter) ? groupFilter : '';
+  const shown = sessions && filter ? sessions.filter((s) => s.group_id === filter) : sessions;
 
   const reload = useCallback(async () => {
     try {
       const r = await listSessions();
       setSessions(r.sessions);
+      setGroups(r.groups ?? []);
       setRetention(r.retention_days);
     } catch {
       setSessions((s) => s ?? []);
@@ -201,7 +221,34 @@ export default function StartPage({ backendAvailable, onOpen, settings }: StartP
             <input ref={pdfInput} type="file" accept=".pdf,application/pdf" className="hidden" onChange={(e) => setInvitation(e.target.files?.[0] ?? null)} />
           </div>
         </div>
+        {noGroup && (
+          <p className="mt-4 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+            Sie sind noch keiner Gruppe zugeordnet und können deshalb keine Sitzungen anlegen. Bitte wenden Sie sich an
+            einen Administrator.
+          </p>
+        )}
         <div className="mt-4 flex items-end gap-4 flex-wrap text-sm">
+          {multiGroup && (
+            <label className="text-xs text-gray-600">
+              Gruppe
+              <select
+                value={chosenGroup ?? ''}
+                onChange={(e) => setNewGroup(e.target.value)}
+                aria-label="Gruppe der neuen Sitzung"
+                className={`mt-1 block min-w-48 px-2 py-1.5 text-sm border rounded bg-white ${chosenGroup ? 'border-gray-300' : 'border-amber-400'}`}
+              >
+                <option value="" disabled>
+                  Gruppe wählen …
+                </option>
+                {groups!.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                    {isAdmin && g.member === false ? ' (nicht Mitglied)' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="text-xs text-gray-600">
             Protokolltyp
             <select
@@ -250,7 +297,7 @@ export default function StartPage({ backendAvailable, onOpen, settings }: StartP
           {source === 'upload' ? (
             <button
               onClick={start}
-              disabled={!audio || uploading || backendAvailable === false}
+              disabled={!audio || uploading || backendAvailable === false || !chosenGroup}
               className="px-5 py-2 text-sm rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:bg-gray-200 disabled:text-gray-400"
             >
               {uploading ? 'Wird hochgeladen …' : 'Hochladen und transkribieren →'}
@@ -258,7 +305,7 @@ export default function StartPage({ backendAvailable, onOpen, settings }: StartP
           ) : (
             <button
               onClick={start}
-              disabled={support !== 'ok' || uploading || backendAvailable === false}
+              disabled={support !== 'ok' || uploading || backendAvailable === false || !chosenGroup}
               className="px-5 py-2 text-sm rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:bg-gray-200 disabled:text-gray-400"
             >
               {uploading ? 'Wird angelegt …' : 'Weiter zur Aufnahme →'}
@@ -268,17 +315,36 @@ export default function StartPage({ backendAvailable, onOpen, settings }: StartP
       </section>
 
       <section className="bg-white rounded-lg border border-gray-200">
-        <div className="px-6 py-4 border-b border-gray-200 flex items-baseline justify-between">
-          <h2 className="text-lg font-medium text-gray-900">Letzte Sitzungen</h2>
-          <span className="text-xs text-gray-500">werden {retention} Tage nach der letzten Änderung gelöscht</span>
+        <div className="px-6 py-4 border-b border-gray-200 flex items-baseline justify-between gap-4 flex-wrap">
+          <div className="flex items-baseline gap-4">
+            <h2 className="text-lg font-medium text-gray-900">Letzte Sitzungen</h2>
+            {multiGroup && (
+              <select
+                value={filter}
+                onChange={(e) => setGroupFilter(e.target.value)}
+                aria-label="Nach Gruppe filtern"
+                className="px-2 py-1 text-sm border border-gray-300 rounded bg-white"
+              >
+                <option value="">Alle Gruppen</option>
+                {groups!.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          <span className="text-xs text-gray-500">
+            {retentionText(filter ? groups!.filter((g) => g.id === filter) : (groups ?? []), retention)}
+          </span>
         </div>
-        {sessions === null ? (
+        {shown === null ? (
           <p className="p-6 text-sm text-gray-400">Wird geladen …</p>
-        ) : sessions.length === 0 ? (
+        ) : shown.length === 0 ? (
           <p className="p-6 text-sm text-gray-400">Noch keine Sitzungen.</p>
         ) : (
           <ul className="divide-y divide-gray-100">
-            {sessions.map((s) => {
+            {shown.map((s) => {
               const st = statusText(s);
               return (
                 <li key={s.id} className="px-6 py-3 flex items-center gap-4">
@@ -292,6 +358,35 @@ export default function StartPage({ backendAvailable, onOpen, settings }: StartP
                       {s.invitation_filename ? ' · mit Einladung' : ''}
                     </div>
                   </button>
+                  {multiGroup &&
+                    (isAdmin ? (
+                      <select
+                        value={s.group_id ?? ''}
+                        onChange={async (e) => {
+                          const target = groups!.find((g) => g.id === e.target.value);
+                          if (!target || !window.confirm(`Sitzung „${s.title}“ in die Gruppe „${target.name}“ verschieben?`)) return;
+                          try {
+                            await moveSession(s.id, target.id);
+                          } catch (err) {
+                            window.alert(`Sitzung kann nicht verschoben werden: ${err instanceof Error ? err.message : err}`);
+                          }
+                          void reload();
+                        }}
+                        aria-label={`Gruppe von ${s.title}`}
+                        title="Gruppe (Administratoren können verschieben)"
+                        className="text-xs px-1 py-0.5 border border-gray-200 rounded bg-white text-gray-600 max-w-40"
+                      >
+                        {groups!.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 whitespace-nowrap">
+                        {s.group_name}
+                      </span>
+                    ))}
                   <span
                     className={`text-xs px-2 py-0.5 rounded-full whitespace-nowrap ${
                       st.tone === 'ok' ? 'bg-gray-100 text-gray-600' : st.tone === 'busy' ? 'bg-primary-100 text-primary-700' : 'bg-red-100 text-red-700'

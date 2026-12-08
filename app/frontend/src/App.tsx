@@ -465,6 +465,11 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
         <span className="text-sm text-gray-700 font-medium truncate max-w-md" title={session.audio_filename ?? undefined}>
           {session.title}
         </span>
+        {session.group_name && (
+          <span className="text-xs px-2 py-0.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 whitespace-nowrap" title="Gruppe">
+            {session.group_name}
+          </span>
+        )}
         {!events.live && (
           <span
             className="text-xs text-amber-700 ml-auto"

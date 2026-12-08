@@ -16,7 +16,8 @@ cd "$(dirname "$0")/.."
 [ -f .env ] && { set -a; . ./.env; set +a; }
 COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.gpu.yml)
 # The backend port is not published (ADR-0010): API calls run inside the container, signed in
-# as the account "smoketest" (created on first use, locked again after the test).
+# as the account "smoketest" in its own group "Smoke-Test" (both created on first use; the
+# account is locked again after the test).
 JAR=/tmp/smoketest-cookies
 api() { "${COMPOSE[@]}" exec -T backend curl -sf -b "$JAR" -c "$JAR" "$@"; }
 
@@ -74,6 +75,7 @@ SMOKE_PASSWORD=$("${COMPOSE[@]}" exec -T backend python - <<'PY'
 import secrets
 from audit import AuditLog
 from auth import AccountStore
+from groups import GroupStore
 from storage import data_dir
 root = data_dir()
 accounts = AccountStore(root)
@@ -85,6 +87,9 @@ else:
 one_time = accounts.reset_password("smoketest")
 password = "Smoke" + secrets.token_hex(8) + "7"
 accounts.change_password("smoketest", one_time, password)
+groups = GroupStore(root)
+group = groups.by_name("Smoke-Test") or groups.create("Smoke-Test", retention_days=1)
+groups.set_members(group["id"], ["smoketest"])
 print(password)
 PY
 ) || fail "Testkonto konnte nicht vorbereitet werden"

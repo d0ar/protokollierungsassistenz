@@ -295,6 +295,12 @@ Sitzungen, Einstellungen und Sprecherprofile liegen in `./data` und bleiben dabe
 Jede Person meldet sich mit einem eigenen Konto an; Benutzername ist der **Windows-Anmeldename**
 (Entscheidungen: [`docs/adr/0010`](docs/adr/0010-anmeldung-mit-gruppen-als-arbeitsbereiche.md)).
 
+**Gruppen:** Jede Sitzung gehört einer Gruppe (z. B. „Gremienbüro Kreistag“); nur deren Mitglieder sehen sie,
+Administratoren sehen alle (das Öffnen einer fremden Gruppe wird protokolliert). Wer in mehreren Gruppen ist, wählt
+die Gruppe beim Anlegen. Jede Gruppe kann eine eigene Aufbewahrungsfrist haben, höchstens
+`SESSION_RETENTION_DAYS_MAX`. Sitzungen aus der Zeit vor den Gruppen landen beim ersten Start in der Gruppe
+„Allgemein“; Mitglieder trägt ein Administrator ein.
+
 **Erstes Administratorkonto** (auch der Notfallzugang, wenn alle Administratoren ihr Passwort vergessen haben):
 
 ```bash
@@ -593,7 +599,11 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 | `/api/admin/accounts` · `/{name}` · `/{name}/reset` | GET, POST · PATCH, DELETE · POST | Accounts (administrators): list, create (returns a one-time password) · name, role, lock, delete · new one-time password |
 | `/api/admin/accounts/{name}/signins` · `/api/admin/signins/{id}` | GET · DELETE | Sign-ins of an account · end one |
 | `/api/admin/audit`                         | GET        | Audit log (`actor`, `event`, `since`, `limit`)           |
-| `/api/sessions`                            | GET / POST | List sessions / create one (`audio`, optional `invitation` PDF, `title`, `protocol_type_id`, `single_speaker`, `speaker_name`) and queue its transcription |
+| `/api/groups`                              | GET        | Groups of the signed-in person (administrators: all, with `member`) |
+| `/api/sessions/{id}/group`                 | POST       | Move a session to another group (administrators)         |
+| `/api/admin/groups` · `/{id}` · `/{id}/members` | GET, POST · PATCH · PUT | Groups: list, create · rename, retention (`retention_days`, `standard_retention`) · set members |
+| `/api/admin/groups/{id}/retention-preview?days=` · `/{id}/delete` | GET · POST | Sessions a new retention would delete · dissolve with all sessions (`confirm_name`) |
+| `/api/sessions`                            | GET / POST | Sessions of one's groups (`?group=`) / create one (`audio`, optional `invitation` PDF, `title`, `protocol_type_id`, `single_speaker`, `speaker_name`, `group_id`) and queue its transcription |
 | `/api/sessions/{id}`                       | GET / DELETE | Session with transcription job and active jobs / delete everything of it |
 | `/api/sessions/{id}/transcript`            | GET        | Sentence-level transcript (`sentences[]`)                |
 | `/api/sessions/{id}/audio`                 | GET        | Recording (supports Range requests)                      |
@@ -629,7 +639,8 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 | Variable                 | Description                                      | Default |
 | ------------------------ | ------------------------------------------------ | ------- |
 | `DATA_DIR`               | Sessions, jobs, settings                         | `data`  |
-| `SESSION_RETENTION_DAYS` | Delete sessions this long after their last change | `7`     |
+| `SESSION_RETENTION_DAYS` | Delete sessions this long after their last change (standard for groups) | `7`     |
+| `SESSION_RETENTION_DAYS_MAX` | Longest retention a group may get            | = standard |
 | `LLM_CONCURRENCY`        | Parallel LLM jobs                                | `2`     |
 | `LLM_MAX_TOKENS`         | Completion budget (reasoning models think within it) | `8192` |
 | `LLM_EXTRA_BODY`         | JSON merged into LLM requests, e.g. `{"chat_template_kwargs": {"enable_thinking": false}}` | - |

@@ -382,6 +382,8 @@ def test_open_event_stream_ends_with_the_sign_in(client, audio_bytes, monkeypatc
     sid = create_session(client, audio_bytes)["id"]
     wait_transcribed(client, sid)
     add_account("hmeier")
+    groups = main.app.state.groups
+    groups.set_members(groups.by_name("Bauamt")["id"], ["tester", "hmeier"])
     user = new_client()
     sign_in(user, "hmeier")
     monkeypatch.setattr(main, "SSE_AUTH_CHECK_SECONDS", 0.1)

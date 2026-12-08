@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -30,7 +31,7 @@ from pydantic import BaseModel
 import exports
 from audit import AuditLog
 from auth import AccountStore, SignInStore
-from auth import COOKIE_NAME
+from auth import COOKIE_NAME, ROLE_ADMIN
 from auth_api import AuthMiddleware, audit, request_client, resolve_signin, signin_purge_loop_step
 from auth_api import router as auth_router
 from extract_tops import extract_tops_from_pdf
@@ -49,6 +50,14 @@ from sessions import (
     StateConflict,
 )
 import branding
+from groups import (
+    GroupError,
+    GroupNotFound,
+    GroupStore,
+    default_retention_days,
+    effective_retention_days,
+    max_retention_days,
+)
 from settings_store import STANDARD_TYPE_ID, ProtocolTypes, SettingsError, SettingsStore, default_settings
 from speakers import ProfileNotFound, ProfileStore
 from summaries import SummaryStore, prompt_hash
@@ -63,7 +72,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-SESSION_RETENTION_DAYS = float(os.environ.get("SESSION_RETENTION_DAYS", "7"))
 LLM_CONCURRENCY = int(os.environ.get("LLM_CONCURRENCY", "2"))
 RETENTION_CHECK_SECONDS = 3600
 SSE_POLL_SECONDS = 0.25
@@ -303,11 +311,15 @@ def make_summary_handler(app: FastAPI):
 # ----- Lifespan -----
 
 
+def _max_age_seconds(app: FastAPI, meta: dict[str, Any]) -> float:
+    """Retention of the session's group (ADR-0010)."""
+    return effective_retention_days(app.state.groups.get(meta.get("group_id"))) * 86400
+
+
 def _retention_loop(app: FastAPI, stop: threading.Event) -> None:
-    max_age = SESSION_RETENTION_DAYS * 86400
     while True:
         try:
-            for session_id in app.state.sessions.purge_expired(max_age):
+            for session_id in app.state.sessions.purge_expired(lambda meta: _max_age_seconds(app, meta)):
                 logger.info(f"Retention: deleted session {session_id}")
                 app.state.jobs.forget_session(session_id)
         except Exception as e:  # noqa: BLE001
@@ -334,6 +346,10 @@ async def lifespan(app: FastAPI):
     app.state.accounts = AccountStore(root)
     app.state.signins = SignInStore(root)
     app.state.audit = AuditLog(root)
+    app.state.groups = GroupStore(root)
+    app.state.access_guard = _access_guard
+    app.state.admin_views = set()  # (sign-in, session) already logged as administrator access
+    _migrate_to_groups(app)
     if app.state.accounts.is_empty():
         logger.warning("No account yet. Create the first administrator with: "
                        "docker compose exec backend python -m auth admin <name>")
@@ -412,6 +428,103 @@ app.add_middleware(
 app.include_router(auth_router)
 
 
+# ----- Groups (ADR-0010) -----
+
+
+def _groups() -> GroupStore:
+    return app.state.groups
+
+
+def _is_admin(account: dict[str, Any]) -> bool:
+    return account.get("role") == ROLE_ADMIN
+
+
+def _member_groups(account: dict[str, Any]) -> set[str]:
+    return set(_groups().groups_of(account["username"]))
+
+
+def _may_access(account: dict[str, Any], meta: dict[str, Any]) -> bool:
+    return _is_admin(account) or meta.get("group_id") in _member_groups(account)
+
+
+def _migrate_to_groups(app: FastAPI) -> None:
+    """Sessions from before the groups go to the start group "Allgemein" (ADR-0010)."""
+    store: SessionStore = app.state.sessions
+    orphans = [m for m in store.list() if not m.get("group_id")]
+    if not orphans:
+        return
+    group = app.state.groups.ensure_default()
+    for meta in orphans:
+        try:
+            store.update(meta["id"], group_id=group["id"], keep_updated_at=True)
+        except SessionNotFound:
+            pass
+    app.state.audit.record("sessions_migrated", actor="system", group=group["id"], sessions=len(orphans))
+    logger.info(f"{len(orphans)} session(s) without a group moved to group '{group['name']}'")
+
+
+_SESSION_PATH = re.compile(r"^/api/sessions/([0-9a-f]{32})(/.*)?$")
+_JOB_PATH = re.compile(r"^/api/jobs/([^/]+)")
+
+
+def _access_guard(request: Request, account: dict[str, Any], signin: dict[str, Any]) -> Optional[tuple[int, str]]:
+    """
+    Called by the auth middleware for every signed-in request. Sessions (and their jobs)
+    of other groups answer 404 as if they did not exist. An administrator opening a
+    session of a group he is not a member of is recorded once per sign-in.
+    """
+    path = request.url.path
+    session_id = None
+    match = _SESSION_PATH.match(path)
+    if match:
+        session_id = match.group(1)
+    else:
+        match = _JOB_PATH.match(path)
+        if match:
+            job = app.state.jobs.get(match.group(1))
+            session_id = job.session_id if job else None
+    if session_id is None:
+        return None
+    try:
+        meta = app.state.sessions.get(session_id)
+    except SessionNotFound:
+        return None  # the endpoint answers 404 itself
+    if not _may_access(account, meta):
+        return 404, "Sitzung nicht gefunden"
+    if _is_admin(account) and meta.get("group_id") not in _member_groups(account) \
+            and request.method == "GET" and path == f"/api/sessions/{session_id}":
+        key = (signin["id"], session_id)
+        if key not in app.state.admin_views:
+            app.state.admin_views.add(key)
+            group = _groups().get(meta.get("group_id"))
+            audit(request, "admin_session_access", session=session_id, title=meta.get("title"),
+                  group=meta.get("group_id"), group_name=group["name"] if group else None)
+    return None
+
+
+def _target_group(request: Request, group_id: Optional[str]) -> str:
+    """Group for a new session: the chosen one, or the only one the person may use."""
+    account = request.state.account
+    allowed = [g["id"] for g in _groups().list()] if _is_admin(account) else sorted(_member_groups(account))
+    if group_id:
+        if group_id not in allowed:
+            raise HTTPException(status_code=403, detail="Für diese Gruppe dürfen Sie keine Sitzungen anlegen")
+        return group_id
+    if len(allowed) == 1:
+        return allowed[0]
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Sie sind noch keiner Gruppe zugeordnet. "
+                                                    "Bitte wenden Sie sich an einen Administrator.")
+    raise HTTPException(status_code=422, detail="Bitte eine Gruppe wählen")
+
+
+def _group_view(group: dict[str, Any], account: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    view = {"id": group["id"], "name": group["name"], "retention_days": effective_retention_days(group)}
+    if account is not None:
+        view["member"] = account["username"] in group.get("members", [])
+    return view
+
+
 # ----- Helpers -----
 
 
@@ -440,6 +553,7 @@ def _job_view(job) -> Optional[dict[str, Any]]:
 
 def _session_view(meta: dict[str, Any]) -> dict[str, Any]:
     jobs = _jobs()
+    group = _groups().get(meta.get("group_id"))
     transcription = jobs.get(meta["transcription_job_id"]) if meta.get("transcription_job_id") else None
     active = [j for j in jobs.list(meta["id"]) if j.status in ACTIVE_STATES]
     return {
@@ -449,6 +563,8 @@ def _session_view(meta: dict[str, Any]) -> dict[str, Any]:
         "transcription": _job_view(transcription),
         "active_jobs": [_job_view(j) for j in active],
         "lock": app.state.locks.status(meta["id"]),
+        "group_name": group["name"] if group else None,
+        "retention_days": effective_retention_days(group),
     }
 
 
@@ -499,13 +615,13 @@ def _require_write(session_id: str, request: Request) -> None:
 
 
 def _create_session(audio: UploadFile, invitation: Optional[UploadFile], options: dict[str, Any],
-                    title: Optional[str] = None) -> dict[str, Any]:
+                    title: Optional[str] = None, group_id: Optional[str] = None) -> dict[str, Any]:
     _require_models()
     _validate_audio(audio)
     if invitation is not None:
         _validate_pdf(invitation)
     store = _store()
-    meta = store.create(audio.file, audio.filename or "aufnahme.mp3", options, title=title)
+    meta = store.create(audio.file, audio.filename or "aufnahme.mp3", options, title=title, group_id=group_id)
     if invitation is not None:
         meta = store.save_invitation(meta["id"], invitation.file, invitation.filename or "einladung.pdf")
     meta = _start_transcription(meta)
@@ -728,9 +844,24 @@ def set_default_protocol_type(body: DefaultTypeRequest, http: Request):
 
 
 @app.get("/api/sessions")
-def list_sessions():
-    return {"sessions": [_session_view(m) for m in _store().list()],
-            "retention_days": SESSION_RETENTION_DAYS}
+def list_sessions(request: Request, group: Optional[str] = None):
+    """Sessions of the person's groups (administrators: all), optionally of one group."""
+    account = request.state.account
+    visible = [m for m in _store().list() if _may_access(account, m) and (not group or m.get("group_id") == group)]
+    return {"sessions": [_session_view(m) for m in visible],
+            "groups": _visible_groups(account),
+            "retention_days": default_retention_days()}
+
+
+def _visible_groups(account: dict[str, Any]) -> list[dict[str, Any]]:
+    member = _member_groups(account)
+    return [_group_view(g, account) for g in _groups().list() if _is_admin(account) or g["id"] in member]
+
+
+@app.get("/api/groups")
+def list_my_groups(request: Request):
+    """Groups the person works in (administrators: all, with `member`)."""
+    return {"groups": _visible_groups(request.state.account)}
 
 
 @app.post("/api/sessions")
@@ -742,10 +873,13 @@ def create_session(
     protocol_type_id: Optional[str] = Form(None),
     single_speaker: bool = Form(False),
     speaker_name: Optional[str] = Form(None),
+    group_id: Optional[str] = Form(None),
 ):
+    group = _target_group(http, group_id)
     options = _session_options(protocol_type_id, single_speaker, speaker_name, invitation is not None)
-    meta = _create_session(audio, invitation, options, title=(title or "").strip() or None)
-    audit(http, "session_created", session=meta["id"], title=meta.get("title") or meta.get("audio_filename"))
+    meta = _create_session(audio, invitation, options, title=(title or "").strip() or None, group_id=group)
+    audit(http, "session_created", session=meta["id"], title=meta.get("title") or meta.get("audio_filename"),
+          group=group)
     return _session_view(meta)
 
 
@@ -761,20 +895,22 @@ def create_recording(
     protocol_type_id: Optional[str] = Form(None),
     single_speaker: bool = Form(False),
     speaker_name: Optional[str] = Form(None),
+    group_id: Optional[str] = Form(None),
 ):
     """A session recorded in the browser: chunks follow, /recording/finish starts the transcription."""
+    group = _target_group(http, group_id)
     if invitation is not None:
         _validate_pdf(invitation)
     options = _session_options(protocol_type_id, single_speaker, speaker_name, invitation is not None)
     stamp = time.strftime("%d.%m.%Y %H:%M")
-    meta = _store().create_recording((title or "").strip() or f"Aufnahme {stamp}", mime, options)
+    meta = _store().create_recording((title or "").strip() or f"Aufnahme {stamp}", mime, options, group_id=group)
     if invitation is not None:
         meta = _store().save_invitation(meta["id"], invitation.file, invitation.filename or "einladung.pdf")
         # the agenda is read while recording
         extraction = _jobs().submit(meta["id"], "extract_agenda")
         meta = _store().update(meta["id"], extraction_job_id=extraction.id)
     logger.info(f"Recording session {meta['id']} started ({mime})")
-    audit(http, "session_created", session=meta["id"], title=meta.get("title"), recording=True)
+    audit(http, "session_created", session=meta["id"], title=meta.get("title"), recording=True, group=group)
     return _session_view(meta)
 
 
@@ -830,13 +966,165 @@ def get_session(session_id: str):
 def delete_session(session_id: str, http: Request):
     _session_or_404(session_id)
     _require_write(session_id, http)
-    _jobs().cancel_session(session_id)
     meta = _store().get(session_id)
+    _remove_session(session_id)
+    audit(http, "session_deleted", session=session_id, title=meta.get("title") or meta.get("audio_filename"))
+    return {"deleted": session_id}
+
+
+def _remove_session(session_id: str) -> None:
+    _jobs().cancel_session(session_id)
     _store().delete(session_id)
     _jobs().forget_session(session_id)
     app.state.locks.forget(session_id)
-    audit(http, "session_deleted", session=session_id, title=meta.get("title") or meta.get("audio_filename"))
-    return {"deleted": session_id}
+
+
+class MoveSessionRequest(BaseModel):
+    group_id: str
+
+
+@app.post("/api/sessions/{session_id}/group")
+def move_session(session_id: str, body: MoveSessionRequest, http: Request):
+    """Administrators move a session to another group (e.g. chosen wrongly when it was created)."""
+    if not _is_admin(http.state.account):
+        raise HTTPException(status_code=403, detail="Nur für Administratoren.")
+    meta = _session_or_404(session_id)
+    target = _groups().get(body.group_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Gruppe nicht gefunden")
+    previous = meta.get("group_id")
+    if previous != target["id"]:
+        meta = _store().update(session_id, group_id=target["id"], keep_updated_at=True)
+        audit(http, "session_moved", session=session_id, title=meta.get("title"),
+              from_group=previous, to_group=target["id"], to_group_name=target["name"])
+    return _session_view(meta)
+
+
+# ----- Group administration (ADR-0010) -----
+
+
+class GroupCreate(BaseModel):
+    name: str
+    retention_days: Optional[float] = None
+
+
+class GroupUpdate(BaseModel):
+    name: Optional[str] = None
+    retention_days: Optional[float] = None
+    standard_retention: bool = False  # back to SESSION_RETENTION_DAYS
+
+
+class GroupMembers(BaseModel):
+    usernames: List[str]
+
+
+class GroupDelete(BaseModel):
+    confirm_name: str
+
+
+def _group_call(fn):
+    try:
+        return fn()
+    except GroupNotFound as e:
+        raise HTTPException(status_code=404, detail=e.message)
+    except GroupError as e:
+        raise HTTPException(status_code=422, detail=e.message)
+
+
+def _admin_group_view(group: dict[str, Any], sessions: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
+    sessions = sessions if sessions is not None else _store().list()
+    return {
+        **_group_view(group),
+        "retention_custom": group.get("retention_days"),
+        "members": group.get("members", []),
+        "session_count": sum(1 for m in sessions if m.get("group_id") == group["id"]),
+        "created_at": group.get("created_at"),
+    }
+
+
+@app.get("/api/admin/groups")
+def admin_list_groups():
+    sessions = _store().list()
+    return {"groups": [_admin_group_view(g, sessions) for g in _groups().list()],
+            "retention_default": default_retention_days(), "retention_max": max_retention_days()}
+
+
+@app.post("/api/admin/groups")
+def admin_create_group(body: GroupCreate, http: Request):
+    group = _group_call(lambda: _groups().create(body.name, body.retention_days))
+    audit(http, "group_created", group=group["id"], name=group["name"], retention_days=group.get("retention_days"))
+    return _admin_group_view(group)
+
+
+def _expired_by(group_id: str, days: float, now: Optional[float] = None) -> list[dict[str, Any]]:
+    now = now or time.time()
+    return [m for m in _store().list()
+            if m.get("group_id") == group_id and now - m.get("updated_at", now) > days * 86400]
+
+
+@app.get("/api/admin/groups/{group_id}/retention-preview")
+def admin_retention_preview(group_id: str, days: Optional[float] = None):
+    """How many sessions a new retention period would delete at the next clean-up."""
+    group = _groups().get(group_id)
+    if group is None:
+        raise HTTPException(status_code=404, detail="Gruppe nicht gefunden")
+    effective = min(days if days is not None else default_retention_days(), max_retention_days())
+    hit = _expired_by(group_id, effective)
+    return {"days": effective, "would_delete": len(hit), "titles": [m.get("title") for m in hit][:20]}
+
+
+@app.patch("/api/admin/groups/{group_id}")
+def admin_update_group(group_id: str, body: GroupUpdate, http: Request):
+    before = _groups().get(group_id)
+    if before is None:
+        raise HTTPException(status_code=404, detail="Gruppe nicht gefunden")
+    group = before
+    if body.name is not None and body.name != before["name"]:
+        group = _group_call(lambda: _groups().rename(group_id, body.name))
+        audit(http, "group_renamed", group=group_id, name=group["name"], previous=before["name"])
+    if body.standard_retention or body.retention_days is not None:
+        days = None if body.standard_retention else body.retention_days
+        group = _group_call(lambda: _groups().set_retention(group_id, days))
+        audit(http, "group_retention_changed", group=group_id, name=group["name"],
+              retention_days=effective_retention_days(group), previous=effective_retention_days(before))
+    return _admin_group_view(group)
+
+
+@app.put("/api/admin/groups/{group_id}/members")
+def admin_set_members(group_id: str, body: GroupMembers, http: Request):
+    from auth import normalize_username
+
+    names = sorted({normalize_username(u) for u in body.usernames if u.strip()})
+    unknown = [u for u in names if app.state.accounts.get(u) is None]
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unbekannte Konten: {', '.join(unknown)}")
+    added, removed = _group_call(lambda: _groups().set_members(group_id, names))
+    group = _groups().get(group_id)
+    for user in added:
+        audit(http, "group_member_added", group=group_id, name=group["name"], account=user)
+    for user in removed:
+        audit(http, "group_member_removed", group=group_id, name=group["name"], account=user)
+    return _admin_group_view(group)
+
+
+@app.post("/api/admin/groups/{group_id}/delete")
+def admin_delete_group(group_id: str, body: GroupDelete, http: Request):
+    """Dissolve a group with everything in it; the name must be typed to confirm."""
+    group = _groups().get(group_id)
+    if group is None:
+        raise HTTPException(status_code=404, detail="Gruppe nicht gefunden")
+    if body.confirm_name.strip() != group["name"]:
+        raise HTTPException(status_code=422, detail="Der eingegebene Name stimmt nicht mit dem der Gruppe überein")
+    sessions = [m for m in _store().list() if m.get("group_id") == group_id]
+    for meta in sessions:
+        try:
+            _remove_session(meta["id"])
+        except SessionNotFound:
+            pass
+    _groups().delete(group_id)
+    audit(http, "group_deleted", group=group_id, name=group["name"], sessions=len(sessions),
+          members=group.get("members", []))
+    return {"deleted": group_id, "sessions": len(sessions)}
 
 
 @app.get("/api/sessions/{session_id}/transcript")
@@ -983,8 +1271,16 @@ async def session_events(session_id: str, request: Request, close_when_idle: boo
             if time.time() - last_auth_check > SSE_AUTH_CHECK_SECONDS:
                 # a revoked sign-in or a locked account stops the stream (ADR-0010)
                 last_auth_check = time.time()
-                if resolve_signin(app.state, token, touch=False)[0] is None:
+                signin, account = resolve_signin(app.state, token, touch=False)
+                if signin is None:
                     yield "event: signed_out\ndata: {}\n\n"
+                    return
+                try:
+                    allowed = _may_access(account, _store().get(session_id))
+                except SessionNotFound:
+                    allowed = True  # reported as "deleted" above
+                if not allowed:  # removed from the group, or the session was moved
+                    yield "event: deleted\ndata: {}\n\n"
                     return
             if time.time() - last_send > SSE_KEEPALIVE_SECONDS:
                 yield "event: ping\ndata: {}\n\n"
