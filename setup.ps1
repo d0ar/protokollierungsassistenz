@@ -272,7 +272,8 @@ function Test-Ports {
     $conflictPorts = @()
 
     # Check each port (but ignore if our own containers are using them)
-    foreach ($port in @($PORT_FRONTEND, $PORT_BACKEND)) {
+    # the backend port is not published any more (ADR-0010)
+    foreach ($port in @($PORT_FRONTEND)) {
         if (Test-PortInUse $port) {
             # Check if it's our own Docker container
             $isOurContainer = $false
@@ -290,7 +291,7 @@ function Test-Ports {
     }
 
     if ($conflicts.Count -eq 0) {
-        Write-Success "Alle Ports verfuegbar ($PORT_FRONTEND, $PORT_BACKEND)"
+        Write-Success "Port verfuegbar ($PORT_FRONTEND)"
         return $true
     }
 
@@ -590,7 +591,7 @@ function Wait-ForServices {
 
     while ($waitCount -lt $maxWait) {
         try {
-            $response = Invoke-WebRequest -Uri "http://localhost:$PORT_BACKEND/health" -UseBasicParsing -TimeoutSec 2 -ErrorAction SilentlyContinue
+            $response = Invoke-WebRequest -Uri "http://localhost:$PORT_FRONTEND/health" -UseBasicParsing -TimeoutSec 2 -ErrorAction SilentlyContinue
             if ($response.StatusCode -eq 200) {
                 $ready = $true
                 break
@@ -618,6 +619,7 @@ function Wait-ForServices {
 
     Write-Host ""
     Write-Success "Anwendung ist bereit!"
+    Initialize-Admin
     Show-SuccessMessage
     Start-Process "http://localhost:$PORT_FRONTEND"
     return $true
@@ -626,6 +628,21 @@ function Wait-ForServices {
 #######################################
 # Show failure diagnostics
 #######################################
+# First administrator (ADR-0010)
+function Initialize-Admin {
+    docker compose exec -T backend python -c "import sys; from auth import AccountStore; from storage import data_dir; sys.exit(0 if AccountStore(data_dir()).is_empty() else 1)" 2>$null
+    if ($LASTEXITCODE -ne 0) { return }
+    Write-Host ""
+    Write-Info "Es gibt noch kein Konto. Jetzt das erste Administratorkonto anlegen?"
+    $name = Read-Host "Windows-Anmeldename (leer = spaeter)"
+    if ($name) {
+        docker compose exec backend python -m auth admin $name
+        Write-Host "Das Einmalpasswort bitte notieren; bei der ersten Anmeldung wird ein eigenes Passwort gesetzt."
+    } else {
+        Write-Warn "Spaeter anlegen mit: docker compose exec backend python -m auth admin <windows-anmeldename>"
+    }
+}
+
 function Show-FailureDiagnostics {
     Write-Host "========== Fehlerdiagnose ==========" -ForegroundColor Yellow
     Write-Host ""
@@ -780,7 +797,7 @@ function Show-Status {
 
     # Check health
     try {
-        $response = Invoke-WebRequest -Uri "http://localhost:$PORT_BACKEND/health" -UseBasicParsing -TimeoutSec 2 -ErrorAction SilentlyContinue
+        $response = Invoke-WebRequest -Uri "http://localhost:$PORT_FRONTEND/health" -UseBasicParsing -TimeoutSec 2 -ErrorAction SilentlyContinue
         if ($response.StatusCode -eq 200) {
             Write-Host "Backend: Erreichbar" -ForegroundColor Green
         } else {

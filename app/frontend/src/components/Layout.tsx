@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { resolveAsset } from '../lib/theme';
 import { useTheme } from '../lib/ThemeContext';
+import UserMenu from './UserMenu';
 
 interface LayoutProps {
   children: ReactNode;
@@ -38,6 +39,7 @@ export default function Layout({ children, onSettingsClick, onHome, wide, subtit
               ⚙ Einstellungen
             </button>
           )}
+          <UserMenu />
         </div>
       </header>
 

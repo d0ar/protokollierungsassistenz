@@ -14,8 +14,11 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 [ -f .env ] && { set -a; . ./.env; set +a; }
-BACKEND_URL="${BACKEND_URL:-http://localhost:${PORT_BACKEND:-8010}}"
 COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.gpu.yml)
+# The backend port is not published (ADR-0010): API calls run inside the container, signed in
+# as the account "smoketest" (created on first use, locked again after the test).
+JAR=/tmp/smoketest-cookies
+api() { "${COMPOSE[@]}" exec -T backend curl -sf -b "$JAR" -c "$JAR" "$@"; }
 
 fail() { echo "FEHLER: $*" >&2; exit 1; }
 ok() { echo "OK: $*"; }
@@ -67,21 +70,47 @@ if [ -z "$AUDIO" ]; then
   ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=220:duration=20" -ar 16000 -ac 1 "$AUDIO"
   echo "(synthetisches Signal, kein echtes Transkript zu erwarten)"
 fi
+SMOKE_PASSWORD=$("${COMPOSE[@]}" exec -T backend python - <<'PY'
+import secrets
+from audit import AuditLog
+from auth import AccountStore
+from storage import data_dir
+root = data_dir()
+accounts = AccountStore(root)
+if accounts.get("smoketest") is None:
+    accounts.create("smoketest", "Smoke-Test")
+    AuditLog(root).record("account_created", actor="smoke-test", account="smoketest", role="user")
+else:
+    accounts.update("smoketest", disabled=False)
+one_time = accounts.reset_password("smoketest")
+password = "Smoke" + secrets.token_hex(8) + "7"
+accounts.change_password("smoketest", one_time, password)
+print(password)
+PY
+) || fail "Testkonto konnte nicht vorbereitet werden"
+lock_account() {
+  "${COMPOSE[@]}" exec -T backend python -c 'from auth import AccountStore; from storage import data_dir; AccountStore(data_dir()).update("smoketest", disabled=True)' >/dev/null || true
+}
+trap lock_account EXIT
+api -H "Content-Type: application/json" -d "{\"username\": \"smoketest\", \"password\": \"$SMOKE_PASSWORD\"}" \
+  http://localhost:8010/api/auth/login >/dev/null || fail "Anmeldung fehlgeschlagen"
+BACKEND_URL=http://localhost:8010
+
 start=$(date +%s)
-session=$(curl -sf -F "audio=@${AUDIO};type=audio/mpeg" "$BACKEND_URL/api/sessions") || fail "Upload fehlgeschlagen"
+session=$(api -F "audio=@-;filename=$(basename "$AUDIO");type=audio/mpeg" "$BACKEND_URL/api/sessions" < "$AUDIO") || fail "Upload fehlgeschlagen"
 sid=$(echo "$session" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 echo "Sitzung $sid"
 while :; do
-  status=$(curl -sf "$BACKEND_URL/api/sessions/$sid")
+  status=$(api "$BACKEND_URL/api/sessions/$sid")
   state=$(echo "$status" | python3 -c 'import json,sys; t=json.load(sys.stdin)["transcription"]; print(t["status"], t["progress"], t["message"], sep="|")')
   case "$state" in
     completed*) break ;;
-    failed*|cancelled*) curl -sf -X DELETE "$BACKEND_URL/api/sessions/$sid" >/dev/null; fail "Transkription fehlgeschlagen: $state" ;;
+    failed*|cancelled*) api -X DELETE "$BACKEND_URL/api/sessions/$sid" >/dev/null; fail "Transkription fehlgeschlagen: $state" ;;
   esac
   sleep 2
 done
 end=$(date +%s)
-curl -sf "$BACKEND_URL/api/sessions/$sid/transcript" | python3 -c '
+api "$BACKEND_URL/api/sessions/$sid/transcript" | python3 -c '
 import json, sys
 lines = json.load(sys.stdin).get("sentences") or []
 speakers = set(line["speaker"] for line in lines)
@@ -91,7 +120,7 @@ for line in lines[:5]:
 '
 echo "Dauer inkl. Upload: $((end - start)) s"
 # the smoke test must not leave a session behind
-curl -sf -X DELETE "$BACKEND_URL/api/sessions/$sid" >/dev/null || echo "Hinweis: Test-Sitzung $sid konnte nicht gelöscht werden"
+api -X DELETE "$BACKEND_URL/api/sessions/$sid" >/dev/null || echo "Hinweis: Test-Sitzung $sid konnte nicht gelöscht werden"
 [ -n "$CLEANUP" ] && rm -f "$CLEANUP"
 nvidia-smi --query-gpu=memory.used --format=csv,noheader
 ok "Smoke-Test bestanden"

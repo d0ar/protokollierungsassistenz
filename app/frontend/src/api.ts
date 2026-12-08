@@ -2,6 +2,7 @@
  * API client for the Protokollierungsassistenz backend.
  */
 
+import { waitForSignIn, type AuthStatus } from './lib/auth';
 import { browserId, clientId } from './lib/clientId';
 import type {
   AgendaExtraction,
@@ -32,15 +33,37 @@ export class ApiError extends Error {
   }
 }
 
+function errorCode(detail: unknown): string | undefined {
+  return detail && typeof detail === 'object' && 'code' in detail ? String((detail as { code: unknown }).code) : undefined;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   // every request names this tab, so the backend can enforce the session lock
   const headers = new Headers(init?.headers);
   headers.set('X-Client-Id', clientId);
-  try {
-    response = await fetch(`${API_BASE}${path}`, { ...init, headers });
-  } catch {
-    throw new ApiError(0, 'Backend nicht erreichbar');
+  for (let attempt = 0; ; attempt++) {
+    try {
+      // the sign-in cookie; 'include' also covers the dev server on another port
+      response = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'include' });
+    } catch {
+      throw new ApiError(0, 'Backend nicht erreichbar');
+    }
+    // Sign-in ended or password change due (ADR-0010): wait for the dialog, then repeat.
+    // Not for the sign-in endpoints themselves and not while the page is closing.
+    if ((response.status === 401 || response.status === 403) && !path.startsWith('/api/auth/') && !init?.keepalive && attempt < 3) {
+      let code: string | undefined;
+      try {
+        code = errorCode((await response.clone().json()).detail);
+      } catch {
+        /* no JSON body */
+      }
+      if (code === 'signed_out' || code === 'password_change_required') {
+        await waitForSignIn(code === 'signed_out' ? 'signed_out' : 'password_change');
+        continue;
+      }
+    }
+    break;
   }
   if (!response.ok) {
     let detail: unknown = undefined;
@@ -63,6 +86,42 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 function json(method: string, body: unknown): RequestInit {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
+
+// ----- Sign-in (ADR-0010) -----
+
+export const getAuthStatus = () => request<AuthStatus>('/api/auth/status');
+
+export const signIn = (username: string, password: string, remember: boolean) =>
+  request<AuthStatus>('/api/auth/login', json('POST', { username, password, remember }));
+
+export const signOut = () => request<AuthStatus>('/api/auth/logout', { method: 'POST' });
+
+/** Sign out and start over (other person, or giving up on an expired sign-in). */
+export async function signOutAndReload(): Promise<void> {
+  try {
+    await signOut();
+  } finally {
+    window.location.reload();
+  }
+}
+
+export const changePassword = (current: string, next: string) =>
+  request<AuthStatus>('/api/auth/password', json('POST', { current, new: next }));
+
+export interface SignIn {
+  id: string;
+  device: string;
+  ip: string;
+  created_at: number;
+  last_seen: number;
+  remember: boolean;
+  expires_at: number | null;
+  current: boolean;
+}
+
+export const listMySignIns = () => request<{ signins: SignIn[] }>('/api/auth/signins');
+
+export const endMySignIn = (id: string) => request<{ ended: string }>(`/api/auth/signins/${id}`, { method: 'DELETE' });
 
 // ----- Health -----
 
@@ -261,6 +320,9 @@ export interface LockHolder {
   browser_id: string;
   device: string;
   ip: string;
+  /** display name of the signed-in person (ADR-0010) */
+  user?: string;
+  username?: string;
   since: number;
   last_seen: number;
 }

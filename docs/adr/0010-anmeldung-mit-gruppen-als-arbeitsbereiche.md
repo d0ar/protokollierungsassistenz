@@ -72,7 +72,11 @@ Einen zentralen Anmeldedienst (OIDC) gibt es nicht; ein Active Directory ist vor
 
 - Geprüft wird im Backend an jedem Endpunkt (Anmeldung und Gruppenzugehörigkeit); offen sind nur `/health` und die
   Anmeldung selbst. Der nginx im Frontend-Container prüft nichts.
-- Port `8010` wird nicht mehr veröffentlicht; zur Fehlersuche per `.env` nur auf `127.0.0.1`.
+- Port `8010` wird nicht mehr veröffentlicht; zur Fehlersuche über `docker-compose.debug.yml` nur auf `127.0.0.1`.
+- Anfragen vom Server selbst direkt ans Backend (Loopback, z. B. `curl` im Container) gelten wie `localhost` im
+  Browser als sicher; so laufen Smoke-Test und Entwicklungsserver ohne Proxy.
+- Ein offener Ereignisstrom (SSE) prüft die Anmeldung alle 5 s und endet, wenn sie beendet oder das Konto gesperrt
+  wurde.
 - https stellt der Reverse-Proxy der IT bereit. Die Anwendung vertraut `X-Forwarded-For`/`X-Forwarded-Proto` nur
   vom `TRUSTED_PROXY` und gibt Anmelde-Cookies nur über https aus (Ausnahme: ausdrücklicher Entwicklungsmodus für
   `localhost`). Port 3000 soll per Firewall nur für den Proxy erreichbar sein (README).

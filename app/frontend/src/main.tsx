@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App';
+import AuthGate from './components/AuthGate';
 import { applyTheme, loadTheme } from './lib/theme';
 import { ThemeContext } from './lib/ThemeContext';
 
@@ -16,7 +17,9 @@ void loadTheme().then((theme) => {
   createRoot(rootElement).render(
     <StrictMode>
       <ThemeContext.Provider value={theme}>
-        <App />
+        <AuthGate>
+          <App />
+        </AuthGate>
       </ThemeContext.Provider>
     </StrictMode>,
   );

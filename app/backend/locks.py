@@ -32,9 +32,12 @@ class Client:
     browser_id: str
     device: str
     ip: str
+    user: str = ""  # display name of the signed-in person (ADR-0010)
+    username: str = ""
 
     def view(self) -> dict:
-        return {"client_id": self.client_id, "browser_id": self.browser_id, "device": self.device, "ip": self.ip}
+        return {"client_id": self.client_id, "browser_id": self.browser_id, "device": self.device, "ip": self.ip,
+                "user": self.user, "username": self.username}
 
 
 @dataclass

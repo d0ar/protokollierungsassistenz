@@ -36,6 +36,11 @@ import { newerJob } from './lib/jobs';
 import type { Job, Sentence, Session, SettingsView, Top, WorkState } from './types';
 
 type View = 'assign' | 'protocol';
+
+/** "Karin Schulz · Windows, Chrome · 10.1.2.3" (the name since ADR-0010). */
+function lockWho(h: { user?: string; device: string; ip: string }): string {
+  return [h.user, h.device, h.ip].filter(Boolean).join(' · ');
+}
 interface Route {
   session: string | null;
   view: View;
@@ -474,10 +479,10 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings, toast }: S
         <div className="p-3 bg-slate-100 border border-slate-300 rounded-lg text-sm text-slate-800 flex items-center gap-3 flex-wrap" role="status">
           <span>
             {lock.displacedBy
-              ? `🔒 Die Bearbeitung wurde von einem anderen Gerät übernommen (${lock.displacedBy.device} · ${lock.displacedBy.ip}) – nur Ansicht.`
+              ? `🔒 Die Bearbeitung wurde von einem anderen Gerät übernommen (${lockWho(lock.displacedBy)}) – nur Ansicht.`
               : lock.sameBrowser
                 ? '🔒 Diese Sitzung ist in einem anderen Fenster oder Tab dieses Browsers zur Bearbeitung geöffnet – hier nur Ansicht.'
-                : `🔒 Wird gerade an einem anderen Gerät bearbeitet (${lock.holder.device} · ${lock.holder.ip}) seit ${timeFmt.format(new Date(lock.holder.since * 1000))} – nur Ansicht.`}
+                : `🔒 Wird gerade an einem anderen Gerät bearbeitet (${lockWho(lock.holder)}) seit ${timeFmt.format(new Date(lock.holder.since * 1000))} – nur Ansicht.`}
           </span>
           <button
             onClick={() => {

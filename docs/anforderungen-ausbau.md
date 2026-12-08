@@ -363,3 +363,27 @@ Tragende Entscheidungen: [ADR-0010](adr/0010-anmeldung-mit-gruppen-als-arbeitsbe
 
 Umsetzung in Blöcken: (1) Konten und Anmeldung, (2) Gruppen und Datenumzug, (3) Gruppeneinstellungen und
 Sprecherprofile pro Gruppe, (4) Verwaltungsoberfläche und Änderungsprotokoll.
+
+### Stand der Umsetzung 31, Block 1: Konten und Anmeldung (2026-12-08)
+
+Umgesetzt: Konten mit Rollen (`auth.py`), Anmeldungen auf dem Server mit Cookie, Prüfung an jedem Endpunkt
+(`auth_api.py`), Passwortregeln, Einmalpasswörter, wachsende Wartezeit, Befehl `python -m auth admin`,
+Änderungsprotokoll (`audit.py`; bisher Anmeldungen, Konten, Sitzungen, Sprecherprofile, Protokolltypen),
+Kontenverwaltung als API (Oberfläche folgt in Block 4), Backend-Port nicht mehr veröffentlicht, Proxy-Erkennung
+über `TRUSTED_PROXY`. Frontend: Anmeldeseite, erster Passwortwechsel, Anmeldefenster bei abgelaufener Anmeldung
+(wartende Anfragen laufen danach weiter), Menü mit „Passwort ändern“, „Meine Anmeldungen“, „Abmelden“; Sperrbanner
+mit Namen. Gruppen folgen in Block 2; bis dahin sieht jede angemeldete Person alle Sitzungen.
+
+Nachweise auf dem Testrechner (https über einen Caddy-Testproxy `pa-https-proxy` auf Port 3443):
+
+| Nachweis | |
+|---|---|
+| pytest | 119/119 im GPU-Image, davon 31 neu (`test_auth.py`): Passwortregeln, Einmalpasswort und Ablauf, 365 Tage, Wartezeit auch für unbekannte Namen, Cookie-Attribute, 12 h / 30 Tage, Passwortwechsel beendet andere Anmeldungen, Sperren/Zurücksetzen, letzter Administrator, Löschen nur gesperrt und ohne Protokolleinträge, Origin-Prüfung, nur https, Proxy-Kopfzeilen nur vom `TRUSTED_PROXY`, offener SSE-Strom endet mit der Anmeldung, Kommandozeile |
+| Vitest | 81/81, davon 10 neu: wartende Anfrage wird nach erneuter Anmeldung wiederholt, Anmeldeseite, Einrichtungshinweis, http-Hinweis, Einmalpasswort ersetzen, Anmeldefenster über der App |
+| Netz | Port 8310 geschlossen; über `http://…:3300` `https_ok: false`, auch mit gefälschtem `X-Forwarded-Proto`; über den Proxy `true`; ohne Cookie 401 (auch Audio) |
+| Smoke-Test | `scripts/smoke-test-gpu.sh` meldet sich im Container mit einem eigenen, danach gesperrten Konto an; bestanden |
+| Browser-Test (`feature_31_block1.py`) | http verweigert, falsches Passwort, Einmalpasswort → „Sommer2026“ abgelehnt → eigenes Passwort, Menü, Meine Anmeldungen, Konto über die API angelegt, Cookie `HttpOnly`/`Secure`/`Strict` mit 30 Tagen, Sperrbanner „E2E Admin · Linux, Chrome · …“, beendete Anmeldung → Fenster über der Seite → angemeldet → Einstellungen laden weiter, Änderungsprotokoll, Wartezeit nach 5 Fehlversuchen, Abmelden |
+| Browser-Test (`check_media_31.py`) | Audio (MP3, 2:54 h), Markdown-Download und SSE mit dem Cookie |
+
+Nicht erneut gelaufen: die älteren Browser-Tests (`browser_flow.py`, `features_*.py`); sie rufen die API ohne
+Anmeldung auf und müssen dafür angepasst werden.

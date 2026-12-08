@@ -64,8 +64,37 @@ def data_dir(tmp_path, monkeypatch):
     return tmp_path
 
 
+TEST_PASSWORD = "Prüfstand2027"
+
+
+def add_account(username, role="user", display_name=""):
+    """Account with the password TEST_PASSWORD (one-time password already replaced)."""
+    import main
+
+    accounts = main.app.state.accounts
+    _, one_time = accounts.create(username, display_name or username.title(), role)
+    accounts.change_password(username, one_time, TEST_PASSWORD)
+    return username
+
+
+def new_client():
+    """Another browser: same app, own cookies, not signed in (https, so Secure cookies are sent)."""
+    from fastapi.testclient import TestClient
+
+    import main
+
+    return TestClient(main.app, base_url="https://testserver")
+
+
+def sign_in(c, username, password=TEST_PASSWORD, remember=False):
+    r = c.post("/api/auth/login", json={"username": username, "password": password, "remember": remember})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
 @pytest.fixture
 def client(data_dir):
+    """Signed in as administrator "tester" (ADR-0010: every endpoint needs a sign-in)."""
     from fastapi.testclient import TestClient
 
     import main
@@ -74,7 +103,9 @@ def client(data_dir):
     main.app.state.extract_fn = fake_extract
     main.app.state.llm_complete_fn = fake_llm_complete
     main.app.state.context_tokens = 100_000
-    with TestClient(main.app) as c:
+    with TestClient(main.app, base_url="https://testserver") as c:
+        add_account("tester", role="admin", display_name="Test Person")
+        sign_in(c, "tester")
         yield c
 
 

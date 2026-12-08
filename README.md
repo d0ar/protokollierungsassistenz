@@ -62,6 +62,10 @@ LLM-Endpunkt. Es gibt keine Telemetrie. **Sprecherprofile** speichern Stimmmerkm
 Daten (Art. 9 DSGVO): Sie entstehen nur, wenn jemand „Als Profil speichern“ wählt, und lassen sich in den
 Einstellungen löschen. Die rechtliche Grundlage (z. B. Einwilligung) liegt beim Betreiber.
 
+Die Anwendung verlangt eine **Anmeldung** (siehe [Anmeldung](#anmeldung--sign-in)). `./data` und Backups gehören auf
+einen **verschlüsselten Datenträger** (LUKS, BitLocker): Die Anwendung selbst verschlüsselt die gespeicherten Daten
+nicht, und wer Zugriff auf den Server hat, kann sie lesen.
+
 ### Screenshots
 
 _Die Screenshots zeigen noch die Oberfläche vor dem Ausbau (Dezember 2026)._
@@ -286,6 +290,44 @@ Sitzungen, Einstellungen und Sprecherprofile liegen in `./data` und bleiben dabe
 
 ---
 
+## Anmeldung / Sign-in
+
+Jede Person meldet sich mit einem eigenen Konto an; Benutzername ist der **Windows-Anmeldename**
+(Entscheidungen: [`docs/adr/0010`](docs/adr/0010-anmeldung-mit-gruppen-als-arbeitsbereiche.md)).
+
+**Erstes Administratorkonto** (auch der Notfallzugang, wenn alle Administratoren ihr Passwort vergessen haben):
+
+```bash
+docker compose exec backend python -m auth admin mmustermann --name "Max Mustermann"
+```
+
+Der Befehl gibt ein **Einmalpasswort** aus (7 Tage gültig); bei der ersten Anmeldung wird ein eigenes Passwort
+gesetzt. `setup.sh` bietet den Schritt beim ersten Start an.
+
+- Passwörter: mindestens 8 Zeichen, Groß- und Kleinbuchstaben, Ziffer, keine häufig verwendeten; Wechsel nach
+  365 Tagen. Ab dem 5. Fehlversuch wächst die Wartezeit (bis 15 Minuten), gesperrt wird nie.
+- Ohne „Angemeldet bleiben“ gilt die Anmeldung, bis der Browser geschlossen wird (spätestens 12 h ohne Nutzung),
+  mit höchstens `AUTH_REMEMBER_DAYS` (30). Unter „👤 Name ▾ → Meine Anmeldungen“ lassen sich Anmeldungen beenden.
+- Läuft die Anmeldung ab, erscheint ein Anmeldefenster über der Seite; die Arbeit (auch eine laufende Aufnahme)
+  geht nicht verloren.
+- Wichtige Ereignisse (Anmeldungen, Fehlversuche, Konten, angelegte und gelöschte Sitzungen, Sprecherprofile,
+  Protokolltypen) stehen im Änderungsprotokoll unter `./data/audit/` (12 Monate). Vor dem Einsatz den Personalrat
+  beteiligen.
+
+**Anmelden geht nur über https.** Den Reverse-Proxy (siehe unten) in `.env` als vertrauenswürdig eintragen, damit
+die Anwendung dessen Angaben zu Client-Adresse und https glaubt:
+
+```bash
+TRUSTED_PROXY=10.1.2.3          # Adresse(n) oder Netz(e) des Proxys, kommagetrennt
+```
+
+Läuft der Proxy auf demselben Rechner, ist das die Gateway-Adresse des Docker-Netzes der Anwendung
+(`docker network inspect protokollierungsassistenz_default`, Feld `Gateway`). Der Backend-Port ist nicht mehr nach außen freigegeben; Port 3000 sollte per
+Firewall nur für den Proxy erreichbar sein. Zur Fehlersuche gibt `docker-compose.debug.yml` das Backend auf
+`127.0.0.1:8010` frei.
+
+---
+
 ## Live aufnehmen / Live recording (https)
 
 „🎙 Live aufnehmen“ auf der Startseite nimmt direkt im Browser auf (Pegel, Pause, Mikrofon-Auswahl). Die Aufnahme
@@ -295,8 +337,8 @@ Stopp wird transkribiert – ohne Einladung als **Diktat**: sofort zusammengefas
 Sitzung öffnet auf der Protokollseite. „Nur eine Person spricht“ schaltet die Sprechererkennung ab.
 
 Browser geben das Mikrofon **nur über https** (oder auf `localhost`) frei. Über `http://<server>:3000` erscheint
-statt des Aufnahmeknopfs ein Hinweis; Hochladen geht weiterhin. Für die Aufnahme gehört ein Reverse-Proxy mit
-Zertifikat vor das Frontend, z. B. nginx:
+statt des Aufnahmeknopfs ein Hinweis. Für die Anmeldung und die Aufnahme gehört ein Reverse-Proxy mit Zertifikat
+vor das Frontend (seine Adresse in `TRUSTED_PROXY`, siehe [Anmeldung](#anmeldung--sign-in)), z. B. nginx:
 
 ```nginx
 server {
@@ -310,6 +352,7 @@ server {
         proxy_pass http://127.0.0.1:3000;          # Frontend-Container
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;  # Anmeldung nur über https
         proxy_http_version 1.1;
         proxy_set_header Connection "";
         proxy_buffering off;                       # Live-Fortschritt (Server-Sent Events)
@@ -319,7 +362,8 @@ server {
 }
 ```
 
-oder Caddy (holt sich das Zertifikat selbst bzw. nutzt mit `tls internal` eine eigene Zertifizierungsstelle):
+oder Caddy (holt sich das Zertifikat selbst bzw. nutzt mit `tls internal` eine eigene Zertifizierungsstelle;
+setzt `X-Forwarded-For`/`-Proto` selbst):
 
 ```
 protokoll.example.de {
@@ -493,7 +537,8 @@ export HF_TOKEN=your_huggingface_token
 uv run uvicorn main:app --port 8010
 ```
 
-The backend runs on `http://localhost:8010`.
+The backend runs on `http://localhost:8010`. Create an account with `DATA_DIR=data uv run python -m auth admin <name>`;
+signing in from the dev server works without https because the browser talks to the backend on `localhost`.
 
 #### 3. Frontend
 
@@ -541,7 +586,13 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 
 | Endpoint                                   | Method     | Description                                              |
 | ------------------------------------------ | ---------- | -------------------------------------------------------- |
-| `/health`                                  | GET        | Health check (200 once the models are loaded)            |
+| `/health`                                  | GET        | Health check (200 once the models are loaded); no sign-in needed |
+| `/api/auth/status` · `/login` · `/logout`  | GET · POST · POST | Sign-in state · sign in (`username`, `password`, `remember`; https only) · sign out. All other endpoints answer 401 without the sign-in cookie |
+| `/api/auth/password`                       | POST       | Change own password (`current`, `new`); ends the other sign-ins |
+| `/api/auth/signins` · `/{id}`              | GET · DELETE | Own sign-ins · end one                                  |
+| `/api/admin/accounts` · `/{name}` · `/{name}/reset` | GET, POST · PATCH, DELETE · POST | Accounts (administrators): list, create (returns a one-time password) · name, role, lock, delete · new one-time password |
+| `/api/admin/accounts/{name}/signins` · `/api/admin/signins/{id}` | GET · DELETE | Sign-ins of an account · end one |
+| `/api/admin/audit`                         | GET        | Audit log (`actor`, `event`, `since`, `limit`)           |
 | `/api/sessions`                            | GET / POST | List sessions / create one (`audio`, optional `invitation` PDF, `title`, `protocol_type_id`, `single_speaker`, `speaker_name`) and queue its transcription |
 | `/api/sessions/{id}`                       | GET / DELETE | Session with transcription job and active jobs / delete everything of it |
 | `/api/sessions/{id}/transcript`            | GET        | Sentence-level transcript (`sentences[]`)                |
@@ -586,6 +637,11 @@ Sessions, jobs and settings are stored under `DATA_DIR` (`./data`, see `docs/adr
 | `LLM_CONTEXT_TOKENS`     | Context window for the automatic assignment (else read from `/v1/models`) | auto / `32768` |
 | `PUID` / `PGID`          | User the backend runs as (owner of `./data`)     | `1000`  |
 | `BRANDING`               | Folder under `branding/` mounted into frontend and backend (compose) | `standard` |
+| `TRUSTED_PROXY`          | Reverse proxy whose `X-Forwarded-For`/`-Proto` are believed (IPs/networks, comma-separated) | - |
+| `AUTH_REMEMBER_DAYS`     | Longest "angemeldet bleiben" (max. 30, 0 = off)  | `30`    |
+| `AUTH_INSECURE_HTTP`     | `1`: allow signing in over plain http (development only) | `0` |
+| `PASSWORD_MAX_AGE_DAYS`  | Password expiry (0 = never)                      | `365`   |
+| `AUDIT_RETENTION_DAYS`   | Keep audit log entries this long                 | `365`   |
 
 ### Technology Stack
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { eventsUrl } from '../api';
+import { API_BASE, eventsUrl } from '../api';
+import { useAuth, waitForSignIn } from '../lib/auth';
 import type { Job } from '../types';
 
 const LIVE_TIMEOUT_MS = 40_000; // server pings every 15 s
@@ -19,13 +20,15 @@ export function useSessionEvents(sessionId: string | null) {
   const [live, setLive] = useState(true);
   const received = useRef(new Set<string>());
   const lastEvent = useRef(0); // set when the stream opens
+  // a stream refused for an expired sign-in is closed for good; reopen after signing in again
+  const { epoch } = useAuth();
 
   useEffect(() => {
     setJobs({});
     setTexts({});
     setDeleted(false);
     if (!sessionId) return;
-    const source = new EventSource(eventsUrl(sessionId));
+    const source = new EventSource(eventsUrl(sessionId), { withCredentials: !!API_BASE });
     lastEvent.current = Date.now();
     const alive = () => {
       lastEvent.current = Date.now();
@@ -52,6 +55,11 @@ export function useSessionEvents(sessionId: string | null) {
       const { job_id } = JSON.parse((e as MessageEvent).data) as { job_id: string };
       setTexts((prev) => ({ ...prev, [job_id]: '' }));
     });
+    source.addEventListener('signed_out', () => {
+      // the sign-in ended while the stream was open (ADR-0010): ask for it, then reconnect (epoch)
+      source.close();
+      void waitForSignIn('signed_out');
+    });
     source.addEventListener('deleted', () => {
       setDeleted(true);
       source.close();
@@ -60,7 +68,7 @@ export function useSessionEvents(sessionId: string | null) {
       window.clearInterval(check);
       source.close();
     };
-  }, [sessionId]);
+  }, [sessionId, epoch]);
 
   return { jobs, texts, deleted, live };
 }

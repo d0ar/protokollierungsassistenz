@@ -2,6 +2,7 @@
 FastAPI backend for the Protokollierungsassistenz.
 
 Sessions, jobs and settings are persisted under DATA_DIR (ADR-0002, ADR-0005).
+Every endpoint except /health and the sign-in needs a sign-in (ADR-0010, auth_api.py).
 Transcription runs as a persistent job on the "gpu" queue; the browser follows
 progress via Server-Sent Events.
 """
@@ -27,10 +28,15 @@ from starlette.background import BackgroundTask
 from pydantic import BaseModel
 
 import exports
+from audit import AuditLog
+from auth import AccountStore, SignInStore
+from auth import COOKIE_NAME
+from auth_api import AuthMiddleware, audit, request_client, resolve_signin, signin_purge_loop_step
+from auth_api import router as auth_router
 from extract_tops import extract_tops_from_pdf
 from autoassign import ContextTooSmall, auto_assign
 from llm_client import chat_completion_full, context_tokens, default_model
-from locks import Client, LockManager, SessionLocked, client_ip, describe_device
+from locks import Client, LockManager, SessionLocked, describe_device
 from model_holder import ModelHolder
 from jobs import ACTIVE_STATES, JobContext, JobManager
 from sessions import (
@@ -62,6 +68,7 @@ LLM_CONCURRENCY = int(os.environ.get("LLM_CONCURRENCY", "2"))
 RETENTION_CHECK_SECONDS = 3600
 SSE_POLL_SECONDS = 0.25
 SSE_KEEPALIVE_SECONDS = 15
+SSE_AUTH_CHECK_SECONDS = 5
 
 
 # ----- Transcription job -----
@@ -305,6 +312,10 @@ def _retention_loop(app: FastAPI, stop: threading.Event) -> None:
                 app.state.jobs.forget_session(session_id)
         except Exception as e:  # noqa: BLE001
             logger.warning(f"Retention check failed: {e}")
+        try:
+            signin_purge_loop_step(app.state)  # expired sign-ins, audit entries older than 12 months
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"Sign-in/audit housekeeping failed: {e}")
         if stop.wait(RETENTION_CHECK_SECONDS):
             return
 
@@ -320,6 +331,12 @@ async def lifespan(app: FastAPI):
     app.state.summaries = SummaryStore(app.state.sessions)
     app.state.profiles = ProfileStore(root)
     app.state.locks = LockManager()
+    app.state.accounts = AccountStore(root)
+    app.state.signins = SignInStore(root)
+    app.state.audit = AuditLog(root)
+    if app.state.accounts.is_empty():
+        logger.warning("No account yet. Create the first administrator with: "
+                       "docker compose exec backend python -m auth admin <name>")
     app.state.models_loaded = False
     idle_seconds = float(os.environ.get("WHISPER_IDLE_UNLOAD_SECONDS", "300"))
 
@@ -358,6 +375,7 @@ async def lifespan(app: FastAPI):
     yield
 
     stop.set()
+    app.state.signins.flush()
     if not jobs.stop(timeout=3):
         # A transcription is stuck in native code; finalizing the interpreter would
         # abort ("terminate called without an active exception") and the container
@@ -380,6 +398,8 @@ CORS_ORIGINS = os.environ.get(
     "http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:3000",
 ).split(",")
 
+# sign-in check on every request (ADR-0010); CORS stays outermost so 401s carry its headers
+app.add_middleware(AuthMiddleware, cors_origins=CORS_ORIGINS)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
@@ -387,6 +407,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+app.include_router(auth_router)
 
 
 # ----- Helpers -----
@@ -663,33 +686,42 @@ def _types_call(fn):
 
 
 @app.post("/api/protocol-types")
-def create_protocol_type(body: ProtocolTypeCreate):
+def create_protocol_type(body: ProtocolTypeCreate, http: Request):
     created: dict[str, Any] = {}
     view = _types_call(lambda: created.update(
         app.state.protocol_types.create(body.name, body.description, body.copy_from)))
+    audit(http, "protocol_type_created", protocol_type=created.get("id"), name=body.name)
     return {**view, "created_id": created.get("id")}
 
 
 @app.patch("/api/protocol-types/{type_id}")
-def update_protocol_type(type_id: str, body: ProtocolTypeUpdate):
+def update_protocol_type(type_id: str, body: ProtocolTypeUpdate, http: Request):
     changes = {k: v for k, v in body.model_dump().items() if v is not None}
-    return _types_call(lambda: app.state.protocol_types.update(type_id, changes))
+    view = _types_call(lambda: app.state.protocol_types.update(type_id, changes))
+    audit(http, "protocol_type_changed", protocol_type=type_id, fields=sorted(changes))
+    return view
 
 
 @app.delete("/api/protocol-types/{type_id}")
-def delete_protocol_type(type_id: str):
-    return _types_call(lambda: app.state.protocol_types.delete(type_id))
+def delete_protocol_type(type_id: str, http: Request):
+    view = _types_call(lambda: app.state.protocol_types.delete(type_id))
+    audit(http, "protocol_type_deleted", protocol_type=type_id)
+    return view
 
 
 @app.post("/api/protocol-types/{type_id}/reset")
-def reset_protocol_type(type_id: str):
+def reset_protocol_type(type_id: str, http: Request):
     """Shipped prompts again ("standard" and shipped types such as "diktat")."""
-    return _types_call(lambda: app.state.protocol_types.reset(type_id))
+    view = _types_call(lambda: app.state.protocol_types.reset(type_id))
+    audit(http, "protocol_type_reset", protocol_type=type_id)
+    return view
 
 
 @app.put("/api/protocol-types/default")
-def set_default_protocol_type(body: DefaultTypeRequest):
-    return _types_call(lambda: app.state.protocol_types.set_default(body.id))
+def set_default_protocol_type(body: DefaultTypeRequest, http: Request):
+    view = _types_call(lambda: app.state.protocol_types.set_default(body.id))
+    audit(http, "protocol_type_default", protocol_type=body.id)
+    return view
 
 
 # ----- Sessions -----
@@ -703,6 +735,7 @@ def list_sessions():
 
 @app.post("/api/sessions")
 def create_session(
+    http: Request,
     audio: UploadFile = File(...),
     invitation: Optional[UploadFile] = File(None),
     title: Optional[str] = Form(None),
@@ -712,6 +745,7 @@ def create_session(
 ):
     options = _session_options(protocol_type_id, single_speaker, speaker_name, invitation is not None)
     meta = _create_session(audio, invitation, options, title=(title or "").strip() or None)
+    audit(http, "session_created", session=meta["id"], title=meta.get("title") or meta.get("audio_filename"))
     return _session_view(meta)
 
 
@@ -720,6 +754,7 @@ def create_session(
 
 @app.post("/api/recordings")
 def create_recording(
+    http: Request,
     mime: str = Form("audio/webm"),
     title: Optional[str] = Form(None),
     invitation: Optional[UploadFile] = File(None),
@@ -739,6 +774,7 @@ def create_recording(
         extraction = _jobs().submit(meta["id"], "extract_agenda")
         meta = _store().update(meta["id"], extraction_job_id=extraction.id)
     logger.info(f"Recording session {meta['id']} started ({mime})")
+    audit(http, "session_created", session=meta["id"], title=meta.get("title"), recording=True)
     return _session_view(meta)
 
 
@@ -795,9 +831,11 @@ def delete_session(session_id: str, http: Request):
     _session_or_404(session_id)
     _require_write(session_id, http)
     _jobs().cancel_session(session_id)
+    meta = _store().get(session_id)
     _store().delete(session_id)
     _jobs().forget_session(session_id)
     app.state.locks.forget(session_id)
+    audit(http, "session_deleted", session=session_id, title=meta.get("title") or meta.get("audio_filename"))
     return {"deleted": session_id}
 
 
@@ -908,14 +946,16 @@ async def session_events(session_id: str, request: Request, close_when_idle: boo
                   (buffering proxies / virus scanners) and fall back to polling.
 
     close_when_idle=true ends the stream once no job of the session is queued/running.
+    event "signed_out": the sign-in ended (signed out elsewhere, account locked); the stream stops.
     """
     _session_or_404(session_id)
     jobs = _jobs()
+    token = request.cookies.get(COOKIE_NAME)
 
     async def stream():
         versions: dict[str, int] = {}
         text_sent: dict[str, int] = {}
-        last_send = time.time()
+        last_send = last_auth_check = time.time()
         yield "retry: 2000\n\nevent: ping\ndata: {}\n\n"
         while True:
             if await request.is_disconnected():
@@ -940,6 +980,12 @@ async def session_events(session_id: str, request: Request, close_when_idle: boo
             if close_when_idle and not any(j.status in ACTIVE_STATES for j in jobs.list(session_id)):
                 yield "event: idle\ndata: {}\n\n"
                 return
+            if time.time() - last_auth_check > SSE_AUTH_CHECK_SECONDS:
+                # a revoked sign-in or a locked account stops the stream (ADR-0010)
+                last_auth_check = time.time()
+                if resolve_signin(app.state, token, touch=False)[0] is None:
+                    yield "event: signed_out\ndata: {}\n\n"
+                    return
             if time.time() - last_send > SSE_KEEPALIVE_SECONDS:
                 yield "event: ping\ndata: {}\n\n"
                 last_send = time.time()
@@ -957,11 +1003,14 @@ async def session_events(session_id: str, request: Request, close_when_idle: boo
 
 
 def _client(request: Request, body: LockRequest) -> Client:
+    account = request.state.account
     return Client(
         client_id=body.client_id,
         browser_id=body.browser_id,
         device=describe_device(request.headers.get("user-agent", "")),
-        ip=client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else None),
+        ip=request_client(request)[0],
+        user=account.get("display_name") or account["username"],
+        username=account["username"],
     )
 
 
@@ -1258,20 +1307,24 @@ def rename_speaker_profile(profile_id: str, request: RenameProfileRequest):
 
 
 @app.delete("/api/speaker-profiles/{profile_id}")
-def delete_speaker_profile(profile_id: str):
+def delete_speaker_profile(profile_id: str, http: Request):
     try:
+        name = next((p["name"] for p in _profiles().list() if p["id"] == profile_id), None)
         _profiles().delete(profile_id)
     except ProfileNotFound:
         raise HTTPException(status_code=404, detail="Profil nicht gefunden")
+    audit(http, "speaker_profile_deleted", profile=profile_id, name=name)
     return {"deleted": profile_id}
 
 
 @app.post("/api/speaker-profiles/{profile_id}/merge")
-def merge_speaker_profiles(profile_id: str, request: MergeProfileRequest):
+def merge_speaker_profiles(profile_id: str, request: MergeProfileRequest, http: Request):
     try:
-        return _profiles().merge(profile_id, request.source_id)
+        merged = _profiles().merge(profile_id, request.source_id)
     except ProfileNotFound:
         raise HTTPException(status_code=404, detail="Profil nicht gefunden")
+    audit(http, "speaker_profile_merged", profile=profile_id, source=request.source_id)
+    return merged
 
 
 @app.get("/api/sessions/{session_id}/speakers")
@@ -1322,7 +1375,10 @@ def save_speaker_profile(session_id: str, speaker: str, request: SpeakerProfileR
     if embedding is None:
         raise HTTPException(status_code=404, detail="Für diesen Sprecher gibt es keinen Stimm-Fingerabdruck")
     try:
-        return _profiles().add_sample(embedding, session_id, speaker, name=request.name, profile_id=request.profile_id)
+        profile = _profiles().add_sample(embedding, session_id, speaker, name=request.name, profile_id=request.profile_id)
+        if not request.profile_id:
+            audit(http, "speaker_profile_created", profile=profile["id"], name=profile.get("name"), session=session_id)
+        return profile
     except ProfileNotFound:
         raise HTTPException(status_code=404, detail="Profil nicht gefunden")
     except ValueError as e:

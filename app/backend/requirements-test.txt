@@ -9,4 +9,5 @@ openai
 pdfplumber
 numpy
 python-docx
+argon2-cffi
 pytest

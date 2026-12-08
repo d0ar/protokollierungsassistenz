@@ -1,3 +1,5 @@
+import pytest
+
 from conftest import wait_for
 from test_api import create_session, wait_transcribed
 
@@ -37,8 +39,15 @@ def test_manual_auto_assign_with_current_tops(client, audio_bytes):
 
 
 def lock(client, sid, cid, bid="b1", takeover=False, ua="Mozilla/5.0 (Windows NT 10.0) Chrome/158.0"):
+    # as nginx forwards it: X-Real-IP = its peer (the trusted reverse proxy), appended to X-Forwarded-For
     return client.post(f"/api/sessions/{sid}/lock", json={"client_id": cid, "browser_id": bid, "takeover": takeover},
-                       headers={"user-agent": ua, "x-forwarded-for": "80.147.8.196, 10.10.1.39"}).json()
+                       headers={"user-agent": ua, "x-forwarded-for": "80.147.8.196, 10.10.1.39",
+                                "x-real-ip": "10.10.1.39", "x-forwarded-proto": "https"}).json()
+
+
+@pytest.fixture(autouse=True)
+def trusted_proxy(monkeypatch):
+    monkeypatch.setenv("TRUSTED_PROXY", "10.10.1.0/24")
 
 
 def test_lock_blocks_writes_of_other_clients(client, audio_bytes):
@@ -46,6 +55,7 @@ def test_lock_blocks_writes_of_other_clients(client, audio_bytes):
     wait_transcribed(client, sid)
     r = lock(client, sid, "tab-a")
     assert r["granted"] is True and r["holder"]["device"] == "Windows, Chrome" and r["holder"]["ip"] == "80.147.8.196"
+    assert r["holder"]["user"] == "Test Person" and r["holder"]["username"] == "tester"
     assert client.get(f"/api/sessions/{sid}").json()["lock"]["client_id"] == "tab-a"
 
     other = lock(client, sid, "tab-b", bid="b2")

@@ -254,7 +254,8 @@ check_ports() {
     local conflict_ports=()
 
     # Check each port (but ignore if our own containers are using them)
-    for port in $PORT_FRONTEND $PORT_BACKEND; do
+    # the backend port is not published any more (ADR-0010)
+    for port in $PORT_FRONTEND; do
         if port_in_use "$port"; then
             # Check if it's our own Docker container
             local is_our_container=false
@@ -272,7 +273,7 @@ check_ports() {
     done
 
     if [ ${#conflicts[@]} -eq 0 ]; then
-        success "Alle Ports verfuegbar (${PORT_FRONTEND}, ${PORT_BACKEND})"
+        success "Port verfuegbar (${PORT_FRONTEND})"
         return 0
     fi
 
@@ -580,7 +581,7 @@ wait_for_services() {
     local wait_count=0
 
     while [ $wait_count -lt $max_wait ]; do
-        if curl -s http://localhost:${PORT_BACKEND}/health > /dev/null 2>&1; then
+        if curl -sf http://localhost:${PORT_FRONTEND}/health > /dev/null 2>&1; then
             break
         fi
 
@@ -603,9 +604,31 @@ wait_for_services() {
 
     echo ""
     success "Anwendung ist bereit!"
+    ensure_admin
     show_success_message
     open_browser
     return 0
+}
+
+########################################
+# First administrator (ADR-0010)
+########################################
+ensure_admin() {
+    if ! docker compose exec -T backend python -c "import sys; from auth import AccountStore; from storage import data_dir; sys.exit(0 if AccountStore(data_dir()).is_empty() else 1)" 2>/dev/null; then
+        return 0  # accounts exist (or the check failed; the app shows the hint itself)
+    fi
+    echo ""
+    info "Es gibt noch kein Konto. Jetzt das erste Administratorkonto anlegen?"
+    local name=""
+    if [ -t 0 ]; then
+        read -r -p "Windows-Anmeldename (leer = spaeter): " name
+    fi
+    if [ -n "$name" ]; then
+        docker compose exec backend python -m auth admin "$name" || warn "Konto konnte nicht angelegt werden"
+        echo "Das Einmalpasswort bitte notieren; bei der ersten Anmeldung wird ein eigenes Passwort gesetzt."
+    else
+        warn "Spaeter anlegen mit: docker compose exec backend python -m auth admin <windows-anmeldename>"
+    fi
 }
 
 ########################################
@@ -761,7 +784,7 @@ do_status() {
     echo ""
 
     # Check health
-    if curl -s "http://localhost:${PORT_BACKEND}/health" > /dev/null 2>&1; then
+    if curl -sf "http://localhost:${PORT_FRONTEND}/health" > /dev/null 2>&1; then
         echo -e "${GREEN}Backend: Erreichbar${NC}"
     else
         echo -e "${RED}Backend: Nicht erreichbar${NC}"

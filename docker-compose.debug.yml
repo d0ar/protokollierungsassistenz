@@ -1,0 +1,9 @@
+# Debugging only: publishes the backend port on the server itself (127.0.0.1), never in
+# the network. Requests there come from the Docker gateway, not from nginx; signing in
+# over plain http then needs AUTH_INSECURE_HTTP=1.
+#   docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d
+# or in .env: COMPOSE_FILE=docker-compose.yml:docker-compose.debug.yml
+services:
+  backend:
+    ports:
+      - "127.0.0.1:${PORT_BACKEND:-8010}:8010"
