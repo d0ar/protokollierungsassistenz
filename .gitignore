@@ -23,3 +23,6 @@ tmp
 
 # TypeScript incremental build info
 *.tsbuildinfo
+
+# Startpakete von scripts/release.sh
+release/

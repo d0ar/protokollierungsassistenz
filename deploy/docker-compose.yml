@@ -1,0 +1,71 @@
+# Protokollierungsassistenz – Betrieb aus fertigen Images (NVIDIA-GPU).
+#
+# Gehört zum Startpaket von scripts/release.sh; nichts wird gebaut, beide Images kommen aus
+# der Registry in .env (REGISTRY, VERSION). Anleitung: ANLEITUNG.md.
+#   docker compose pull && docker compose up -d
+#
+# Voraussetzungen: NVIDIA-Treiber >= 570, NVIDIA Container Toolkit, Docker Compose >= 2.24.
+
+name: protokollierungsassistenz
+
+services:
+  frontend:
+    image: ${REGISTRY:?REGISTRY fehlt in .env}/protokollierungsassistenz-frontend:${VERSION:?VERSION fehlt in .env}
+    ports:
+      # https kommt vom Reverse-Proxy davor (TRUSTED_PROXY); diesen Port per Firewall nur für ihn öffnen
+      - "${PORT_FRONTEND:-3000}:80"
+    volumes:
+      # Corporate Design: Ordner unter ./branding, gewählt mit BRANDING
+      - ./branding/${BRANDING:-standard}:/usr/share/nginx/html/branding:ro
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  backend:
+    image: ${REGISTRY}/protokollierungsassistenz-backend:gpu-${VERSION}
+    # läuft als Benutzer des Hosts, damit ./data ihm gehört
+    user: "${PUID:-1000}:${PGID:-1000}"
+    # kein veröffentlichter Port: nur das Frontend erreicht das Backend (Anmeldung, ADR-0010)
+    env_file:
+      # LLM_API_KEY=… (chmod 600); fehlt die Datei, läuft es ohne Schlüssel
+      - path: secrets.env
+        required: false
+    environment:
+      - WHISPER_DEVICE=cuda
+      - WHISPER_MODEL=${WHISPER_MODEL:-large-v3-turbo}
+      - WHISPER_BATCH_SIZE=${WHISPER_BATCH_SIZE:-16}
+      - WHISPER_LANGUAGE=${WHISPER_LANGUAGE:-de}
+      - WHISPER_IDLE_UNLOAD_SECONDS=${WHISPER_IDLE_UNLOAD_SECONDS:-300}
+      - LLM_BASE_URL=${LLM_BASE_URL:-}
+      - LLM_MODEL=${LLM_MODEL:-}
+      - LLM_MAX_TOKENS=${LLM_MAX_TOKENS:-8192}
+      - LLM_EXTRA_BODY=${LLM_EXTRA_BODY:-}
+      - LLM_CONCURRENCY=${LLM_CONCURRENCY:-2}
+      - SESSION_RETENTION_DAYS=${SESSION_RETENTION_DAYS:-7}
+      - SESSION_RETENTION_DAYS_MAX=${SESSION_RETENTION_DAYS_MAX:-}
+      - SPEAKER_AUTO_THRESHOLD=${SPEAKER_AUTO_THRESHOLD:-0.80}
+      - SPEAKER_SUGGEST_THRESHOLD=${SPEAKER_SUGGEST_THRESHOLD:-0.60}
+      - TRUSTED_PROXY=${TRUSTED_PROXY:-}
+      - AUTH_REMEMBER_DAYS=${AUTH_REMEMBER_DAYS:-30}
+      - AUTH_INSECURE_HTTP=${AUTH_INSECURE_HTTP:-0}
+      - DATA_DIR=/app/data
+      - BRANDING_DIR=/app/branding
+    volumes:
+      - ./data:/app/data
+      - ./branding/${BRANDING:-standard}:/app/branding:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8010/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+    # eine laufende Transkription wird nach dem Neustart fortgesetzt
+    stop_grace_period: 30s
+    restart: unless-stopped

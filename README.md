@@ -341,6 +341,28 @@ Firewall nur für den Proxy erreichbar sein. Zur Fehlersuche gibt `docker-compos
 
 ---
 
+## Auf anderen Rechnern betreiben / Release
+
+Fertige Images kommen über eine interne Registry auf andere Rechner; dort wird nichts gebaut.
+
+```bash
+docker login registry.example.intern
+scripts/release.sh registry.example.intern/protokoll            # getestete lokale Images hochladen
+scripts/release.sh registry.example.intern/protokoll --build    # vorher neu bauen (braucht HF_TOKEN)
+```
+
+Das Skript taggt `protokollierungsassistenz-backend:gpu-<version>` und `protokollierungsassistenz-frontend:<version>`
+(dazu `gpu-latest` / `latest`), lädt sie hoch und legt unter `release/` ein **Startpaket** ab: Compose-Datei ohne
+Build, `.env`-Vorlage mit Registry und Version, Branding, `VERSION.txt` mit Digests und
+[`ANLEITUNG.md`](deploy/ANLEITUNG.md) für den Ziel-PC. Version: Standard `JJJJ.MM.TT-<commit>`, sonst `--version`.
+Eine schon veröffentlichte Version wird nur mit `--force` überschrieben; `--no-push` baut nur das Paket. Die Images
+enthalten die PyAnnote-Modelle (Nutzungsbedingungen bei Hugging Face) und gehören deshalb nur in eine interne Registry.
+
+Die Vorlagen liegen in `deploy/`. Auf dem Ziel-PC genügt für eine neue Version: `VERSION` in `.env` ändern,
+`docker compose pull && docker compose up -d`.
+
+---
+
 ## Live aufnehmen / Live recording (https)
 
 „🎙 Live aufnehmen“ auf der Startseite nimmt direkt im Browser auf (Pegel, Pause, Mikrofon-Auswahl). Die Aufnahme
