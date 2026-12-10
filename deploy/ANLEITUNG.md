@@ -159,6 +159,7 @@ vorherigen Version: alte `VERSION` eintragen, `pull`, `up -d`. Vorher `./data` s
 | `could not select device driver "nvidia"` | NVIDIA Container Toolkit fehlt oder Docker wurde danach nicht neu gestartet |
 | Anmeldeseite meldet „nur über https“ | Zugriff ohne Proxy, oder `TRUSTED_PROXY` passt nicht zur Adresse des Proxys |
 | `unauthorized` bei `docker compose pull` | `docker login <registry-adresse>` fehlt |
+| `manifest … not found` beim Frontend | `VERSION` in `.env` ohne `gpu-` eintragen (z. B. `2026.12.10`); das Backend bekommt `gpu-` automatisch |
 | Speicher der Grafikkarte reicht nicht | `WHISPER_BATCH_SIZE=8` (oder 4) in `.env`, dann `docker compose up -d` |
 | Konto gesperrt / Passwort vergessen | Administrator setzt es in der Verwaltung zurück; Notfall: Befehl aus Schritt 5 |
 | Protokolle ansehen | `docker compose logs -f backend` |
