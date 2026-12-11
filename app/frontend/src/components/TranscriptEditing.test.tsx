@@ -96,4 +96,23 @@ describe('transcript edit mode (requirements 25/29)', () => {
       sentences.pop();
     }
   });
+
+  it('puts "Bearbeiten" next to the extra header buttons (copy)', () => {
+    render(
+      <TranscriptPanel
+        title="Transkript"
+        audioSrc="/a.mp3"
+        sentences={sentences}
+        assignments={{}}
+        topIndex={{}}
+        speakerNames={{}}
+        highlightTerms={[]}
+        modeKey="test:order"
+        headerExtra={<button>Kopieren ▾</button>}
+        editing={{ allSentences: sentences, speakers: [], onOp: vi.fn(), onModeChange: vi.fn() }}
+      />,
+    );
+    const edit = screen.getByRole('button', { name: '✎ Bearbeiten' });
+    expect(edit.nextElementSibling).toBe(screen.getByRole('button', { name: 'Kopieren ▾' }));
+  });
 });

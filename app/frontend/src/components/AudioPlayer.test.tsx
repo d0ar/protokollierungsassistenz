@@ -92,3 +92,14 @@ describe('AudioPlayer.playSegment', () => {
     expect(play).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('AudioPlayer controls', () => {
+  it('names the skip buttons and shows the speed in German', () => {
+    const { getByRole } = render(<AudioPlayer src="/a.mp3" />);
+    expect(getByRole('button', { name: '10 Sekunden zurück' })).toBeTruthy();
+    expect(getByRole('button', { name: '10 Sekunden vor' })).toBeTruthy();
+    const speed = getByRole('button', { name: '1×' });
+    act(() => speed.click());
+    expect(speed.textContent).toBe('1,25×');
+  });
+});

@@ -476,3 +476,24 @@ gemerkt; „Mikrofon + Computer-Ton“ verlangt vor dem Start eine Freigabe mit 
 | Vitest | 104/104, davon 11 neu (Freigabe: Bild verworfen, ohne Ton erklärt, Abbruch still; Wahl gemerkt; Mischer verbindet und tauscht den Computer-Ton; Ansicht: Mikrofon direkt aufgenommen, Start erst nach Freigabe, Mischung aufgenommen, Freigabe endet → Hinweis und Neuwahl ohne neuen Abschnitt, Hinweis bei „Nur eine Person spricht“, keine Wahl ohne Bildschirmfreigabe) |
 | Browser-Test (`features_32.py`, Chromium, Gruppe „Smoke-Test“) | Mikrofon spricht, danach Computer-Ton (a.mp3), Freigabe endet während der Aufnahme, neue Freigabe (c.mp3), Stopp → 52 s, 3 Sprecher; das Transkript enthält 10/11, 12/14 und 6/6 der nur in je einem Clip vorkommenden Wörter (Referenz: Clips einzeln transkribiert) |
 | Handtest (2026-12-11) | Ton eines anderen Tabs über den echten Auswahldialog aufgenommen: funktioniert. Der Test kann den Dialog nicht bedienen (im Testcontainer liefern Tab- und Bildschirmaufnahme keinen Ton, auch nicht mit PulseAudio/Xvfb) und ersetzt deshalb `getDisplayMedia`. Noch nicht von Hand geprüft: ganzer Bildschirm mit Systemaudio für die Teams- oder Zoom-App unter Windows. |
+
+## Erweiterung (2026-12-11): Anforderung 33
+
+### 33. Feinschliff der Oberfläche
+- **Letzte Sitzungen**: eigene Spalte „Zuletzt geändert“ („heute, 14:32“, „gestern, 09:10“, sonst Datum mit
+  Uhrzeit). Der Tooltip nennt den Tag, an dem die Sitzung ohne weitere Änderung gelöscht wird. Unter dem Titel
+  steht jetzt „erstellt …“.
+- Gruppe, Änderung und Status stehen in festen Spalten mit Überschriften (ein Raster für alle Zeilen), damit
+  unterschiedlich lange Statustexte die Gruppe nicht mehr verschieben.
+- **Zuordnungsseite**: „✎ Bearbeiten“ steht direkt neben „Kopieren“ statt ganz rechts.
+- **Player**: Symbole statt Emoji (10 s zurück/vor als Kreispfeil mit „10“, Abspielen/Pause), größere runde
+  Abspieltaste, schmale Fortschrittsleiste in der Akzentfarbe, Geschwindigkeit als „1,25×“.
+
+### Stand der Umsetzung 33 (2026-12-11)
+
+Nur Frontend (`StartPage`, `TranscriptPanel`, `CopyMenu`, `AudioPlayer`, `index.css`).
+
+| Nachweis | |
+|---|---|
+| Vitest | 107/107, davon 3 neu (Spalten und „heute“ in der Liste, „Bearbeiten“ neben „Kopieren“, Player-Beschriftungen und „1,25×“) |
+| Ansicht im Browser (Testhost, Chromium) | Liste mit vielen Sitzungen in vier Gruppen: Spalten bündig; Zuordnungsseite und Sprecher-Fenster mit dem neuen Player geprüft |

@@ -37,6 +37,18 @@ function statusText(s: Session): { text: string; tone: 'ok' | 'busy' | 'error' }
 }
 
 const dateFmt = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+const dayFmt = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' });
+const timeFmt = new Intl.DateTimeFormat('de-DE', { timeStyle: 'short' });
+
+/** "heute, 14:32", "gestern, 09:10" or "08.12.2026, 14:32" */
+function changedText(seconds: number, now: Date = new Date()): string {
+  const d = new Date(seconds * 1000);
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(now) - day(d)) / 86_400_000);
+  if (days === 0) return `heute, ${timeFmt.format(d)}`;
+  if (days === 1) return `gestern, ${timeFmt.format(d)}`;
+  return dateFmt.format(d);
+}
 
 /** "werden 7 Tage …" or "je nach Gruppe 7–30 Tage …" for the groups shown. */
 function retentionText(groups: Group[], fallback: number): string {
@@ -350,80 +362,104 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
         ) : shown.length === 0 ? (
           <p className="p-6 text-sm text-gray-400">Noch keine Sitzungen.</p>
         ) : (
-          <ul className="divide-y divide-gray-100">
-            {shown.map((s) => {
-              const st = statusText(s);
-              return (
-                <li key={s.id} className="px-6 py-3 flex items-center gap-4">
-                  <button onClick={() => onOpen(s.id)} className="flex-1 min-w-0 text-left group">
-                    <div className="text-sm font-medium text-gray-900 group-hover:text-primary-700 truncate">{s.title}</div>
-                    <div className="text-xs text-gray-500">
-                      {dateFmt.format(new Date(s.created_at * 1000))}
-                      {s.recording?.state === 'recording'
-                        ? ` · ${(s.audio_bytes / 1e6).toFixed(1)} MB gesichert`
-                        : ` · ${formatDuration(s.duration_seconds)}`}
-                      {s.invitation_filename ? ' · mit Einladung' : ''}
-                    </div>
-                  </button>
-                  {multiGroup &&
-                    (isAdmin ? (
-                      <select
-                        value={s.group_id ?? ''}
-                        onChange={async (e) => {
-                          const target = groups!.find((g) => g.id === e.target.value);
-                          if (!target || !window.confirm(`Sitzung „${s.title}“ in die Gruppe „${target.name}“ verschieben?`)) return;
+          // one grid for all rows (subgrid), so group, change and status line up in columns
+          <div
+            className={`grid gap-x-4 ${
+              multiGroup ? 'grid-cols-[minmax(0,1fr)_auto_auto_auto_auto]' : 'grid-cols-[minmax(0,1fr)_auto_auto_auto]'
+            }`}
+          >
+            <div className="col-span-full grid grid-cols-subgrid px-6 py-2 border-b border-gray-100 text-xs text-gray-500" aria-hidden="true">
+              <span>Sitzung</span>
+              {multiGroup && <span>Gruppe</span>}
+              <span>Zuletzt geändert</span>
+              <span>Status</span>
+              <span />
+            </div>
+            <ul className="col-span-full grid grid-cols-subgrid divide-y divide-gray-100">
+              {shown.map((s) => {
+                const st = statusText(s);
+                const changed = s.updated_at ?? s.created_at;
+                const deletion = changed + (s.retention_days ?? retention) * 86_400;
+                return (
+                  <li key={s.id} className="col-span-full grid grid-cols-subgrid items-center px-6 py-3">
+                    <button onClick={() => onOpen(s.id)} className="min-w-0 text-left group">
+                      <div className="text-sm font-medium text-gray-900 group-hover:text-primary-700 truncate">{s.title}</div>
+                      <div className="text-xs text-gray-500">
+                        erstellt {dateFmt.format(new Date(s.created_at * 1000))}
+                        {s.recording?.state === 'recording'
+                          ? ` · ${(s.audio_bytes / 1e6).toFixed(1)} MB gesichert`
+                          : ` · ${formatDuration(s.duration_seconds)}`}
+                        {s.invitation_filename ? ' · mit Einladung' : ''}
+                      </div>
+                    </button>
+                    {multiGroup &&
+                      (isAdmin ? (
+                        <select
+                          value={s.group_id ?? ''}
+                          onChange={async (e) => {
+                            const target = groups!.find((g) => g.id === e.target.value);
+                            if (!target || !window.confirm(`Sitzung „${s.title}“ in die Gruppe „${target.name}“ verschieben?`)) return;
+                            try {
+                              await moveSession(s.id, target.id);
+                            } catch (err) {
+                              window.alert(`Sitzung kann nicht verschoben werden: ${err instanceof Error ? err.message : err}`);
+                            }
+                            void reload();
+                          }}
+                          aria-label={`Gruppe von ${s.title}`}
+                          title="Gruppe (Administratoren können verschieben)"
+                          className="justify-self-start text-xs px-1 py-0.5 border border-gray-200 rounded bg-white text-gray-600 max-w-40"
+                        >
+                          {groups!.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="justify-self-start text-xs px-2 py-0.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 whitespace-nowrap max-w-40 truncate">
+                          {s.group_name}
+                        </span>
+                      ))}
+                    <span
+                      className="text-xs text-gray-600 whitespace-nowrap tabular-nums"
+                      title={`Zuletzt geändert am ${dateFmt.format(new Date(changed * 1000))}; ohne weitere Änderung wird die Sitzung am ${dayFmt.format(new Date(deletion * 1000))} gelöscht`}
+                    >
+                      {changedText(changed)}
+                    </span>
+                    <span
+                      className={`justify-self-start text-xs px-2 py-0.5 rounded-full whitespace-nowrap ${
+                        st.tone === 'ok' ? 'bg-gray-100 text-gray-600' : st.tone === 'busy' ? 'bg-primary-100 text-primary-700' : 'bg-red-100 text-red-700'
+                      }`}
+                    >
+                      {st.text}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button onClick={() => onOpen(s.id)} className="px-3 py-1 text-sm bg-gray-100 hover:bg-gray-200 rounded-lg">
+                        Öffnen
+                      </button>
+                      <button
+                        onClick={async () => {
+                          if (!window.confirm(`Sitzung „${s.title}“ mit Audio, Transkript und Zusammenfassungen endgültig löschen?`)) return;
                           try {
-                            await moveSession(s.id, target.id);
-                          } catch (err) {
-                            window.alert(`Sitzung kann nicht verschoben werden: ${err instanceof Error ? err.message : err}`);
+                            await deleteSession(s.id);
+                          } catch (e) {
+                            // e.g. 423: someone is editing the session right now
+                            window.alert(`Sitzung kann nicht gelöscht werden: ${e instanceof Error ? e.message : e}`);
                           }
                           void reload();
                         }}
-                        aria-label={`Gruppe von ${s.title}`}
-                        title="Gruppe (Administratoren können verschieben)"
-                        className="text-xs px-1 py-0.5 border border-gray-200 rounded bg-white text-gray-600 max-w-40"
+                        className="px-2 py-1 text-sm text-red-600 hover:bg-red-50 rounded-lg"
+                        aria-label={`Sitzung ${s.title} löschen`}
                       >
-                        {groups!.map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.name}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 whitespace-nowrap">
-                        {s.group_name}
-                      </span>
-                    ))}
-                  <span
-                    className={`text-xs px-2 py-0.5 rounded-full whitespace-nowrap ${
-                      st.tone === 'ok' ? 'bg-gray-100 text-gray-600' : st.tone === 'busy' ? 'bg-primary-100 text-primary-700' : 'bg-red-100 text-red-700'
-                    }`}
-                  >
-                    {st.text}
-                  </span>
-                  <button onClick={() => onOpen(s.id)} className="px-3 py-1 text-sm bg-gray-100 hover:bg-gray-200 rounded-lg">
-                    Öffnen
-                  </button>
-                  <button
-                    onClick={async () => {
-                      if (!window.confirm(`Sitzung „${s.title}“ mit Audio, Transkript und Zusammenfassungen endgültig löschen?`)) return;
-                      try {
-                        await deleteSession(s.id);
-                      } catch (e) {
-                        // e.g. 423: someone is editing the session right now
-                        window.alert(`Sitzung kann nicht gelöscht werden: ${e instanceof Error ? e.message : e}`);
-                      }
-                      void reload();
-                    }}
-                    className="px-2 py-1 text-sm text-red-600 hover:bg-red-50 rounded-lg"
-                    aria-label={`Sitzung ${s.title} löschen`}
-                  >
-                    Löschen
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+                        Löschen
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
       </section>
     </div>

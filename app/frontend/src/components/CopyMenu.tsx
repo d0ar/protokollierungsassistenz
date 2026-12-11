@@ -32,7 +32,7 @@ export default function CopyMenu({ entries }: CopyMenuProps) {
     <div ref={box} className="relative">
       <button
         onClick={() => setOpen(!open)}
-        className="px-2 py-1 text-xs rounded border border-gray-300 bg-white hover:bg-gray-100"
+        className="px-2 py-1 text-xs rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-100"
         aria-haspopup="menu"
         aria-expanded={open}
       >

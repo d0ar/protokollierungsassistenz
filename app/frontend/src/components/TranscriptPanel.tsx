@@ -250,6 +250,18 @@ const TranscriptPanel = forwardRef<TranscriptPanelHandle, TranscriptPanelProps>(
       <div className="px-3 py-2 border-b border-gray-200 bg-gray-50 space-y-2">
         <div className="flex items-center gap-2 flex-wrap pr-6">
           <h3 className="font-medium text-gray-900 text-sm mr-auto">{props.title}</h3>
+          {editing && (
+            <button
+              onClick={() => setEdit(!editOn)}
+              aria-pressed={editOn}
+              className={`px-2 py-1 text-xs rounded-lg border ${
+                editOn ? 'bg-primary-600 text-white border-primary-600 hover:bg-primary-700' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
+              }`}
+              title={editOn ? 'Bearbeitungsmodus beenden' : 'Text, Sprecher und Sätze im Transkript korrigieren'}
+            >
+              {editOn ? '✓ Fertig' : '✎ Bearbeiten'}
+            </button>
+          )}
           {props.headerExtra}
           <div className="flex rounded-lg border border-gray-300 overflow-hidden text-xs" role="group" aria-label="Ansicht">
             {(['paragraphs', 'sentences'] as const).map((m) => (
@@ -264,18 +276,6 @@ const TranscriptPanel = forwardRef<TranscriptPanelHandle, TranscriptPanelProps>(
             ))}
           </div>
           <SearchBar search={search} onNavigate={() => (navRequested.current = true)} />
-          {editing && (
-            <button
-              onClick={() => setEdit(!editOn)}
-              aria-pressed={editOn}
-              className={`px-2 py-1 text-xs rounded-lg border ${
-                editOn ? 'bg-primary-600 text-white border-primary-600 hover:bg-primary-700' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
-              }`}
-              title={editOn ? 'Bearbeitungsmodus beenden' : 'Text, Sprecher und Sätze im Transkript korrigieren'}
-            >
-              {editOn ? '✓ Fertig' : '✎ Bearbeiten'}
-            </button>
-          )}
         </div>
         <AudioPlayer ref={player} src={props.audioSrc} onTimeUpdate={onTime} />
       </div>

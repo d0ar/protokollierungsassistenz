@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type CSSProperties } from 'react';
 import { formatTime } from '../lib/transcript';
 
 export interface AudioPlayerHandle {
@@ -134,8 +134,13 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(function Aud
     if (audio.current) audio.current.playbackRate = next;
   };
 
+  const progress = duration ? Math.min(100, (time / duration) * 100) : 0;
+  const skipClass =
+    'relative w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-gray-500 hover:text-gray-900 hover:bg-gray-100 ' +
+    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600 transition-colors';
+
   return (
-    <div className={`flex items-center gap-2 ${compact ? '' : 'bg-gray-100 rounded-lg p-2'}`}>
+    <div className={`flex items-center gap-1.5 ${compact ? '' : 'bg-white border border-gray-200 rounded-xl px-2 py-1.5 shadow-sm'}`}>
       <audio
         ref={audio}
         src={src}
@@ -157,25 +162,25 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(function Aud
         }}
       />
       {!compact && (
-        <button onClick={() => skip(-10)} className="p-1.5 hover:bg-gray-200 rounded-full text-gray-600" title="10 Sekunden zurück">
-          ⏪
+        <button onClick={() => skip(-10)} className={skipClass} title="10 Sekunden zurück" aria-label="10 Sekunden zurück">
+          <SkipIcon direction="back" />
         </button>
       )}
       <button
         onClick={toggle}
-        className="w-9 h-9 shrink-0 bg-accent-600 text-white rounded-full hover:bg-accent-700 flex items-center justify-center"
+        className={`${compact ? 'w-8 h-8' : 'w-10 h-10'} shrink-0 rounded-full bg-accent-600 text-white shadow-sm hover:bg-accent-700 hover:shadow active:scale-95 flex items-center justify-center transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600`}
         title={playing ? 'Pause' : 'Abspielen'}
         aria-label={playing ? 'Pause' : 'Abspielen'}
       >
-        {playing ? '❚❚' : '▶'}
+        {playing ? <PauseIcon /> : <PlayIcon />}
       </button>
       {!compact && (
-        <button onClick={() => skip(10)} className="p-1.5 hover:bg-gray-200 rounded-full text-gray-600" title="10 Sekunden vor">
-          ⏩
+        <button onClick={() => skip(10)} className={skipClass} title="10 Sekunden vor" aria-label="10 Sekunden vor">
+          <SkipIcon direction="forward" />
         </button>
       )}
-      <span className="text-xs text-gray-600 tabular-nums whitespace-nowrap">
-        {formatTime(time)} / {formatTime(duration)}
+      <span className="ml-1 text-xs text-gray-600 tabular-nums whitespace-nowrap">
+        {formatTime(time)} <span className="text-gray-400">/ {formatTime(duration)}</span>
       </span>
       <input
         type="range"
@@ -188,12 +193,17 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(function Aud
           if (audio.current) audio.current.currentTime = t;
           setTime(t);
         }}
-        className="flex-1 min-w-16 h-2 accent-accent-600 cursor-pointer"
+        className="player-range flex-1 min-w-16 mx-1"
+        style={{ '--progress': `${progress}%` } as CSSProperties}
         aria-label="Position"
       />
       {!compact && (
-        <button onClick={cycleRate} className="px-2 py-1 text-xs bg-gray-200 rounded hover:bg-gray-300 tabular-nums" title="Wiedergabegeschwindigkeit">
-          {rate}×
+        <button
+          onClick={cycleRate}
+          className="h-7 min-w-12 px-2 shrink-0 text-xs font-medium rounded-full border border-gray-300 text-gray-700 bg-white hover:bg-gray-50 tabular-nums transition-colors"
+          title="Wiedergabegeschwindigkeit"
+        >
+          {rate.toLocaleString('de-DE')}×
         </button>
       )}
     </div>
@@ -201,3 +211,52 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(function Aud
 });
 
 export default AudioPlayer;
+
+function PlayIcon() {
+  // nudged right: a triangle looks centred when its centroid is
+  return (
+    <svg viewBox="0 0 24 24" className="w-4 h-4 ml-0.5" fill="currentColor" aria-hidden="true">
+      <path d="M7 4.8v14.4a1 1 0 0 0 1.53.85l11.2-7.2a1 1 0 0 0 0-1.7L8.53 3.95A1 1 0 0 0 7 4.8z" />
+    </svg>
+  );
+}
+
+function PauseIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="w-4 h-4" fill="currentColor" aria-hidden="true">
+      <rect x="6" y="4.5" width="4" height="15" rx="1.2" />
+      <rect x="14" y="4.5" width="4" height="15" rx="1.2" />
+    </svg>
+  );
+}
+
+/** circular arrow with "10" inside */
+function SkipIcon({ direction }: { direction: 'back' | 'forward' }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={`w-6 h-6 ${direction === 'forward' ? '-scale-x-100' : ''}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+      <text
+        x="12"
+        y="15"
+        textAnchor="middle"
+        fontSize="8"
+        fontWeight="700"
+        fill="currentColor"
+        stroke="none"
+        transform={direction === 'forward' ? 'translate(24 0) scale(-1 1)' : undefined}
+      >
+        10
+      </text>
+    </svg>
+  );
+}

@@ -157,4 +157,26 @@ describe('StartPage (requirement 30)', () => {
     });
     expect(moveSession).toHaveBeenCalledWith('a', 'g-jugend');
   });
+
+  it('shows the last change in its own column, the group in one column', async () => {
+    const now = Date.now() / 1000;
+    listed = {
+      sessions: [
+        { ...session('a', bau), updated_at: now, transcription: { status: 'queued', queue_position: 2 } },
+        { ...session('b', jugend), updated_at: now - 86_400 * 30 },
+      ],
+      groups: [bau, jugend],
+    };
+    await setup();
+    const rows = screen.getAllByRole('listitem');
+    expect(rows[0]!.textContent).toMatch(/heute, \d\d:\d\d/);
+    expect(rows[1]!.textContent).toMatch(/\d\d\.\d\d\.\d{4}, \d\d:\d\d/);
+    // same order of cells in every row: title, group, last change, status
+    for (const row of rows) {
+      const cells = [...row.children].map((c) => c.textContent ?? '');
+      expect(cells[1]).toMatch(/^(Bauamt|Jugendamt)$/);
+      expect(cells[2]).toMatch(/\d\d:\d\d$/);
+    }
+    expect(screen.getByText(/heute/).getAttribute('title')).toMatch(/gelöscht/);
+  });
 });
