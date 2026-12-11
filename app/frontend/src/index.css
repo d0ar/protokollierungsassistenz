@@ -73,7 +73,7 @@ h3,
 .player-range::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 9999px;
-  background: linear-gradient(to right, var(--color-accent-600) var(--progress, 0%), var(--color-gray-200) var(--progress, 0%));
+  background: linear-gradient(to right, var(--color-primary-600) var(--progress, 0%), var(--color-gray-200) var(--progress, 0%));
 }
 .player-range::-moz-range-track {
   height: 4px;
@@ -83,7 +83,7 @@ h3,
 .player-range::-moz-range-progress {
   height: 4px;
   border-radius: 9999px;
-  background: var(--color-accent-600);
+  background: var(--color-primary-600);
 }
 .player-range::-webkit-slider-thumb {
   appearance: none;
@@ -91,7 +91,7 @@ h3,
   height: 12px;
   margin-top: -4px;
   border-radius: 9999px;
-  background: var(--color-accent-600);
+  background: var(--color-primary-600);
   border: 2px solid white;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.2);
   transition: transform 0.1s;
@@ -100,7 +100,7 @@ h3,
   width: 12px;
   height: 12px;
   border-radius: 9999px;
-  background: var(--color-accent-600);
+  background: var(--color-primary-600);
   border: 2px solid white;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.2);
 }
@@ -108,7 +108,7 @@ h3,
   transform: scale(1.25);
 }
 .player-range:focus-visible {
-  outline: 2px solid var(--color-accent-600);
+  outline: 2px solid var(--color-primary-600);
   outline-offset: 2px;
   border-radius: 9999px;
 }

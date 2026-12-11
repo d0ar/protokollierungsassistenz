@@ -487,7 +487,7 @@ gemerkt; „Mikrofon + Computer-Ton“ verlangt vor dem Start eine Freigabe mit 
   unterschiedlich lange Statustexte die Gruppe nicht mehr verschieben.
 - **Zuordnungsseite**: „✎ Bearbeiten“ steht direkt neben „Kopieren“ statt ganz rechts.
 - **Player**: Symbole statt Emoji (10 s zurück/vor als Kreispfeil mit „10“, Abspielen/Pause), größere runde
-  Abspieltaste, schmale Fortschrittsleiste in der Akzentfarbe, Geschwindigkeit als „1,25×“.
+  Abspieltaste, schmale Fortschrittsleiste, beides in der Hauptfarbe des Corporate Designs (wie die übrigen Schaltflächen), Geschwindigkeit als „1,25×“.
 
 ### Stand der Umsetzung 33 (2026-12-11)
 

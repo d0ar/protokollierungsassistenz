@@ -137,7 +137,7 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(function Aud
   const progress = duration ? Math.min(100, (time / duration) * 100) : 0;
   const skipClass =
     'relative w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-gray-500 hover:text-gray-900 hover:bg-gray-100 ' +
-    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600 transition-colors';
+    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 transition-colors';
 
   return (
     <div className={`flex items-center gap-1.5 ${compact ? '' : 'bg-white border border-gray-200 rounded-xl px-2 py-1.5 shadow-sm'}`}>
@@ -168,7 +168,7 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(function Aud
       )}
       <button
         onClick={toggle}
-        className={`${compact ? 'w-8 h-8' : 'w-10 h-10'} shrink-0 rounded-full bg-accent-600 text-white shadow-sm hover:bg-accent-700 hover:shadow active:scale-95 flex items-center justify-center transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600`}
+        className={`${compact ? 'w-8 h-8' : 'w-10 h-10'} shrink-0 rounded-full bg-primary-600 text-white shadow-sm hover:bg-primary-700 hover:shadow active:scale-95 flex items-center justify-center transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600`}
         title={playing ? 'Pause' : 'Abspielen'}
         aria-label={playing ? 'Pause' : 'Abspielen'}
       >
