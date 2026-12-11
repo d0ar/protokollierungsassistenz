@@ -3,20 +3,18 @@ Browser test for requirements 17-21: automatic assignment after upload, boundary
 marks, undo/redo, copy menu, unnamed speakers, session lock with takeover.
 
 Creates its own session from the given recording + invitation and deletes it at the
-end. Run like browser_flow.py:
+end. Run like browser_flow.py (sign-in and group: e2e_signin.py):
     python3 features_17_21.py /data/recording.mp3 /data/invitation.pdf
 """
-import json
 import os
 import re
 import sys
 import time
-import urllib.error
-import urllib.request
 
 from playwright.sync_api import expect, sync_playwright
 
-BASE = os.environ.get("BASE_URL", "http://localhost:3000")
+from e2e_signin import BASE, choose_group, delete_session, new_context, sign_in
+
 OUT = os.environ.get("OUT_DIR", "/out")
 AUDIO, PDF = sys.argv[1], sys.argv[2]
 
@@ -25,23 +23,19 @@ def step(msg):
     print("STEP", msg, flush=True)
 
 
-def api(path, method="GET"):
-    req = urllib.request.Request(BASE + path, method=method)
-    return json.load(urllib.request.urlopen(req))
-
-
 sid = None
 with sync_playwright() as p:
   try:
       browser = p.chromium.launch()
-      ctx_a = browser.new_context(viewport={"width": 1600, "height": 1000})
+      ctx_a = new_context(browser, viewport={"width": 1600, "height": 1000})
       ctx_a.grant_permissions(["clipboard-read", "clipboard-write"], origin=BASE)
       a = ctx_a.new_page()
       errors = []
       a.on("pageerror", lambda e: errors.append(str(e)))
 
       # upload recording + invitation -> extraction, transcription, automatic assignment
-      a.goto(BASE)
+      sign_in(a)
+      choose_group(a)
       a.locator('input[type=file][accept*="audio"]').set_input_files(AUDIO)
       a.locator('input[type=file][accept*="pdf"]').set_input_files(PDF)
       t0 = time.time()
@@ -106,8 +100,9 @@ with sync_playwright() as p:
       drawer.get_by_role("button", name="Schließen").click()
 
       # session lock (requirement 18): a second browser is read-only, then takes over
-      ctx_b = browser.new_context(viewport={"width": 1400, "height": 900})
+      ctx_b = new_context(browser, viewport={"width": 1400, "height": 900})
       b = ctx_b.new_page()
+      sign_in(b)
       b.goto(f"{BASE}/?s={sid}")
       lock_banner = b.get_by_text(re.compile("Wird gerade an einem anderen Gerät bearbeitet"))
       expect(lock_banner).to_be_visible(timeout=30_000)
@@ -137,15 +132,4 @@ with sync_playwright() as p:
     except Exception:
       pass
     if sid:
-      # a lock of a crashed page expires after 60 s
-      for _ in range(15):
-        try:
-          urllib.request.urlopen(urllib.request.Request(f"{BASE}/api/sessions/{sid}", method="DELETE"))
-          step("test session deleted")
-          break
-        except urllib.error.HTTPError as e:
-          if e.code != 423:
-            raise
-          time.sleep(5)
-      else:
-        raise RuntimeError(f"test session {sid} could not be deleted (still locked)")
+      delete_session(sid, step)

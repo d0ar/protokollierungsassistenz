@@ -4,19 +4,17 @@ Browser test for requirements 25 (add speakers), 27 (jump to the played sample) 
 
 Creates its own session from the given recording + invitation and deletes it at the
 end (with it the recomputed voice fingerprints). No speaker profile is created.
+Sign-in and group: e2e_signin.py.
     python3 features_25_29.py /data/recording.mp3 /data/invitation.pdf
 """
-import json
 import os
 import re
 import sys
-import time
-import urllib.error
-import urllib.request
 
 from playwright.sync_api import expect, sync_playwright
 
-BASE = os.environ.get("BASE_URL", "http://localhost:3000")
+from e2e_signin import api, choose_group, delete_session, new_context, sign_in
+
 OUT = os.environ.get("OUT_DIR", "/out")
 AUDIO, PDF = sys.argv[1], sys.argv[2]
 NEW_NAME = "E2E Neue Stimme"
@@ -24,10 +22,6 @@ NEW_NAME = "E2E Neue Stimme"
 
 def step(msg):
     print("STEP", msg, flush=True)
-
-
-def api(path, method="GET"):
-    return json.load(urllib.request.urlopen(urllib.request.Request(BASE + path, method=method)))
 
 
 def spans(page):
@@ -38,10 +32,11 @@ sid = None
 with sync_playwright() as p:
   try:
     browser = p.chromium.launch()
-    page = browser.new_page(viewport={"width": 1600, "height": 1000})
+    page = new_context(browser, viewport={"width": 1600, "height": 1000}).new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.goto(BASE)
+    sign_in(page)
+    choose_group(page)
     page.locator('input[type=file][accept*="audio"]').set_input_files(AUDIO)
     page.locator('input[type=file][accept*="pdf"]').set_input_files(PDF)
     page.get_by_role("button", name=re.compile("Hochladen und transkribieren")).click()
@@ -186,14 +181,4 @@ with sync_playwright() as p:
     except Exception:
         pass
     if sid:
-        for _ in range(15):
-            try:
-                urllib.request.urlopen(urllib.request.Request(f"{BASE}/api/sessions/{sid}", method="DELETE"))
-                step("test session deleted")
-                break
-            except urllib.error.HTTPError as e:
-                if e.code != 423:
-                    raise
-                time.sleep(5)
-        else:
-            raise RuntimeError(f"test session {sid} could not be deleted (still locked)")
+        delete_session(sid, step)

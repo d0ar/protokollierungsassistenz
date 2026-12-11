@@ -6,21 +6,23 @@ screenshots. Use a disposable session: its working state is reset at the start.
 The prompt per TOP is changed temporarily and reset to the default at the end, the
 highlight terms are cleared.
 
-Run on the machine where the stack is up (frontend at BASE_URL):
+Run on the machine where the stack is up (https address in BASE_URL, sign-in as in
+e2e_signin.py):
 
-    docker run --rm --network host \
+    docker run --rm --network host -e ADMIN_OTP=... \
       -v "$PWD/scripts/e2e:/e2e" -v /tmp/pa-e2e:/out -v /path/to/testdata:/data:ro \
       mcr.microsoft.com/playwright/python:v1.49.1-noble \
-      bash -c "pip install -q playwright==1.49.1 && BASE_URL=http://localhost:3000 \
+      bash -c "pip install -q playwright==1.49.1 && BASE_URL=https://localhost:3443 \
                python3 /e2e/browser_flow.py <session-id> /data/einladung.pdf"
 
 Every step prints "STEP …"; any failed expectation raises.
 """
 import os
-import json, sys, urllib.request
+import sys
 from playwright.sync_api import sync_playwright, expect
 
-BASE = os.environ.get("BASE_URL", "http://localhost:3000")
+from e2e_signin import BASE, api, new_context, sign_in
+
 SID = sys.argv[1]
 PDF = sys.argv[2]
 OUT = os.environ.get("OUT_DIR", "/out")
@@ -28,18 +30,15 @@ log = []
 def step(msg):
     log.append(msg); print("STEP", msg, flush=True)
 
-def api(path, method="GET", body=None):
-    req = urllib.request.Request(BASE + path, data=json.dumps(body).encode() if body is not None else None,
-                                 headers={"Content-Type": "application/json"}, method=method)
-    return json.load(urllib.request.urlopen(req))
-
 with sync_playwright() as p:
     browser = p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
-    page = browser.new_page(viewport={"width": 1600, "height": 1000}, accept_downloads=True)
+    page = new_context(browser, viewport={"width": 1600, "height": 1000}, accept_downloads=True).new_page()
     errors = []
     page.on("console", lambda m: m.type == "error" and errors.append(m.text))
     page.on("pageerror", lambda e: errors.append(str(e)))
 
+    sign_in(page)
+    settings = f"/api/groups/{api(f'/api/sessions/{SID}')['group_id']}/settings"
     cur = api(f"/api/sessions/{SID}/state")
     api(f"/api/sessions/{SID}/state", "PUT", {"revision": cur["revision"], "state": {}})
     page.goto(BASE)
@@ -164,7 +163,7 @@ with sync_playwright() as p:
     step(f"summary TOP 5: {len(first_text)} chars")
 
     # requirement 4: change prompt, then regenerate uses it; requirement 3: old text gone at once
-    api("/api/settings", "PUT", {"prompt_top": "Fasse den Tagesordnungspunkt in genau zwei Sätzen zusammen. Beginne mit 'KURZ:'."})
+    api(settings, "PUT", {"prompt_top": "Fasse den Tagesordnungspunkt in genau zwei Sätzen zusammen. Beginne mit 'KURZ:'."})
     page.reload()
     page.get_by_role("button", name="5. Bürgernahe").first.click()
     expect(page.get_by_text("Prompt seit Erstellung geändert")).to_be_visible(timeout=10000)
@@ -181,7 +180,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(800)
     restored = page.locator(".whitespace-pre-wrap").first.inner_text()
     step(f"restore previous: same as first = {restored == first_text}")
-    api("/api/settings", "PUT", {"reset": ["prompt_top"], "highlight_terms": []})
+    api(settings, "PUT", {"reset": ["prompt_top"], "highlight_terms": []})
 
     # requirement 11: audio per TOP
     with page.expect_download(timeout=120000) as dl:

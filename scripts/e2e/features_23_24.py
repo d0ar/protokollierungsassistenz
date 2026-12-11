@@ -1,24 +1,22 @@
 """
 Browser test for requirements 23 (corporate design) and 24 (protocol types).
 
-Expects BRANDING=landkreis-oder-spree on the server. Creates its own session from the
-given recording + invitation, a protocol type "E2E Ergebnisprotokoll", and removes both
-at the end.
+Checks the active design (BRANDING on the server, e.g. "standard") against its
+theme.json. Creates its own session from the given recording + invitation, a protocol
+type "E2E Ergebnisprotokoll", and removes both at the end. Sign-in and group:
+e2e_signin.py.
     python3 features_23_24.py /data/recording.mp3 /data/invitation.pdf
 """
 import io
-import json
 import os
 import re
 import sys
-import time
-import urllib.error
-import urllib.request
 import zipfile
 
 from playwright.sync_api import expect, sync_playwright
 
-BASE = os.environ.get("BASE_URL", "http://localhost:3000")
+from e2e_signin import api, choose_group, delete_session, group_id, new_context, sign_in
+
 OUT = os.environ.get("OUT_DIR", "/out")
 AUDIO, PDF = sys.argv[1], sys.argv[2]
 TYPE_NAME = "E2E Ergebnisprotokoll"
@@ -28,48 +26,51 @@ def step(msg):
     print("STEP", msg, flush=True)
 
 
-def api(path, method="GET", body=None):
-    req = urllib.request.Request(BASE + path, data=json.dumps(body).encode() if body is not None else None,
-                                 headers={"Content-Type": "application/json"}, method=method)
-    return json.load(urllib.request.urlopen(req))
-
-
 sid = None
 with sync_playwright() as p:
   try:
     browser = p.chromium.launch()
-    page = browser.new_page(viewport={"width": 1600, "height": 1000}, accept_downloads=True)
+    page = new_context(browser, viewport={"width": 1600, "height": 1000}, accept_downloads=True).new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
 
-    # ----- 23: corporate design -----
-    page.goto(BASE)
-    logo = page.locator("header img").first
-    expect(logo).to_be_visible()
+    # ----- 23: corporate design (the active one, from /branding/theme.json) -----
+    sign_in(page)
+    choose_group(page)
     page.wait_for_function("document.fonts.status === 'loaded'")
-    info = page.evaluate("""() => {
-      const btn = [...document.querySelectorAll('button')].find(b => b.textContent.includes('Hochladen und transkribieren'));
+    theme = page.evaluate("""async () => {
+      const r = await fetch('/branding/theme.json', { cache: 'no-cache' });
+      return r.ok ? r.json() : {};
+    }""")
+    fonts = [f["family"] for f in (theme.get("fonts") or {}).values() if f.get("files")]
+    info = page.evaluate("""(fonts) => {
       const img = document.querySelector('header img');
       return {
-        logo: img.getAttribute('src'), logoLoaded: img.naturalWidth > 0,
+        logo: img && img.getAttribute('src'), logoLoaded: !!img && img.naturalWidth > 0,
         favicon: document.querySelector('link[rel=icon]').getAttribute('href'),
         title: document.title,
         primary: getComputedStyle(document.documentElement).getPropertyValue('--brand-primary').trim(),
         bodyFont: getComputedStyle(document.body).fontFamily,
-        headingFont: getComputedStyle(document.querySelector('h2')).fontFamily,
-        ptSans: document.fonts.check('16px "PT Sans"'), robotoSlab: document.fonts.check('bold 16px "Roboto Slab"'),
-        surface: getComputedStyle(document.body).backgroundColor,
-        button: btn ? getComputedStyle(btn).backgroundColor : null,
+        fontsLoaded: fonts.map(f => document.fonts.check(`16px "${f}"`)),
         footerLogos: document.querySelectorAll('footer img').length,
       };
-    }""")
+    }""", fonts)
     step(f"design: {info}")
-    assert info["logoLoaded"] and info["primary"] == "#106B56" and info["ptSans"] and info["robotoSlab"]
-    assert info["favicon"] == "/branding/favicon.png" and info["footerLogos"] == 2
+    resolve = lambda src: src if src.startswith("/") else "/branding/" + src
+    primary = (theme.get("colors") or {}).get("primary")
+    assert not primary or info["primary"].lower() == primary.lower(), (primary, info["primary"])
+    assert all(info["fontsLoaded"]), fonts
+    assert info["favicon"] == resolve(theme.get("favicon") or "/logos/HPI_logo.svg")
+    assert not theme.get("logo") or info["logoLoaded"]
+    footer = theme["footer"] if "footer" in theme else {"logos": [{}, {}]}  # built-in footer: two logos
+    assert info["footerLogos"] == len((footer or {}).get("logos") or [])
     page.screenshot(path=f"{OUT}/d1-start.png", full_page=True)
 
     # ----- 24: create a protocol type in the settings -----
     page.get_by_role("button", name="⚙ Einstellungen").click()
+    settings_group = page.get_by_label("Gruppe der Einstellungen")
+    if settings_group.count():
+        settings_group.select_option(value=group_id())
     page.get_by_role("button", name="＋ Neuer Typ").click()
     page.get_by_label("Name des neuen Protokolltyps").fill(TYPE_NAME)
     page.get_by_role("button", name=re.compile("Anlegen")).click()
@@ -122,7 +123,7 @@ with sync_playwright() as p:
     assert new_text.startswith("ERGEBNIS:")
     page.screenshot(path=f"{OUT}/d4-protocol.png")
 
-    # Word export in the corporate design
+    # Word export in the design of the active theme.json
     with page.expect_download(timeout=120_000) as dl:
         page.get_by_role("link", name="📄 Word (.docx)").click()
     data = open(dl.value.path(), "rb").read()
@@ -133,9 +134,13 @@ with sync_playwright() as p:
     media = [n for n in z.namelist() if n.startswith("word/media/")]
     heading = re.search(r"<w:t[^>]*>([^<]*Kreistag[^<]*|[^<]*Ausschuss[^<]*)</w:t>", doc)
     step(f"docx {dl.value.suggested_filename}: heading={heading.group(1) if heading else None!r}, "
-         f"logo images={len(media)}, heading color 106B56={'106B56' in styles}, PT Sans={'PT Sans' in styles}, "
+         f"logo images={len(media)}, "
          f"page field={'PAGE' in ''.join(z.read(n).decode() for n in z.namelist() if n.startswith('word/footer'))}")
-    assert media and "106B56" in styles and heading and heading.group(1).startswith(TYPE_NAME)
+    export = theme.get("export") or {}
+    color = (export.get("heading_color") or "").lstrip("#").upper()
+    assert heading and heading.group(1).startswith(TYPE_NAME)
+    assert not color or color in styles.upper(), color
+    assert not export.get("logo") or media
     step(f"page errors: {errors[:3]}")
     page.goto("about:blank")
     browser.close()
@@ -151,19 +156,10 @@ with sync_playwright() as p:
         browser.close()
     except Exception:
         pass
-    for t in api("/api/settings")["protocol_types"]:
+    gid = group_id()
+    for t in api(f"/api/groups/{gid}/settings")["protocol_types"]:
         if t["name"] == TYPE_NAME:
-            api(f"/api/protocol-types/{t['id']}", "DELETE")
+            api(f"/api/groups/{gid}/protocol-types/{t['id']}", "DELETE")
             step("test protocol type deleted")
     if sid:
-        for _ in range(15):
-            try:
-                urllib.request.urlopen(urllib.request.Request(f"{BASE}/api/sessions/{sid}", method="DELETE"))
-                step("test session deleted")
-                break
-            except urllib.error.HTTPError as e:
-                if e.code != 423:
-                    raise
-                time.sleep(5)
-        else:
-            raise RuntimeError(f"test session {sid} could not be deleted (still locked)")
+        delete_session(sid, step)

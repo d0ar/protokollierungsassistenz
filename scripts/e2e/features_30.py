@@ -2,22 +2,19 @@
 Browser test for requirement 30: live recording (with pause, interruption and resume),
 single speaker without diarization, dictation flow with the "Diktat" protocol type.
 
-Chromium gets a fake microphone that plays the given WAV file (one speaker). Must run
-against http://localhost (a secure context, so the microphone is allowed). Creates its
-own session and deletes it at the end.
+Chromium gets a fake microphone that plays the given WAV file (one speaker). Runs against
+the https address (a secure context, so the microphone is allowed; sign-in and group:
+e2e_signin.py). Creates its own session and deletes it at the end.
     python3 features_30.py /data/dictation.wav
 """
-import json
 import os
 import re
 import sys
-import time
-import urllib.error
-import urllib.request
 
 from playwright.sync_api import expect, sync_playwright
 
-BASE = os.environ.get("BASE_URL", "http://localhost:3000")
+from e2e_signin import api, choose_group, delete_session, new_context, sign_in
+
 OUT = os.environ.get("OUT_DIR", "/out")
 WAV = sys.argv[1]
 TITLE = "E2E Diktat"
@@ -28,10 +25,6 @@ def step(msg):
     print("STEP", msg, flush=True)
 
 
-def api(path):
-    return json.load(urllib.request.urlopen(BASE + path))
-
-
 sid = None
 with sync_playwright() as p:
   try:
@@ -40,13 +33,14 @@ with sync_playwright() as p:
         "--use-fake-device-for-media-stream",
         f"--use-file-for-fake-audio-capture={WAV}",
     ])
-    context = browser.new_context(viewport={"width": 1400, "height": 950}, permissions=["microphone"])
+    context = new_context(browser, viewport={"width": 1400, "height": 950}, permissions=["microphone"])
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
 
     # ----- start page: live recording, one speaker, "Diktat" suggested -----
-    page.goto(BASE)
+    sign_in(page)
+    choose_group(page)
     page.get_by_role("tab", name="🎙 Live aufnehmen").click()
     page.get_by_label("Titel").fill(TITLE)
     expect(page.get_by_role("checkbox", name=re.compile("Nur eine Person spricht"))).to_be_checked()
@@ -126,14 +120,4 @@ with sync_playwright() as p:
     except Exception:
         pass
     if sid:
-        for _ in range(15):
-            try:
-                urllib.request.urlopen(urllib.request.Request(f"{BASE}/api/sessions/{sid}", method="DELETE"))
-                step("test session deleted")
-                break
-            except urllib.error.HTTPError as e:
-                if e.code != 423:
-                    raise
-                time.sleep(5)
-        else:
-            raise RuntimeError(f"test session {sid} could not be deleted (still locked)")
+        delete_session(sid, step)
