@@ -164,11 +164,9 @@ Sitzung (3:10 h, 16 Sprecher) und ihrer Einladung:
 | 16 | Browser-Test: Seitenleiste öffnet sich beim ersten Betreten einmal automatisch |
 
 Bekannte Grenzen:
-- Keine Anmeldung: Wer die Instanz erreicht, sieht alle Sitzungen und kann Einstellungen ändern.
 - Die Schwellen der Sprechererkennung sind an zwei Hälften derselben Sitzung kalibriert; zwischen
   verschiedenen Räumen/Mikrofonen können die Ähnlichkeiten niedriger liegen (dann Vorschlag statt Automatik).
-- Die Screenshots in `docs/screenshots/` zeigen noch die alte Oberfläche (neue Aufnahmen würden echte
-  Namen aus dem Testmitschnitt enthalten).
+- Bildschirmfotos sind vorerst entfernt; neue brauchen eine Demositzung ohne echte Namen.
 - README-Links für den Download zeigen weiterhin auf das `aihpi`-Repository, bis das Ziel-Repository feststeht.
 
 ## Erweiterung (2026-12-03): Anforderungen 17–22
@@ -236,12 +234,10 @@ automatische Zuordnung nur über den Knopf „🤖 Automatisch zuordnen“.
 ### 23. Corporate Design
 - Austauschbar zur Laufzeit: Ordner `branding/<name>/` mit `theme.json` (Name der Anwendung, Farben,
   Schriften, Logo, Favicon, Fuß, Export) wird eingebunden und per `.env` (`BRANDING`) gewählt. Ohne Ordner gilt
-  das eingebaute Standard-Design (bisheriges Aussehen). Mitgeliefert: `standard`, `landkreis-oder-spree`.
-- Landkreis Oder-Spree: Kiefern-Grün `#106B56` (Primärfarbe), Spreeblau `#0081BD` (Links, Wiedergabe), Helles
-  Heidegrün `#CDDAAD` und Himmelblau `#A5DBF7` (Flächen), Heidegrün `#A5B26C` und Lindgrün `#94C359` nur als
-  Akzent, nie als Textfarbe (Kontrastangaben des Farbblatts). Schriften: Roboto Slab (Überschriften), PT Sans
-  (Text), beide frei lizenziert und lokal ausgeliefert (kein Google-Server). Logo in der Kopfzeile, Kreiswappen
-  als Favicon; Förderlogos (BMFTR, KI-Servicezentrum) bleiben im Fuß.
+  das eingebaute Standard-Design (bisheriges Aussehen). Mitgeliefert: `standard`; eigene Designs liegen nur lokal (nicht im Repository).
+- Ein Design des Betreibers bringt eigene Farben (Textfarben mit Kontrast ≥ 4,5 : 1), frei lizenzierte und lokal
+  ausgelieferte Schriften (kein Google-Server), Logo in der Kopfzeile und Favicon mit; Förderlogos (BMFTR,
+  KI-Servicezentrum) bleiben im Fuß.
 - Word-Export: liegt eine Vorlage (`.docx`) im Branding-Ordner, wird sie gefüllt (Platzhalter `{{gremium}}`,
   `{{datum}}`, `{{ort}}`, `{{titel}}`, `{{protokolltyp}}`, `{{inhalt}}`); sonst Protokoll im Design der
   `theme.json` (Logo oben rechts, Schriften, Farben, Seitenzahlen).
@@ -257,11 +253,11 @@ automatische Zuordnung nur über den Knopf „🤖 Automatisch zuordnen“.
 
 ### Stand der Umsetzung 23–24 (2026-12-04)
 
-Nachweise auf dem Testrechner (dort läuft `BRANDING=landkreis-oder-spree`):
+Nachweise auf dem Testrechner (dort läuft ein eigenes Design des Betreibers):
 
 | # | Nachweis |
 |---|---|
-| 23 | Vitest (Theme laden/anwenden) + pytest (Word im Theme-Stil, Vorlage mit Platzhaltern) + Browser-Test: Logo, Favicon, Primärfarbe `#106B56`, PT Sans und Roboto Slab geladen, Förderlogos im Fuß; Word-Export mit Logo im Kopf, Überschriftenfarbe, PT Sans und Seitenzahlen |
+| 23 | Vitest (Theme laden/anwenden) + pytest (Word im Theme-Stil, Vorlage mit Platzhaltern) + Browser-Test: Logo, Favicon, Primärfarbe, Hausschriften geladen, Förderlogos im Fuß; Word-Export mit Logo im Kopf, Überschriftenfarbe, Hausschrift und Seitenzahlen |
 | 24 | pytest (Typen-Verwaltung, Übernahme der bisherigen Prompts in „Standard“, Erzeugung mit Typ-Prompt, Export-Überschrift) + Vitest (veraltet bei Typwechsel) + Browser-Test: Typ in den Einstellungen angelegt, Wechsel auf der Protokollseite markiert 5 Zusammenfassungen veraltet, neu erzeugt mit dem Typ-Prompt, Word-Überschrift „E2E Ergebnisprotokoll: …“ |
 
 Regression unter dem neuen Design: `browser_flow.py` und `features_17_21.py` laufen vollständig durch.

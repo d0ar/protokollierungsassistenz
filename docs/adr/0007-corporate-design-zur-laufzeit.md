@@ -4,7 +4,7 @@ Status: angenommen (2026-12-04)
 
 ## Kontext
 
-Die Anwendung soll im Corporate Design des Betreibers erscheinen (zuerst Landkreis Oder-Spree), ohne dass
+Die Anwendung soll im Corporate Design des Betreibers erscheinen (zuerst ein Landkreis), ohne dass
 eine Installation an ein Design gebunden ist. Ein Design umfasst Farben, Schriften, Logo, Favicon, den Fuß und
 das Aussehen des Word-Exports. Images werden lokal gebaut; ein Neubau dauert bis zu 40 Minuten.
 

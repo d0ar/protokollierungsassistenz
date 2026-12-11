@@ -26,3 +26,7 @@ tmp
 
 # Startpakete von scripts/release.sh
 release/
+
+# Own corporate designs stay outside the repository; only "standard" is shipped
+branding/*/
+!branding/standard/

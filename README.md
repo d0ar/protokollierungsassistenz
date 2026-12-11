@@ -66,29 +66,6 @@ Die Anwendung verlangt eine **Anmeldung** (siehe [Anmeldung](#anmeldung--sign-in
 einen **verschlüsselten Datenträger** (LUKS, BitLocker): Die Anwendung selbst verschlüsselt die gespeicherten Daten
 nicht, und wer Zugriff auf den Server hat, kann sie lesen.
 
-### Screenshots
-
-_Die Screenshots zeigen noch die Oberfläche vor dem Ausbau (Dezember 2026)._
-
-<table>
-  <tr>
-    <td align="center"><strong>Upload</strong></td>
-    <td align="center"><strong>Processing</strong></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/1.png" alt="Upload" width="400"></td>
-    <td><img src="docs/screenshots/2.png" alt="Processing" width="400"></td>
-  </tr>
-  <tr>
-    <td align="center"><strong>Assign segments to agenda items</strong></td>
-    <td align="center"><strong>Export meeting minutes</strong></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/3.png" alt="Assign" width="400"></td>
-    <td><img src="docs/screenshots/4.png" alt="Export" width="400"></td>
-  </tr>
-</table>
-
 ---
 
 ## System Requirements / Systemanforderungen
@@ -123,7 +100,7 @@ Download the application from GitHub:
 
 Laden Sie die Anwendung von GitHub herunter:
 
-1. Go to: **https://github.com/aihpi/pilotproject-protokollierungsassistenz**
+1. Go to the start page of this repository on GitHub ([link](../..)), or download the ZIP directly: [main.zip](../../archive/refs/heads/main.zip)
 2. Click the green **"Code"** button
 3. Click **"Download ZIP"**
 4. Save the file to your computer (e.g., Downloads folder)
@@ -415,11 +392,11 @@ protokoll.example.de {
 Das Aussehen kommt aus einem Ordner unter `branding/`, gewählt in `.env`:
 
 ```bash
-BRANDING=landkreis-oder-spree   # oder: standard (Voreinstellung)
+BRANDING=mein-design   # Ordner unter branding/; Voreinstellung: standard
 ```
 
-Danach `docker compose up -d` (kein Neubau nötig). Mitgeliefert sind `standard` (bisheriges blaues Aussehen) und
-`landkreis-oder-spree`. Ein eigenes Design: Ordner kopieren, `theme.json` (Name, Farben, Schriften, Logo,
+Danach `docker compose up -d` (kein Neubau nötig). Mitgeliefert ist `standard` (bisheriges blaues Aussehen). Ein
+eigenes Design: Ordner kopieren, `theme.json` (Name, Farben, Schriften, Logo,
 Favicon, Fuß, Word-Export) und Dateien anpassen. Liegt dort eine `vorlage.docx`, füllt der Word-Export sie
 (Platzhalter `{{titel}}`, `{{gremium}}`, `{{datum}}`, `{{ort}}`, `{{protokolltyp}}`, `{{inhalt}}`); sonst baut er
 das Dokument im Design der `theme.json`. Details: [`branding/README.md`](branding/README.md).
@@ -476,7 +453,7 @@ Haben Sie einen Fehler gefunden? Haben Sie einen Funktionswunsch? Wir freuen uns
 
 ### How to Report an Issue
 
-1. Go to: **https://github.com/aihpi/pilotproject-protokollierungsassistenz/issues**
+1. Go to the **Issues** page of this repository ([link](../../issues))
 2. Click **"New Issue"**
 3. Include the following information:
    - Your operating system (Windows/macOS/Linux)
@@ -524,7 +501,7 @@ protokollierungsassistenz/
 │   └── e2e/               # browser tests of the whole workflow (Playwright)
 ├── branding/              # corporate designs (theme.json, logo, fonts, optional Word template)
 ├── docs/                  # ADRs, requirements, state schema
-├── .github/workflows/     # tests + image builds
+├── .github/workflows/     # tests (backend, frontend)
 └── docker-compose.yml     # local build and run (+ docker-compose.gpu.yml)
 ```
 
@@ -540,7 +517,10 @@ cd app/frontend && npm ci && npm run lint && npm run typecheck && npm test
 # GPU smoke test against the running stack
 scripts/smoke-test-gpu.sh path/to/recording.mp3
 
-# Browser tests (see the headers of scripts/e2e/browser_flow.py, features_17_21.py, features_23_24.py)
+# Browser tests (Playwright, against the https address; each script header shows how to run it)
+docker compose exec backend python -m auth admin e2eadmin    # fresh one-time password -> ADMIN_OTP
+# sign-in and test group for all older scripts: scripts/e2e/e2e_signin.py
+# afterwards reset e2eadmin again, so the scripted password does not stay active
 ```
 
 ### Updating dependencies

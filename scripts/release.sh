@@ -6,8 +6,8 @@
 #   scripts/release.sh <registry>[/<namensraum>] [Optionen]
 #
 # Beispiele:
-#   scripts/release.sh registry.landkreis.intern/protokoll
-#   scripts/release.sh registry.landkreis.intern/protokoll --build --version 2026.12.10
+#   scripts/release.sh registry.example.intern/protokoll
+#   scripts/release.sh registry.example.intern/protokoll --build --version 2026.12.10
 #   scripts/release.sh localhost:5000/test --no-push          # nur taggen und Paket bauen
 #
 # Optionen:

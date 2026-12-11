@@ -3,7 +3,7 @@
 Ein Unterordner pro Design. Welches aktiv ist, steht in der `.env`:
 
 ```bash
-BRANDING=landkreis-oder-spree   # Standard: standard
+BRANDING=mein-design   # Standard: standard
 ```
 
 Der Ordner wird zur Laufzeit eingebunden (Frontend: `/branding/`, Backend: für den Word-Export). Nach einer
@@ -49,6 +49,7 @@ TOP-Überschriften nutzen die Formatvorlage „Überschrift 1“ (Heading 1) der
 
 ## Mitgelieferte Designs
 
-- `standard` – neutrales Aussehen der Anwendung
-- `landkreis-oder-spree` – Logo, Farbpalette, Roboto Slab (Apache 2.0) und PT Sans (OFL) des Landkreises
-  Oder-Spree; Kreiswappen als Favicon. Quellen in `source/`.
+- `standard` – neutrales Aussehen der Anwendung, zugleich Beispiel für eine `theme.json`
+
+Eigene Designs (Logo, Wappen, Hausschriften) werden nicht eingecheckt: `.gitignore` schließt alle Ordner außer
+`standard` aus. Sie bleiben lokal liegen, `scripts/release.sh` packt sie trotzdem ins Startpaket (ohne `source/`).
