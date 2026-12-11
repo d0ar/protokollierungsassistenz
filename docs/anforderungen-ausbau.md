@@ -443,3 +443,36 @@ betroffen), Gruppe, Ereignis und Zeitraum, Warnereignisse hervorgehoben, ältere
 | Gegenprobe | Smoke-Test, `feature_31_block1–3.py` und `check_media_31.py` laufen weiter durch |
 
 Damit ist Anforderung 31 vollständig umgesetzt.
+
+## Erweiterung (2026-12-11): Anforderung 32
+
+Anlass: Man soll eine Videokonferenz vollständig mitschneiden können, also auch die Stimmen der anderen, die
+nur aus dem Lautsprecher kommen. Tragende Entscheidungen: [ADR-0011](adr/0011-computer-ton-ueber-bildschirmfreigabe.md).
+
+### 32. Computer-Ton mitschneiden
+- In der Live-Aufnahme gibt es vor dem Start die **Tonquelle**: „Nur Mikrofon“ (wie bisher, voreingestellt) oder
+  „Mikrofon + Computer-Ton“. Die Wahl merkt sich der Browser. Die Auswahl erscheint nur, wenn der Browser
+  Bildschirmfreigabe kann (nicht am Handy).
+- „Computer-Ton auswählen …“ öffnet die Freigabe-Auswahl des Browsers: einen Tab (z. B. Teams-Web, Meet, Jitsi),
+  ein Fenster oder den ganzen Bildschirm, jeweils mit „Audio teilen“. Das Bild wird sofort verworfen, nur der Ton
+  wird verwendet. Wurde ohne Ton geteilt, erklärt die App, was zu tun ist (Haken setzen, Chrome oder Edge).
+- Mikrofon und Computer-Ton werden im Browser zu **einer** Tonspur gemischt; Abschnitte, Übertragung,
+  Fortsetzen, Transkription und Sprechererkennung bleiben unverändert. Zwei Pegel zeigen beide Quellen.
+- Endet die Freigabe während der Aufnahme („Freigabe beenden“, Fenster zu), läuft die Aufnahme mit dem Mikrofon
+  weiter; ein Hinweis bietet an, den Computer-Ton neu zu wählen, ohne die Aufnahme zu unterbrechen.
+- Hinweise in der Ansicht: Kopfhörer verwenden (sonst nimmt das Mikrofon die anderen ein zweites Mal auf),
+  Einverständnis aller Teilnehmenden einholen (§ 201 StGB); ist die Sitzung auf „Nur eine Person spricht“ gestellt,
+  fehlt die Sprechererkennung.
+- Grenzen der Browser (README): Firefox und Safari geben keinen Computer-Ton weiter; Chrome und Edge geben Tab-Ton
+  überall, den Ton des ganzen Bildschirms bzw. anderer Programme (Teams- oder Zoom-App) sicher unter Windows.
+
+### Stand der Umsetzung 32 (2026-12-11)
+
+Umgesetzt im Frontend (`lib/mixer.ts`, `RecordingView`), Backend unverändert. Die Tonquelle wird im Browser
+gemerkt; „Mikrofon + Computer-Ton“ verlangt vor dem Start eine Freigabe mit Ton und zeigt dann zwei Pegel.
+
+| Nachweis | |
+|---|---|
+| Vitest | 104/104, davon 11 neu (Freigabe: Bild verworfen, ohne Ton erklärt, Abbruch still; Wahl gemerkt; Mischer verbindet und tauscht den Computer-Ton; Ansicht: Mikrofon direkt aufgenommen, Start erst nach Freigabe, Mischung aufgenommen, Freigabe endet → Hinweis und Neuwahl ohne neuen Abschnitt, Hinweis bei „Nur eine Person spricht“, keine Wahl ohne Bildschirmfreigabe) |
+| Browser-Test (`features_32.py`, Chromium, Gruppe „Smoke-Test“) | Mikrofon spricht, danach Computer-Ton (a.mp3), Freigabe endet während der Aufnahme, neue Freigabe (c.mp3), Stopp → 52 s, 3 Sprecher; das Transkript enthält 10/11, 12/14 und 6/6 der nur in je einem Clip vorkommenden Wörter (Referenz: Clips einzeln transkribiert) |
+| Offen: Handtest | Den Auswahldialog des Browsers kann der Test nicht bedienen: Tab- und Bildschirmaufnahme liefern im Testcontainer keinen Ton (auch nicht mit PulseAudio/Xvfb), deshalb ersetzt der Test `getDisplayMedia` durch eine Tonquelle samt Videospur. Zu prüfen in Chrome/Edge unter Windows: Teams im Browser (Tab) und Teams-App (ganzer Bildschirm) mit „Audio teilen“. |

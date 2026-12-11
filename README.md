@@ -30,7 +30,8 @@ KI-Zusammenfassung pro TOP → **Export**.
 - **Live aufnehmen**: Aufnahme direkt im Browser (auch am Handy), laufend auf dem Server gesichert, mit Pause und
   Fortsetzen nach einer Unterbrechung. Ohne Einladung wird sie als **Diktat** behandelt: Protokolltyp „Diktat“
   (Vermerk mit Anliegen, Kernaussagen, nächsten Schritten), sofort zusammengefasst. „Nur eine Person spricht“
-  lässt die Sprechererkennung weg. Braucht https – siehe [Live aufnehmen](#live-aufnehmen--live-recording-https).
+  lässt die Sprechererkennung weg. Mit „Mikrofon + Computer-Ton“ lässt sich eine Videokonferenz vollständig
+  mitschneiden (Chrome/Edge). Braucht https – siehe [Live aufnehmen](#live-aufnehmen--live-recording-https).
 - **Transkript bearbeiten**: „✎ Bearbeiten“ im Transkriptkopf (Zuordnungs- und Protokollseite). Klick markiert
   Sätze, auch einzelne innerhalb eines Absatzes (Umschalt-Klick: Bereich). Markierte Sätze bekommen einen
   anderen oder einen **neuen Sprecher**, Doppelklick ändert den Text, „✂ Hier teilen“ trennt einen Satz an der
@@ -347,6 +348,22 @@ wird alle 5 Sekunden auf den Server übertragen; bricht etwas ab (Tab geschlosse
 steht die Sitzung als „Aufnahme unterbrochen“ in der Liste und lässt sich fortsetzen oder abschließen. Nach dem
 Stopp wird transkribiert – ohne Einladung als **Diktat**: sofort zusammengefasst (Protokolltyp „Diktat“), die
 Sitzung öffnet auf der Protokollseite. „Nur eine Person spricht“ schaltet die Sprechererkennung ab.
+
+**Videokonferenzen mitschneiden (Computer-Ton):** Mit der Tonquelle „Mikrofon + Computer-Ton“ nimmt die App
+zusätzlich auf, was der Rechner abspielt, also die Stimmen der anderen Teilnehmenden. „Computer-Ton auswählen …“
+öffnet die Freigabe-Auswahl des Browsers: den Tab der Konferenz (Teams im Browser, Meet, Jitsi …) oder – für
+die Teams- oder Zoom-App – den ganzen Bildschirm, jeweils mit eingeschaltetem „Audio teilen“. Das Bild wird nicht
+verwendet; Mikrofon und Computer-Ton werden zu einer Tonspur gemischt. Endet die Freigabe während der Aufnahme,
+läuft sie mit dem Mikrofon weiter, und der Computer-Ton kann neu gewählt werden.
+
+| Browser | Computer-Ton |
+|---|---|
+| Chrome, Edge unter Windows | Tab, Fenster oder ganzer Bildschirm (auch Teams- und Zoom-App) |
+| Chrome, Edge unter macOS und Linux | sicher nur der Ton eines Browser-Tabs |
+| Firefox, Safari, Handy | nicht möglich – dort nur „Nur Mikrofon“ |
+
+Kopfhörer verwenden, sonst nimmt das Mikrofon die anderen ein zweites Mal auf. Alle Teilnehmenden müssen mit der
+Aufnahme einverstanden sein (§ 201 StGB).
 
 Browser geben das Mikrofon **nur über https** (oder auf `localhost`) frei. Über `http://<server>:3000` erscheint
 statt des Aufnahmeknopfs ein Hinweis. Für die Anmeldung und die Aufnahme gehört ein Reverse-Proxy mit Zertifikat

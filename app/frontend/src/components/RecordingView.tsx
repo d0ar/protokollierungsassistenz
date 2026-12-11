@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { appendRecordingChunk, finishRecording, newRecordingPart } from '../api';
 import { CHUNK_SECONDS, ChunkUploader, pickMime, recordingSupport, type UploadState } from '../lib/recorder';
+import { AudioMixer, type AudioSource, computerAudioError, computerAudioSupport, loadSource, pickComputerAudio, saveSource } from '../lib/mixer';
 import { formatTime } from '../lib/transcript';
 import type { Session } from '../types';
 
@@ -16,8 +17,31 @@ type Phase = 'ready' | 'recording' | 'paused' | 'stopping';
 
 const mb = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
 
+/** Level of a stream: RMS on a logarithmic scale, -60 dB .. 0 dB -> 0 .. 1. */
+function levelOf(analyser: AnalyserNode, data: Float32Array<ArrayBuffer>): number {
+  analyser.getFloatTimeDomainData(data);
+  let sum = 0;
+  for (const v of data) sum += v * v;
+  const db = 20 * Math.log10(Math.sqrt(sum / data.length) || 1e-6);
+  return Math.max(0, Math.min(1, (db + 60) / 60));
+}
+
+function Meter({ level, label, hint }: { level: number; label: string; hint: string }) {
+  return (
+    <div>
+      <div className="h-2 bg-gray-100 rounded-full overflow-hidden" aria-label={label} role="meter" aria-valuenow={Math.round(level * 100)}>
+        <div
+          className={`h-full transition-[width] duration-75 ${level > 0.9 ? 'bg-red-500' : 'bg-accent-500'}`}
+          style={{ width: `${Math.round(level * 100)}%` }}
+        />
+      </div>
+      <p className="mt-1 text-[11px] text-gray-500 text-center">{hint}</p>
+    </div>
+  );
+}
+
 /**
- * Live recording (requirement 30). The audio goes to the server in chunks of a few
+ * Live recording (requirement 30), optionally with the computer's sound (requirement 32). The audio goes to the server in chunks of a few
  * seconds while recording; an interrupted recording can be continued (new part) or
  * finished. Finishing joins the parts and starts the transcription.
  */
@@ -35,9 +59,15 @@ export default function RecordingView({ session, readOnly, onSession, onDiscard 
   const [upload, setUpload] = useState<UploadState>({ pending: 0, offline: false, error: null });
   const [sentBytes, setSentBytes] = useState(0);
   const [interrupted, setInterrupted] = useState(savedBefore > 0);
+  const computerSupport = useMemo(() => computerAudioSupport(), []);
+  const [source, setSource] = useState<AudioSource>(() => (computerSupport ? loadSource() : 'mic'));
+  const [computerStream, setComputerStream] = useState<MediaStream | null>(null);
+  const [computerLevel, setComputerLevel] = useState(0);
 
   const stream = useRef<MediaStream | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
+  const computer = useRef<MediaStream | null>(null);
+  const mixer = useRef<AudioMixer | null>(null);
   const stopping = useRef(false);
   const usedPart = useRef(false);
   const setPhaseBoth = setPhase;
@@ -84,31 +114,72 @@ export default function RecordingView({ session, readOnly, onSession, onDiscard 
   }, [support, readOnly, openMic]);
 
   useEffect(() => {
-    if (!micStream) return;
+    if (!micStream && !computerStream) return;
     const ctx = new AudioContext();
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 1024;
-    ctx.createMediaStreamSource(micStream).connect(analyser);
-    const data = new Float32Array(analyser.fftSize);
+    const analyse = (s: MediaStream | null) => {
+      if (!s) return null;
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      ctx.createMediaStreamSource(s).connect(analyser);
+      return analyser;
+    };
+    const mic = analyse(micStream);
+    const comp = analyse(computerStream);
+    const data = new Float32Array(1024);
     let raf = 0;
     let last = 0;
     const tick = (t: number) => {
       raf = requestAnimationFrame(tick);
       if (t - last < 80) return;
       last = t;
-      analyser.getFloatTimeDomainData(data);
-      let sum = 0;
-      for (const v of data) sum += v * v;
-      // RMS on a logarithmic scale: -60 dB .. 0 dB -> 0 .. 1
-      const db = 20 * Math.log10(Math.sqrt(sum / data.length) || 1e-6);
-      setLevel(Math.max(0, Math.min(1, (db + 60) / 60)));
+      if (mic) setLevel(levelOf(mic, data));
+      setComputerLevel(comp ? levelOf(comp, data) : 0);
     };
     raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
       void ctx.close();
     };
-  }, [micStream]);
+  }, [micStream, computerStream]);
+
+  // ----- computer sound (requirement 32) -----
+  const dropComputer = useCallback(() => {
+    computer.current?.getTracks().forEach((t) => t.stop());
+    computer.current = null;
+    mixer.current?.setComputer(null);
+    setComputerStream(null);
+  }, []);
+
+  const chooseComputer = async () => {
+    setError(null);
+    try {
+      const s = await pickComputerAudio();
+      computer.current?.getTracks().forEach((t) => t.stop());
+      computer.current = s;
+      // "Freigabe beenden", window closed …: the recording goes on with the microphone
+      s.getAudioTracks().forEach(
+        (t) =>
+          (t.onended = () => {
+            if (computer.current !== s) return;
+            computer.current = null;
+            mixer.current?.setComputer(null);
+            setComputerStream(null);
+          }),
+      );
+      mixer.current?.setComputer(s);
+      setComputerStream(s);
+    } catch (e) {
+      const msg = computerAudioError(e);
+      if (msg) setError(msg);
+    }
+  };
+
+  const changeSource = (next: AudioSource) => {
+    setSource(next);
+    saveSource(next);
+    setError(null);
+    if (next === 'mic') dropComputer();
+  };
 
   // release everything when leaving; a running recording sends its last chunk
   useEffect(
@@ -116,6 +187,7 @@ export default function RecordingView({ session, readOnly, onSession, onDiscard 
       stopping.current = true;
       if (recorder.current && recorder.current.state !== 'inactive') recorder.current.stop();
       stream.current?.getTracks().forEach((t) => t.stop());
+      computer.current?.getTracks().forEach((t) => t.stop());
     },
     [],
   );
@@ -158,6 +230,10 @@ export default function RecordingView({ session, readOnly, onSession, onDiscard 
     setError(null);
     const s = stream.current ?? (await openMic(deviceId));
     if (!s) return;
+    if (source === 'mic+computer' && !computer.current) {
+      setError('Bitte zuerst den Computer-Ton auswählen.');
+      return;
+    }
     const mime = pickMime();
     const last = rec.parts[rec.parts.length - 1];
     let part = rec.parts.length - 1;
@@ -173,11 +249,24 @@ export default function RecordingView({ session, readOnly, onSession, onDiscard 
     }
     usedPart.current = true;
     let seq = 0;
-    const r = new MediaRecorder(s, mime ? { mimeType: mime } : undefined);
+    // with the computer's sound, microphone and computer are mixed into one track (ADR-0011)
+    let m: AudioMixer | null = null;
+    if (source === 'mic+computer') {
+      m = new AudioMixer();
+      m.setMic(s);
+      m.setComputer(computer.current);
+      await m.resume();
+      mixer.current = m;
+    }
+    const r = new MediaRecorder(m ? m.stream : s, mime ? { mimeType: mime } : undefined);
     r.ondataavailable = (e) => {
       if (e.data.size > 0) uploader.push(part, seq++, e.data);
     };
     r.onstop = () => {
+      if (m) {
+        m.close();
+        if (mixer.current === m) mixer.current = null;
+      }
       if (!stopping.current) {
         // not stopped by us: microphone gone, page put to sleep (mobile) …
         setPhaseBoth('ready');
@@ -229,6 +318,8 @@ export default function RecordingView({ session, readOnly, onSession, onDiscard 
   // ----- view -----
   const saved = savedBefore + sentBytes;
   const recording = phase === 'recording' || phase === 'paused';
+  // the choice is hidden while recording, so it is also the source of a running recording
+  const withComputer = source === 'mic+computer';
 
   if (readOnly) {
     return (
@@ -264,6 +355,24 @@ export default function RecordingView({ session, readOnly, onSession, onDiscard 
         </div>
       ) : (
         <>
+          {computerSupport && !recording && phase !== 'stopping' && (
+            <fieldset className="text-xs text-gray-600">
+              <legend className="mb-1">Tonquelle</legend>
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                {(
+                  [
+                    ['mic', 'Nur Mikrofon'],
+                    ['mic+computer', 'Mikrofon + Computer-Ton'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label key={value} className="inline-flex items-center gap-1.5 text-sm text-gray-800">
+                    <input type="radio" name="tonquelle" checked={source === value} onChange={() => changeSource(value)} />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
           {devices.length > 1 && !recording && phase !== 'stopping' && (
             <label className="block text-xs text-gray-600">
               Mikrofon
@@ -283,17 +392,63 @@ export default function RecordingView({ session, readOnly, onSession, onDiscard 
               </select>
             </label>
           )}
-          <div>
-            <div className="h-2 bg-gray-100 rounded-full overflow-hidden" aria-label="Pegel" role="meter" aria-valuenow={Math.round(level * 100)}>
-              <div
-                className={`h-full transition-[width] duration-75 ${level > 0.9 ? 'bg-red-500' : 'bg-accent-500'}`}
-                style={{ width: `${Math.round(level * 100)}%` }}
-              />
+          <Meter
+            level={level}
+            label="Pegel"
+            hint={
+              micStream
+                ? `${withComputer ? 'Mikrofon' : 'Pegel'} – beim Sprechen sollte der Balken deutlich ausschlagen`
+                : 'Mikrofon wird angefragt …'
+            }
+          />
+
+          {withComputer && phase !== 'stopping' && (
+            <div className="space-y-2" data-testid="computer-audio">
+              {computerStream ? (
+                <>
+                  <Meter level={computerLevel} label="Pegel Computer-Ton" hint="Computer-Ton – schlägt aus, sobald in der Konferenz jemand spricht" />
+                  {!recording && (
+                    <div className="text-center">
+                      <button onClick={() => void chooseComputer()} className="text-xs text-primary-700 hover:underline">
+                        Andere Quelle für den Computer-Ton wählen …
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div
+                  className={`p-3 rounded-lg text-sm text-center space-y-2 ${recording ? 'bg-amber-50 border border-amber-300 text-amber-900' : 'bg-gray-50 border border-gray-200 text-gray-700'}`}
+                  role={recording ? 'alert' : undefined}
+                >
+                  {recording && <p>Der Computer-Ton wird nicht mehr geteilt – aufgenommen wird nur noch das Mikrofon.</p>}
+                  <button
+                    onClick={() => void chooseComputer()}
+                    className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-sm text-gray-800"
+                  >
+                    🖥 Computer-Ton {recording ? 'wieder ' : ''}auswählen …
+                  </button>
+                  {!recording && (
+                    <p className="text-xs text-gray-600">
+                      Im Auswahlfenster den Tab der Konferenz (Teams im Browser, Meet, Jitsi …) wählen – für die Teams- oder
+                      Zoom-App unter Windows den ganzen Bildschirm – und „Audio teilen“ einschalten.
+                    </p>
+                  )}
+                </div>
+              )}
+              {!recording && (
+                <ul className="text-[11px] text-gray-600 list-disc pl-4 space-y-0.5">
+                  <li>Kopfhörer verwenden – sonst nimmt das Mikrofon die anderen ein zweites Mal auf.</li>
+                  <li>Alle Teilnehmenden vorher fragen, ob sie mit der Aufnahme einverstanden sind.</li>
+                  {session.options?.single_speaker && (
+                    <li className="text-amber-800">
+                      Diese Aufnahme ist auf „Nur eine Person spricht“ gestellt: Die Sprecher werden nicht unterschieden. Für
+                      eine Konferenz besser verwerfen und ohne diesen Haken neu anlegen.
+                    </li>
+                  )}
+                </ul>
+              )}
             </div>
-            <p className="mt-1 text-[11px] text-gray-500 text-center">
-              {micStream ? 'Pegel – beim Sprechen sollte der Balken deutlich ausschlagen' : 'Mikrofon wird angefragt …'}
-            </p>
-          </div>
+          )}
 
           <div className="text-center">
             <div className="text-4xl font-light tabular-nums text-gray-900" aria-live="off">
@@ -308,7 +463,7 @@ export default function RecordingView({ session, readOnly, onSession, onDiscard 
             {!recording && phase !== 'stopping' && (
               <button
                 onClick={() => void start()}
-                disabled={!micStream}
+                disabled={!micStream || (withComputer && !computerStream)}
                 className="w-20 h-20 rounded-full bg-red-600 text-white text-sm font-medium shadow hover:bg-red-700 disabled:opacity-40"
               >
                 {interrupted ? 'Fort­setzen' : '● Start'}
