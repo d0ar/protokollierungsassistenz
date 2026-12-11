@@ -29,6 +29,15 @@ def test_password_rules_of_the_it_department():
         assert any("häufig" in p for p in password_problems(common)), common
 
 
+def test_local_words_extend_the_block_list(monkeypatch):
+    from auth import password_problems
+
+    assert not any("häufig" in p for p in password_problems("Musterstadt2026"))
+    monkeypatch.setenv("PASSWORD_EXTRA_WORDS", "musterstadt, Musterkreis")
+    for local in ("Musterstadt2026", "MUSTERKREIS1!"):
+        assert any("häufig" in p for p in password_problems(local)), local
+
+
 def test_one_time_passwords_are_random_and_valid():
     from auth import generate_one_time_password, password_problems
 

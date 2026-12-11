@@ -68,6 +68,12 @@ landrat landraetin landrätin ausschuss sitzung protokoll protokolle protokollie
 brandenburg berlin deutschland germany
 """.split())
 
+
+def _local_words() -> frozenset[str]:
+    """Words of the operator's region (district, towns, rivers) from PASSWORD_EXTRA_WORDS,
+    separated by spaces or commas; kept out of the code so the code names no operator."""
+    return frozenset(w for w in re.split(r"[\s,;]+", os.environ.get("PASSWORD_EXTRA_WORDS", "").lower()) if w)
+
 _hasher = PasswordHasher()  # argon2id with the library's current defaults
 _DUMMY_HASH = _hasher.hash("dummy-password-for-timing")
 
@@ -147,7 +153,8 @@ def password_problems(password: str) -> list[str]:
     if not re.search(r"\d", password):
         problems.append("eine Ziffer")
     lowered = password.lower()
-    if lowered in COMMON_PASSWORDS or _base_word(password) in COMMON_PASSWORDS or re.fullmatch(r"(.)\1+", lowered):
+    blocked = COMMON_PASSWORDS | _local_words()
+    if lowered in blocked or _base_word(password) in blocked or re.fullmatch(r"(.)\1+", lowered):
         problems.append("kein häufig verwendetes Passwort (z. B. „Sommer2026“, „Passwort1“)")
     return problems
 

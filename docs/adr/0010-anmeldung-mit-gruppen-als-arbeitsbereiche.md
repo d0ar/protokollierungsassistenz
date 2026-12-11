@@ -46,7 +46,7 @@ Einen zentralen Anmeldedienst (OIDC) gibt es nicht; ein Active Directory ist vor
   Passwortprüfung ist dafür ein austauschbarer Baustein; Konten und Gruppen bleiben in der Anwendung.
 - Passwortregel nach Vorgabe der IT: mindestens 8 Zeichen, Groß- und Kleinbuchstaben, Ziffer; Ablauf nach
   365 Tagen (danach Anmeldung mit altem Passwort und sofortiger Wechsel, keine Sperre). Zusätzlich: Sperrliste
-  häufiger Passwörter, neues Passwort ≠ bisheriges. Speicherung als Argon2id-Hash.
+  häufiger Passwörter (um Ortsnamen ergänzbar über `PASSWORD_EXTRA_WORDS`), neues Passwort ≠ bisheriges. Speicherung als Argon2id-Hash.
 - Erst- und Ersatzpasswort: Der Administrator lässt ein zufälliges **Einmalpasswort** erzeugen (einmal angezeigt,
   7 Tage gültig, muss bei der ersten Anmeldung ersetzt werden). Kein Zurücksetzen per E-Mail.
 - Fehlversuche: ab dem 5. Fehlversuch pro Konto wachsende Wartezeit (1 min, verdoppelnd, höchstens 15 min), keine

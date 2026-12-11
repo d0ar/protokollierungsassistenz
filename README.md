@@ -663,6 +663,7 @@ other groups answer 404.
 | `TRUSTED_PROXY`          | Reverse proxy whose `X-Forwarded-For`/`-Proto` are believed (IPs/networks, comma-separated) | - |
 | `AUTH_REMEMBER_DAYS`     | Longest "angemeldet bleiben" (max. 30, 0 = off)  | `30`    |
 | `AUTH_INSECURE_HTTP`     | `1`: allow signing in over plain http (development only) | `0` |
+| `PASSWORD_EXTRA_WORDS`   | Local words that are no password (district, towns), spaces/commas | - |
 | `PASSWORD_MAX_AGE_DAYS`  | Password expiry (0 = never)                      | `365`   |
 | `AUDIT_RETENTION_DAYS`   | Keep audit log entries this long                 | `365`   |
 
