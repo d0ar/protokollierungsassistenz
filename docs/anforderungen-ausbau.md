@@ -497,3 +497,30 @@ Nur Frontend (`StartPage`, `TranscriptPanel`, `CopyMenu`, `AudioPlayer`, `index.
 |---|---|
 | Vitest | 107/107, davon 3 neu (Spalten und „heute“ in der Liste, „Bearbeiten“ neben „Kopieren“, Player-Beschriftungen und „1,25×“) |
 | Ansicht im Browser (Testhost, Chromium) | Liste mit vielen Sitzungen in vier Gruppen: Spalten bündig; Zuordnungsseite und Sprecher-Fenster mit dem neuen Player geprüft |
+
+## Erweiterung (2026-12-12): Anforderung 34
+
+Anlass: Datenschutz- und IT-Sicherheitsunterlagen für den Einsatz. Beim Abgleich des Berechtigungskonzepts mit dem
+Code fielen Lücken im Änderungsprotokoll auf.
+
+### 34. Lücken im Änderungsprotokoll schließen, Datenschutzunterlagen
+- Greift ein Administrator auf eine fremde Gruppe zu, wird **jeder** Zugriff festgehalten, nicht nur das Öffnen der
+  Sitzung: Ton, Transkript, Export, Jobs usw. einer Sitzung (`admin_session_access`, mit der ersten Anfrage als
+  `path`), Einstellungen und Sprecherprofile einer Gruppe (`admin_group_access`) und die Sitzungsliste mit Titeln
+  fremder Gruppen (`admin_session_list`). Jeweils einmal pro Anmeldung und Sitzung bzw. Gruppe.
+- Das endgültige Löschen eines Kontos wird protokolliert (`account_deleted`).
+- Automatische Löschungen stehen im Änderungsprotokoll mit dem Akteur „system“: Sitzungen nach Ablauf der Frist
+  (`session_expired`, mit Titel, Gruppe und Frist) und das Löschen alter Monate des Änderungsprotokolls
+  (`audit_purged`).
+- Der Filter „Gruppe“ im Änderungsprotokoll findet auch Einträge, die mehrere Gruppen nennen.
+- Unterlagen in `docs/datenschutz/`: Berechtigungskonzept, Datenschutz-Folgenabschätzung, IT-Sicherheitskonzept
+  mit TOMs, Löschkonzept.
+
+### Stand der Umsetzung 34 (2026-12-12)
+
+Backend (`main.py`, `auth_api.py`, `audit.py`, `sessions.py`), Frontend nur Texte (`lib/auditText.ts`).
+
+| Nachweis | |
+|---|---|
+| pytest | 138 bestanden, davon 3 neu und 2 erweitert (direkter Ton-Abruf, Job, Einstellungen und Sprecherprofile fremder Gruppen je einmal pro Anmeldung, neue Anmeldung erneut; Sitzungsliste einmal und über den Gruppenfilter auffindbar; Kontolöschung; Ablauf der Frist mit Akteur „system“; Löschen alter Monate). Lokal ohne ffmpeg: die 2 Export-Tests, die ffmpeg brauchen, nicht gelaufen. |
+| Vitest | 108/108, davon 1 neu (Texte der neuen Ereignisse) |

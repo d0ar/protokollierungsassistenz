@@ -67,6 +67,12 @@ Die Anwendung verlangt eine **Anmeldung** (siehe [Anmeldung](#anmeldung--sign-in
 einen **verschlüsselten Datenträger** (LUKS, BitLocker): Die Anwendung selbst verschlüsselt die gespeicherten Daten
 nicht, und wer Zugriff auf den Server hat, kann sie lesen.
 
+Entwürfe für die Datenschutz- und Sicherheitsunterlagen des Betreibers liegen in `docs/datenschutz/`:
+[Berechtigungskonzept](docs/datenschutz/berechtigungskonzept.md),
+[Datenschutz-Folgenabschätzung](docs/datenschutz/dsfa.md),
+[IT-Sicherheitskonzept mit TOMs](docs/datenschutz/it-sicherheitskonzept.md),
+[Löschkonzept](docs/datenschutz/loeschkonzept.md).
+
 ---
 
 ## System Requirements / Systemanforderungen
