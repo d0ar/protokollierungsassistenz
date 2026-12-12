@@ -155,3 +155,27 @@ def test_api_answers_are_not_cached_in_the_browser(client, audio_bytes):
     events = client.get(f"/api/sessions/{sid}/events", params={"close_when_idle": "true"})
     assert events.headers["cache-control"] == "no-cache, no-transform"
     assert "cache-control" not in client.get("/health").headers
+
+
+def test_temporary_files_stay_in_the_data_directory(data_dir, audio_bytes):
+    """Uploads, exports and PDFs pass through temporary files: DATA_DIR/tmp, emptied at start (B4, S1)."""
+    import tempfile
+
+    from fastapi.testclient import TestClient
+
+    import main
+    from conftest import add_account, add_group, sign_in
+
+    (data_dir / "tmp").mkdir()
+    (data_dir / "tmp" / "uebrig.mp3").write_bytes(b"leftover of a crash")
+    before = tempfile.tempdir
+    with TestClient(main.app, base_url="https://testserver") as c:
+        assert tempfile.gettempdir() == str(data_dir / "tmp")
+        assert not (data_dir / "tmp" / "uebrig.mp3").exists()
+        add_account("tester", role="admin")
+        add_group("Bauamt", ["tester"])
+        sign_in(c, "tester")
+        big = audio_bytes + b"\0" * (2 * 1024 * 1024)  # over Starlette's 1 MB in-memory limit
+        assert create_session(c, big)["id"]
+        assert list((data_dir / "tmp").iterdir()) == []  # the spooled upload is gone again
+    assert tempfile.tempdir == before

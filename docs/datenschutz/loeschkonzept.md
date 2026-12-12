@@ -1,6 +1,6 @@
 # Löschkonzept
 
-Stand: 2026-12-12 · Entwurf auf Grundlage der Anwendung bis Anforderung 35
+Stand: 2026-12-12 · Entwurf auf Grundlage der Anwendung bis Anforderung 36
 
 Das Löschkonzept legt fest, welche Daten die Protokollierungsassistenz wie lange aufbewahrt, wodurch die Löschung
 ausgelöst wird, wer verantwortlich ist und wie die Löschung nachgewiesen wird (Art. 5 Abs. 1 lit. e, Art. 17
@@ -25,7 +25,7 @@ Zugehörige Unterlagen: [Berechtigungskonzept](berechtigungskonzept.md),
 |---|---|---|---|---|---|
 | D1 | **Sitzung**: Ton (`audio.mp3`), Einladung (PDF), Transkript, Arbeitsstand (Tagesordnung, Zuordnungen, Korrekturen, Sprechernamen), Zusammenfassungen samt Vorversion, Stimm-Fingerabdrücke der Sitzung, Jobs | `data/sessions/<id>/`, `data/jobs/` | Frist der Gruppe nach der **letzten Änderung** (Standard `SESSION_RETENTION_DAYS` = 7 Tage, höchstens `SESSION_RETENTION_DAYS_MAX`). Ansehen allein verlängert die Frist nicht; Verschieben in eine andere Gruppe auch nicht. | automatisch, stündliche Prüfung; vorher von Hand („Löschen“) durch jedes Mitglied | `session_expired` (Akteur „system“) bzw. `session_deleted` |
 | D2 | Abschnittsdateien einer Live-Aufnahme | `data/sessions/<id>/` | beim Abschließen der Aufnahme (zu `audio.mp3` zusammengefügt) | automatisch | – (Teil von D1) |
-| D3 | Exporte (Word, Markdown, Ton je TOP, ZIP) | temporär auf dem Server | nach dem Download | automatisch | – |
+| D3 | Exporte (Word, Markdown, Ton je TOP, ZIP), Uploads während der Übertragung, ausgelesene Einladungen | temporär in `data/tmp` | nach dem Download | automatisch | – |
 | D4 | **Sprecherprofile** (Name, bis zu 10 Stimm-Fingerabdrücke) | `data/groups/<id>/speakers/` | Widerruf der Einwilligung, Ausscheiden aus dem Gremium, Ende der Wahlperiode `[oder]` 12 Monate ohne Verwendung; **jährliche Überprüfung** durch die Gruppe | von Hand (Einstellungen → Sprecherprofile → Löschen) durch ein Mitglied, unverzüglich nach Auslöser; automatisch beim Auflösen der Gruppe | `speaker_profile_deleted` bzw. `group_deleted` |
 | D5 | Gruppeneinstellungen (Protokolltypen, Hervorhebungsbegriffe) | `data/groups/<id>/settings.json` | Auflösen der Gruppe | automatisch mit der Gruppe | `group_deleted` |
 | D6 | Gruppe mit allen Sitzungen, Profilen, Einstellungen | `data/auth/groups.json`, `data/groups/<id>/`, D1 | Wegfall der Aufgabe | von Hand durch einen Administrator (Bestätigung durch Eintippen des Namens) | `group_deleted` mit Zahl der Sitzungen |

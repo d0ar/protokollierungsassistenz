@@ -21,12 +21,20 @@ services:
     image: ${REGISTRY:?REGISTRY fehlt in .env}/protokollierungsassistenz-frontend:${VERSION:?VERSION fehlt in .env}
     ports:
       # https kommt vom Reverse-Proxy davor (TRUSTED_PROXY); diesen Port per Firewall nur für ihn öffnen
-      - "${PORT_FRONTEND:-3000}:80"
+      - "${PORT_FRONTEND:-3000}:8080"
     volumes:
       # Corporate Design: Ordner unter ./branding, gewählt mit BRANDING
       - ./branding/${BRANDING:-standard}:/usr/share/nginx/html/branding:ro
     depends_on:
       - backend
+    # Härtung (IT-Sicherheitskonzept B4): ohne root, ohne Capabilities, Dateisystem nur lesbar;
+    # beschreibbar nur die beim Start erzeugte Konfiguration und PID-/Temp-Dateien von nginx
+    read_only: true
+    tmpfs:
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755,size=1m
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     logging: *logging
 
@@ -34,6 +42,13 @@ services:
     image: ${REGISTRY}/protokollierungsassistenz-backend:gpu-${VERSION}
     # läuft als Benutzer des Hosts, damit ./data ihm gehört
     user: "${PUID:-1000}:${PGID:-1000}"
+    # Härtung (IT-Sicherheitskonzept B4): nicht root, ohne Capabilities, Dateisystem nur lesbar;
+    # geschrieben wird nach ./data (temporäre Dateien in data/tmp) und in das kleine tmpfs
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     # kein veröffentlichter Port: nur das Frontend erreicht das Backend (Anmeldung, ADR-0010)
     env_file:
       # LLM_API_KEY=… (chmod 600); fehlt die Datei, läuft es ohne Schlüssel

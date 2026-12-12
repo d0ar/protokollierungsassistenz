@@ -349,10 +349,26 @@ def _retention_loop(app: FastAPI, stop: threading.Event) -> None:
             return
 
 
+def _use_private_tempdir(root: Path) -> Path:
+    """
+    Temporary files hold session content (uploads while they arrive, audio and Word
+    exports, invitation PDFs). They go to DATA_DIR/tmp, on the encrypted data disk, not
+    to /tmp in the container's own layer, which is also read-only (IT-Sicherheitskonzept
+    S1, B4). Leftovers of an earlier run are removed.
+    """
+    tmp = root / "tmp"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True, exist_ok=True)
+    tempfile.tempdir = str(tmp)
+    return tmp
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     root = data_dir()
     logger.info(f"Data directory: {root}")
+    previous_tempdir = tempfile.tempdir
+    _use_private_tempdir(root)
     app.state.sessions = SessionStore(root)
     # settings (protocol types, highlight terms) and speaker profiles per group (ADR-0010)
     app.state.group_data = GroupData(root)
@@ -415,6 +431,7 @@ async def lifespan(app: FastAPI):
         logging.shutdown()
         os._exit(0)
     app.state.model_holder.close()
+    tempfile.tempdir = previous_tempdir
 
 
 app = FastAPI(

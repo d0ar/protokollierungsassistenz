@@ -15,8 +15,9 @@ COPY . .
 # Build the application
 RUN npm run build
 
-# Production stage
-FROM nginx:alpine
+# Production stage: nginx without root (user nginx, port 8080), so the container can drop
+# all capabilities and run with a read-only file system (IT-Sicherheitskonzept B4)
+FROM nginxinc/nginx-unprivileged:alpine
 
 # Copy built files to nginx
 COPY --from=builder /app/dist /usr/share/nginx/html
@@ -33,6 +34,6 @@ ENV NGINX_RESOLVER=127.0.0.11
 # Override for K8s with FQDN (e.g. backend.tops.svc.cluster.local:8010)
 ENV NGINX_BACKEND=backend:8010
 
-EXPOSE 80
+EXPOSE 8080
 
 CMD ["nginx", "-g", "daemon off;"]

@@ -559,3 +559,32 @@ Compose-Dateien, README, `deploy/env.example`.
 | Regression im Browser | `check_media_31.py` (Ton 206, Download, Ereignisstrom) und `features_32.py` (Live-Aufnahme mit Computer-Ton: 10/11, 12/14, 6/6 Wörter wie bei Anforderung 32) bestanden |
 | Offline | Transkription mit Alignment und Sprechererkennung im Backend-Image mit `--network none` (60 s, 13 Sätze); vorher scheiterte das Laden des Satzteilers ohne Netz |
 | Betrieb auf dem Testhost | Log-Begrenzung (`json-file`, 10m × 3) und `HF_HUB_OFFLINE=1` in beiden laufenden Containern; Einträge aus Anforderung 34 (Zugriff, Sitzungsliste, Gruppeneinstellungen) im echten Änderungsprotokoll |
+
+## Erweiterung (2026-12-12): Anforderung 36
+
+Anlass: letzte offene Maßnahme der Anwendung im [IT-Sicherheitskonzept](datenschutz/it-sicherheitskonzept.md) (B4).
+
+### 36. Container härten
+- Beide Container laufen mit nur lesbarem Dateisystem (`read_only`), ohne Linux-Capabilities (`cap_drop: ALL`) und
+  ohne Rechteausweitung (`no-new-privileges`), in `docker-compose.yml` und im Startpaket (`deploy/`).
+- Das Frontend läuft ohne root: Image `nginxinc/nginx-unprivileged` (Benutzer `nginx`), im Container Port 8080.
+  Beschreibbar sind nur die beim Start erzeugte Konfiguration (`/etc/nginx/conf.d`, tmpfs des Benutzers nginx) und
+  `/tmp` (tmpfs).
+- Das Backend schreibt nur nach `./data` und in ein kleines tmpfs `/tmp`. **Temporäre Dateien** mit Inhalten
+  (Uploads während der Übertragung, Ton- und Word-Exporte, ausgelesene Einladungen) liegen in `data/tmp` statt in
+  der Container-Schicht unter `/var/lib/docker`, also auf dem verschlüsselten Datenträger; der Ordner wird bei jedem
+  Start geleert.
+- Grenzen für Speicher, CPU und Prozesse setzt die Anwendung nicht; sie hängen von Länge der Sitzungen und GPU ab
+  und sind Sache des Betreibers (IT-Sicherheitskonzept B8).
+
+### Stand der Umsetzung 36 (2026-12-12)
+
+Compose-Dateien, Frontend-Image (`Dockerfile`, `nginx.conf`), Backend (`main._use_private_tempdir`), README.
+
+| Nachweis | |
+|---|---|
+| pytest | lokal 140 bestanden (ohne die 2 ffmpeg-Tests), davon 1 neu (temporäre Dateien in `DATA_DIR/tmp`, Reste beim Start gelöscht, Upload über 1 MB hinterlässt nichts) |
+| Testhost, laufende Container | beide `ReadonlyRootfs=true`, `CapDrop=[ALL]`, `no-new-privileges`; Frontend als `nginx` (uid 101), Backend als Nutzer des Hosts; Schreibversuche außerhalb der erlaubten Bereiche: „Read-only file system“ |
+| Transkription | im Backend-Image mit `--read-only`, `--cap-drop ALL`, `no-new-privileges` und ohne Netz (60 s, 13 Sätze, Sprechererkennung) |
+| Browser-Tests (Chromium, Testhost) | `feature_35.py` (Ansichten, CSP, `no-store`), `check_media_31.py` (Ton 206, Download, Ereignisstrom), `features_23_24.py` (Corporate Design mit Schriften, Upload mit Einladung, Zuordnung, Zusammenfassung, Word-Export), `features_32.py` (Live-Aufnahme mit Computer-Ton: 11/11, 12/14, 6/6 Wörter) bestanden; Ton-ZIP-Export über die API (200, `no-store`) |
+| Backend-Log | keine Schreib- oder Rechtefehler; in `data/tmp` nach den Tests nur Caches von Matplotlib und Torch (keine Inhalte) |

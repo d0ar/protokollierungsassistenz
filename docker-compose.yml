@@ -26,12 +26,20 @@ services:
     build:
       context: ./app/frontend
     ports:
-      - "${PORT_FRONTEND:-3000}:80"
+      - "${PORT_FRONTEND:-3000}:8080"
     volumes:
       # corporate design (requirement 23): branding/<name>, chosen with BRANDING in .env
       - ./branding/${BRANDING:-standard}:/usr/share/nginx/html/branding:ro
     depends_on:
       - backend
+    # hardening (IT-Sicherheitskonzept B4): no root, no capabilities, read-only file system;
+    # writable only the configuration rendered at start and nginx's pid/temp files
+    read_only: true
+    tmpfs:
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755,size=1m
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     logging: *logging
 
@@ -46,6 +54,13 @@ services:
         - hf_token
     # Run as the host user so files in ./data stay owned by you (setup.sh sets PUID/PGID).
     user: "${PUID:-1000}:${PGID:-1000}"
+    # hardening (IT-Sicherheitskonzept B4): not root, no capabilities, read-only file system;
+    # writes go to ./data (temporary files in data/tmp) and the small tmpfs below
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     # No published port (ADR-0010): only the frontend container reaches the backend, so
     # the sign-in check cannot be bypassed. For debugging: docker-compose.debug.yml.
     environment:

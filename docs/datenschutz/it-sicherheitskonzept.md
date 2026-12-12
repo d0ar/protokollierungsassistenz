@@ -1,6 +1,6 @@
 # IT-Sicherheitskonzept mit technischen und organisatorischen Maßnahmen
 
-Stand: 2026-12-12 · Entwurf auf Grundlage der Anwendung bis Anforderung 35
+Stand: 2026-12-12 · Entwurf auf Grundlage der Anwendung bis Anforderung 36
 
 Das Konzept beschreibt den Aufbau der Protokollierungsassistenz, den Schutzbedarf und die Maßnahmen nach Art. 32
 DSGVO. Es ist an die Vorgehensweise des BSI IT-Grundschutzes (Standard 200-2) angelehnt, ersetzt aber keine
@@ -26,7 +26,7 @@ Zugehörige Unterlagen: [Berechtigungskonzept](berechtigungskonzept.md),
 |---|---|---|---|
 | Arbeitsplatz | aktueller Chrome oder Edge (Firefox, Safari mit Einschränkungen) | Dienst-PC, ggf. über VPN | Oberfläche, Aufnahme im Browser |
 | Reverse-Proxy | `[Produkt]`, von der IT betrieben | `[Server]` | https, Zertifikat, Weiterleitung an Port 3000 |
-| Frontend-Container | nginx mit der gebauten Oberfläche | Anwendungsserver | statische Dateien, leitet `/api/` an das Backend weiter; prüft selbst nichts |
+| Frontend-Container | nginx ohne root (`nginx-unprivileged`, Port 8080 im Container) mit der gebauten Oberfläche | Anwendungsserver | statische Dateien, Sicherheits-Header, leitet `/api/` an das Backend weiter; prüft selbst nichts |
 | Backend-Container | Python (FastAPI), WhisperX, pyannote | Anwendungsserver mit NVIDIA-GPU | Anmeldung, Rechteprüfung, Speicherung, Transkription, Jobs |
 | Datenablage | Dateien unter `./data` (JSON, MP3, PDF) | Anwendungsserver | alle Inhalte, Konten, Änderungsprotokoll |
 | LLM-Endpunkt | OpenAI-kompatibler Server (vLLM, Ollama, …) | `[eigener Server / Dienstleister]` | Tagesordnung auslesen, Zuordnung vorschlagen, Zusammenfassen |
@@ -144,9 +144,11 @@ eintragen), **offen** (Änderung an der Anwendung empfohlen).
 | Nr. | Maßnahme | Stand |
 |---|---|---|
 | B1 | Sicherheitsupdates für Betriebssystem, Docker, NVIDIA-Treiber `[monatlich]`; neue Images der Anwendung über das Release-Verfahren (README) | Betreiber |
-| B2 | Der Backend-Container (mit allen Daten) läuft als unprivilegierter Nutzer (`PUID`/`PGID`); das Branding ist nur lesend eingebunden. Der Frontend-Container ist das Standard-nginx-Image (Master-Prozess als root, keine Daten). | umgesetzt |
+| B2 | Beide Container laufen ohne root: das Backend als Nutzer des Hosts (`PUID`/`PGID`), das Frontend als Nutzer `nginx` (Image `nginx-unprivileged`). Das Branding ist nur lesend eingebunden. | umgesetzt |
 | B3 | Sicherheits-Header im nginx (`app/frontend/security-headers.conf`) für alle Antworten: `Content-Security-Policy` nur mit eigenen Quellen und ohne Inline-Skripte oder -Styles (Schriften des Corporate Designs über die FontFace-API), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` und `frame-ancestors 'none'`, `Referrer-Policy: same-origin`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy` (Mikrofon und Bildschirmfreigabe nur für die eigene Seite), `server_tokens off`. `Strict-Transport-Security` setzt der Reverse-Proxy. | umgesetzt / Betreiber (HSTS) |
-| B4 | Weitere Härtung der Container prüfen: `no-new-privileges`, `cap_drop: ALL` für das Frontend, Dateisystem nur lesend, wo möglich | offen (prüfen) |
+| B4 | Härtung beider Container in beiden Compose-Dateien: Dateisystem nur lesbar (`read_only`), alle Linux-Capabilities entzogen (`cap_drop: ALL`), keine Rechteausweitung (`no-new-privileges`). Beschreibbar sind nur `./data` und kleine tmpfs-Bereiche (Backend `/tmp`, Frontend die beim Start erzeugte nginx-Konfiguration und `/tmp`). Temporäre Dateien mit Inhalten (Uploads während der Übertragung, Exporte, PDFs) liegen in `data/tmp` auf dem verschlüsselten Datenträger statt in der Container-Schicht unter `/var/lib/docker`; der Ordner wird bei jedem Start geleert. | umgesetzt |
+| B7 | Docker selbst ohne root betreiben (Rootless Docker oder User-Namespaces) | Betreiber (optional) |
+| B8 | Grenzen für Speicher, CPU und Prozesse je Container | Betreiber (nach Messung im eigenen Betrieb; eine Transkription langer Sitzungen braucht mehrere GB Arbeitsspeicher) |
 | B5 | Abhängigkeiten fest versioniert (`uv.lock`, `package-lock.json`, `constraints.txt`); Images vor dem Release auf bekannte Schwachstellen prüfen (z. B. Trivy) | umgesetzt / Betreiber (Prüfung) |
 | B6 | Hochgeladene Dateien (Ton, PDF) werden nur im Backend-Container verarbeitet (ffmpeg, PDF-Bibliothek); Größe begrenzt (2 GB) | umgesetzt |
 
@@ -166,12 +168,8 @@ eintragen), **offen** (Änderung an der Anwendung empfohlen).
 
 ## 5. Offene Maßnahmen in der Anwendung
 
-S2, B3, S3 und N7 sind mit Anforderung 35 umgesetzt und auf dem Testhost im Browser geprüft (keine Verletzung der
-Content-Security-Policy in den Hauptansichten, Live-Aufnahme mit Computer-Ton, Wiedergabe, Downloads). Offen:
-
-| Nr. | Änderung | Aufwand |
-|---|---|---|
-| B4 | Container-Härtung (`no-new-privileges`, `cap_drop`, Dateisystem nur lesend) | mittel; je Option testen |
+Keine. S2, B3, S3 und N7 sind mit Anforderung 35 umgesetzt, B4 mit Anforderung 36; beide auf dem Testhost mit
+Browsertests geprüft. Offen sind nur Maßnahmen des Betreibers (Stand „Betreiber“ in Abschnitt 4).
 
 ## 6. Restrisiken
 

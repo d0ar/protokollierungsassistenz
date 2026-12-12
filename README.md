@@ -328,6 +328,11 @@ u. a.) setzt das Frontend selbst (`app/frontend/security-headers.conf`), API-Ant
 zwischengespeichert, die Container-Logs sind begrenzt (`LOG_MAX_SIZE`, `LOG_MAX_FILE`), und das Backend fragt im
 Betrieb nicht bei Hugging Face an (`HF_HUB_OFFLINE`).
 
+Beide Container laufen ohne root, ohne Linux-Capabilities und mit nur lesbarem Dateisystem (`read_only` in den
+Compose-Dateien). Geschrieben wird nur nach `./data`; temporäre Dateien (Uploads während der Übertragung, Exporte)
+liegen in `data/tmp` und damit auf demselben verschlüsselten Datenträger. Das Frontend lauscht im Container auf
+Port 8080 (Image `nginx-unprivileged`); wer es ohne die Compose-Dateien betreibt, muss das berücksichtigen.
+
 ---
 
 ## Auf anderen Rechnern betreiben / Release
