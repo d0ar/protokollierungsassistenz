@@ -6,7 +6,7 @@ const entry = (event: string, details: Record<string, unknown> = {}) => ({ ts: 1
 
 describe('Änderungsprotokoll texts', () => {
   it('labels events in German and keeps unknown ones', () => {
-    expect(eventLabel('admin_session_access')).toBe('Administrator öffnet Sitzung einer fremden Gruppe');
+    expect(eventLabel('admin_session_access')).toBe('Administrator greift auf Sitzung einer fremden Gruppe zu');
     expect(eventLabel('something_new')).toBe('something_new');
   });
 
@@ -25,5 +25,23 @@ describe('Änderungsprotokoll texts', () => {
     expect(describeDetails(entry('protocol_type_changed', { group: 'g-1', fields: ['prompt_top'] }), names)).toBe(
       'Gruppe „Bauamt“ · Prompt pro TOP',
     );
+  });
+
+  it('describes administrators in foreign groups, deletions and the clean-up', () => {
+    const open = entry('admin_session_access', { title: 'Kreistag', group: 'g-2', path: '/api/sessions/abc' });
+    expect(describeDetails(open, names)).toBe('„Kreistag“ · Gruppe „Jugendamt“');
+    const download = entry('admin_session_access', { title: 'Kreistag', group: 'g-2', path: '/api/sessions/abc/audio' });
+    expect(describeDetails(download, names)).toBe('„Kreistag“ · Gruppe „Jugendamt“ · zuerst: Ton');
+    expect(describeDetails(entry('admin_group_access', { group: 'g-1', path: '/api/groups/g-1/speaker-profiles' }), names)).toBe(
+      'Gruppe „Bauamt“ · zuerst: Sprecherprofile',
+    );
+    expect(describeDetails(entry('admin_session_list', { groups: ['g-1', 'g-2'], group_names: ['Bauamt', 'Jugendamt'], sessions: 4 }), names)).toBe(
+      '„Bauamt“, „Jugendamt“ · 4 Sitzung(en)',
+    );
+    expect(describeDetails(entry('session_expired', { title: 'Bauausschuss', group: 'g-1', retention_days: 7 }), names)).toBe(
+      '„Bauausschuss“ · Gruppe „Bauamt“ · Frist 7 Tage',
+    );
+    expect(describeDetails(entry('account_deleted', { account: 'hmeier' }), names)).toBe('hmeier');
+    expect(describeDetails(entry('audit_purged', { files: ['2025-11.jsonl'] }), names)).toBe('2025-11');
   });
 });

@@ -390,6 +390,7 @@ def delete_account(username: str, request: Request):
     _signins(request).revoke_all(name)
     if getattr(request.app.state, "groups", None):
         request.app.state.groups.remove_member_everywhere(name)
+    audit(request, "account_deleted", account=name, display_name=account.get("display_name"))
     return {"deleted": name}
 
 
@@ -422,5 +423,7 @@ def audit_entries(request: Request, actor: Optional[str] = None, event: Optional
 def signin_purge_loop_step(app_state) -> None:
     """Called by the hourly housekeeping in main."""
     app_state.signins.purge_expired()
-    app_state.audit.purge()
+    removed = app_state.audit.purge()
+    if removed:
+        app_state.audit.record("audit_purged", actor="system", files=sorted(removed))
 

@@ -282,8 +282,12 @@ class SessionStore:
             shutil.rmtree(directory)
 
     def purge_expired(self, max_age_seconds: Union[float, Callable[[dict[str, Any]], float]],
-                      now: Optional[float] = None) -> list[str]:
-        """Delete sessions whose last activity is older than max_age_seconds (a number, or per session)."""
+                      now: Optional[float] = None,
+                      on_removed: Optional[Callable[[dict[str, Any], float], None]] = None) -> list[str]:
+        """
+        Delete sessions whose last activity is older than max_age_seconds (a number, or per
+        session). on_removed(meta, limit) is called for each deleted session.
+        """
         now = now if now is not None else time.time()
         removed = []
         for meta in self.list():
@@ -293,7 +297,9 @@ class SessionStore:
                     self.delete(meta["id"])
                     removed.append(meta["id"])
                 except SessionNotFound:
-                    pass
+                    continue
+                if on_removed is not None:
+                    on_removed(meta, limit)
         return removed
 
     # ----- files -----

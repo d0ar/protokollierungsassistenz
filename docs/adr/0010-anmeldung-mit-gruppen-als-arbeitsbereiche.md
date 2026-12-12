@@ -94,6 +94,10 @@ Einen zentralen Anmeldedienst (OIDC) gibt es nicht; ein Active Directory ist vor
   Konto anlegen, sperren, zurücksetzen; Gruppen und Mitgliedschaften; Sitzung anlegen, löschen, verschieben;
   Sprecherprofil anlegen, löschen; Protokolltypen ändern; Aufbewahrungsfrist ändern; Gruppe auflösen; Zugriff
   eines Administrators auf eine Sitzung einer fremden Gruppe.
+- *Ergänzt durch Anforderung 34:* Jeder Zugriff eines Administrators auf eine fremde Gruppe (Sitzung samt Ton,
+  Transkript, Export und Jobs; Einstellungen; Sprecherprofile; Sitzungsliste), einmal pro Anmeldung und Sitzung
+  bzw. Gruppe; endgültiges Löschen eines Kontos; mit dem Akteur „system“ Löschungen nach Ablauf der Frist und das
+  Löschen alter Monate des Änderungsprotokolls.
 - Keine Lesezugriffe von Gruppenmitgliedern (kein Arbeitsprotokoll).
 - Einsehbar nur für Administratoren (Filter: Person, Gruppe, Zeitraum); Einträge werden nach 12 Monaten gelöscht.
 

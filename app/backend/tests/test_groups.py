@@ -100,6 +100,55 @@ def test_administrator_access_to_a_foreign_group_is_logged_once(client, two_grou
     assert len([e for e in main.app.state.audit.entries() if e["event"] == "admin_session_access"]) == 1
 
 
+def test_every_administrator_access_to_a_foreign_group_is_logged(client, two_groups, audio_bytes):
+    """Not only opening the session: direct downloads, jobs, settings and speaker profiles too."""
+    import main
+
+    def logged(event):
+        return [e for e in main.app.state.audit.entries() if e["event"] == event]
+
+    sid = _upload(two_groups["kschulz"], audio_bytes).json()["id"]
+    job_id = wait_transcribed(two_groups["kschulz"], sid)["transcription_job_id"]
+    assert client.get(f"/api/sessions/{sid}/audio").status_code == 200  # without opening the session first
+    client.get(f"/api/sessions/{sid}/transcript")
+    client.get(f"/api/jobs/{job_id}")
+    access = logged("admin_session_access")
+    assert len(access) == 1 and access[0]["path"] == f"/api/sessions/{sid}/audio" and access[0]["group"] == two_groups["jugend"]
+
+    jugend = two_groups["jugend"]
+    assert client.get(f"/api/groups/{jugend}/settings").status_code == 200
+    client.get(f"/api/groups/{jugend}/speaker-profiles")
+    group_access = logged("admin_group_access")
+    assert len(group_access) == 1 and group_access[0]["group"] == jugend and group_access[0]["group_name"] == "Jugendamt"
+    # his own group, and members in theirs: nothing
+    client.get(f"/api/groups/{two_groups['bau']}/settings")
+    two_groups["kschulz"].get(f"/api/groups/{jugend}/settings")
+    two_groups["kschulz"].get(f"/api/sessions/{sid}/audio")
+    assert len(logged("admin_group_access")) == 1 and len(logged("admin_session_access")) == 1
+
+    # a new sign-in is logged again
+    sign_in(client, "tester")
+    client.get(f"/api/sessions/{sid}/state")
+    assert len(logged("admin_session_access")) == 2
+
+
+def test_administrators_session_list_of_foreign_groups_is_logged(client, two_groups, audio_bytes):
+    import main
+
+    _upload(client, audio_bytes, two_groups["bau"])
+    _upload(two_groups["kschulz"], audio_bytes)
+    _upload(two_groups["kschulz"], audio_bytes)
+    for _ in range(3):
+        client.get("/api/sessions")
+    two_groups["hmeier"].get("/api/sessions")
+    listed = [e for e in main.app.state.audit.entries() if e["event"] == "admin_session_list"]
+    assert len(listed) == 1
+    assert listed[0]["groups"] == [two_groups["jugend"]] and listed[0]["group_names"] == ["Jugendamt"]
+    assert listed[0]["sessions"] == 2
+    by_group = client.get("/api/admin/audit", params={"group": two_groups["jugend"], "event": "admin_session_list"})
+    assert len(by_group.json()["entries"]) == 1
+
+
 def test_administrators_move_sessions(client, two_groups, audio_bytes):
     import main
 
@@ -134,8 +183,11 @@ def test_retention_per_group(client, two_groups, audio_bytes, monkeypatch):
     assert r.status_code == 200 and r.json()["retention_days"] == 14
     assert client.get(f"/api/admin/groups/{two_groups['bau']}/retention-preview").json()["would_delete"] == 1
 
-    removed = main.app.state.sessions.purge_expired(lambda meta: main._max_age_seconds(main.app, meta))
+    removed = main.purge_expired_sessions(main.app)
     assert removed == [a]  # Bauamt keeps the standard 7 days, Jugendamt 14
+    expired = [e for e in main.app.state.audit.entries() if e["event"] == "session_expired"]
+    assert len(expired) == 1 and expired[0]["actor"] == "system" and expired[0]["session"] == a
+    assert expired[0]["group"] == two_groups["bau"] and expired[0]["retention_days"] == 7
     r = client.patch(f"/api/admin/groups/{two_groups['jugend']}", json={"standard_retention": True})
     assert r.json()["retention_days"] == 7 and r.json()["retention_custom"] is None
     events = [e["event"] for e in main.app.state.audit.entries()]

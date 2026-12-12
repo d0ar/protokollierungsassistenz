@@ -317,12 +317,28 @@ def _max_age_seconds(app: FastAPI, meta: dict[str, Any]) -> float:
     return effective_retention_days(app.state.groups.get(meta.get("group_id"))) * 86400
 
 
+def _record_expired(app: FastAPI, meta: dict[str, Any], limit: float) -> None:
+    """Automatic deletion after the group's retention period, in the audit log (actor "system")."""
+    group = app.state.groups.get(meta.get("group_id"))
+    app.state.audit.record("session_expired", actor="system", session=meta["id"],
+                           title=meta.get("title") or meta.get("audio_filename"), group=meta.get("group_id"),
+                           group_name=group["name"] if group else None, retention_days=round(limit / 86400, 2),
+                           updated_at=meta.get("updated_at"))
+
+
+def purge_expired_sessions(app: FastAPI) -> list[str]:
+    removed = app.state.sessions.purge_expired(lambda meta: _max_age_seconds(app, meta),
+                                               on_removed=lambda meta, limit: _record_expired(app, meta, limit))
+    for session_id in removed:
+        logger.info(f"Retention: deleted session {session_id}")
+        app.state.jobs.forget_session(session_id)
+    return removed
+
+
 def _retention_loop(app: FastAPI, stop: threading.Event) -> None:
     while True:
         try:
-            for session_id in app.state.sessions.purge_expired(lambda meta: _max_age_seconds(app, meta)):
-                logger.info(f"Retention: deleted session {session_id}")
-                app.state.jobs.forget_session(session_id)
+            purge_expired_sessions(app)
         except Exception as e:  # noqa: BLE001
             logger.warning(f"Retention check failed: {e}")
         try:
@@ -347,7 +363,7 @@ async def lifespan(app: FastAPI):
     app.state.audit = AuditLog(root)
     app.state.groups = GroupStore(root)
     app.state.access_guard = _access_guard
-    app.state.admin_views = set()  # (sign-in, session) already logged as administrator access
+    app.state.admin_views = set()  # (sign-in, kind, id) already logged as administrator access
     _migrate_to_groups(app)
     if app.state.accounts.is_empty():
         logger.warning("No account yet. Create the first administrator with: "
@@ -480,8 +496,9 @@ _JOB_PATH = re.compile(r"^/api/jobs/([^/]+)")
 def _access_guard(request: Request, account: dict[str, Any], signin: dict[str, Any]) -> Optional[tuple[int, str]]:
     """
     Called by the auth middleware for every signed-in request. Sessions (and their jobs)
-    of other groups answer 404 as if they did not exist. An administrator opening a
-    session of a group he is not a member of is recorded once per sign-in.
+    of other groups answer 404 as if they did not exist. Every access of an administrator
+    to a session, job, settings or speaker profiles of a group he is not a member of is
+    recorded, once per sign-in and session (or group).
     """
     path = request.url.path
     match = _GROUP_PATH.match(path)
@@ -489,6 +506,9 @@ def _access_guard(request: Request, account: dict[str, Any], signin: dict[str, A
         group = _groups().get(match.group(1))
         if group is None or not (_is_admin(account) or account["username"] in group.get("members", [])):
             return 404, "Gruppe nicht gefunden"
+        if account["username"] not in group.get("members", []):
+            _record_admin_access(request, signin, ("group", group["id"]), "admin_group_access",
+                                 group=group["id"], group_name=group["name"])
         return None
     session_id = None
     match = _SESSION_PATH.match(path)
@@ -507,15 +527,22 @@ def _access_guard(request: Request, account: dict[str, Any], signin: dict[str, A
         return None  # the endpoint answers 404 itself
     if not _may_access(account, meta):
         return 404, "Sitzung nicht gefunden"
-    if _is_admin(account) and meta.get("group_id") not in _member_groups(account) \
-            and request.method == "GET" and path == f"/api/sessions/{session_id}":
-        key = (signin["id"], session_id)
-        if key not in app.state.admin_views:
-            app.state.admin_views.add(key)
-            group = _groups().get(meta.get("group_id"))
-            audit(request, "admin_session_access", session=session_id, title=meta.get("title"),
-                  group=meta.get("group_id"), group_name=group["name"] if group else None)
+    if _is_admin(account) and meta.get("group_id") not in _member_groups(account):
+        group = _groups().get(meta.get("group_id"))
+        _record_admin_access(request, signin, ("session", session_id), "admin_session_access",
+                             session=session_id, title=meta.get("title") or meta.get("audio_filename"),
+                             group=meta.get("group_id"), group_name=group["name"] if group else None)
     return None
+
+
+def _record_admin_access(request: Request, signin: dict[str, Any], key: tuple[str, str], event: str,
+                         **details: Any) -> None:
+    """Audit an administrator's access to a foreign group once per sign-in; `path` is the first request."""
+    seen = (signin["id"], *key)
+    if seen in app.state.admin_views:
+        return
+    app.state.admin_views.add(seen)
+    audit(request, event, method=request.method, path=request.url.path, **details)
 
 
 def _target_group(request: Request, group_id: Optional[str]) -> str:
@@ -870,9 +897,32 @@ def list_sessions(request: Request, group: Optional[str] = None):
     """Sessions of the person's groups (administrators: all), optionally of one group."""
     account = request.state.account
     visible = [m for m in _store().list() if _may_access(account, m) and (not group or m.get("group_id") == group)]
+    if _is_admin(account):
+        _record_admin_listing(request, account, visible)
     return {"sessions": [_session_view(m) for m in visible],
             "groups": _visible_groups(account),
             "retention_days": default_retention_days()}
+
+
+def _record_admin_listing(request: Request, account: dict[str, Any], visible: list[dict[str, Any]]) -> None:
+    """
+    An administrator's session list shows titles of foreign groups: recorded once per sign-in
+    and group, in one entry for all groups seen for the first time.
+    """
+    member = _member_groups(account)
+    counts: dict[str, int] = {}
+    for m in visible:
+        gid = m.get("group_id")
+        if gid and gid not in member:
+            counts[gid] = counts.get(gid, 0) + 1
+    signin_id = request.state.signin["id"]
+    new = [gid for gid in sorted(counts) if (signin_id, "list", gid) not in app.state.admin_views]
+    if not new:
+        return
+    app.state.admin_views.update((signin_id, "list", gid) for gid in new)
+    names = {g["id"]: g["name"] for g in _groups().list()}
+    audit(request, "admin_session_list", groups=new, group_names=[names.get(gid, gid) for gid in new],
+          sessions=sum(counts[gid] for gid in new))
 
 
 def _visible_groups(account: dict[str, Any]) -> list[dict[str, Any]]:

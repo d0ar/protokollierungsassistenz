@@ -341,6 +341,8 @@ def test_accounts_are_deleted_only_when_locked_and_out_of_the_log(client):
         path.unlink()
     assert client.delete("/api/admin/accounts/hmeier").status_code == 200
     assert main.app.state.accounts.get("hmeier") is None
+    deleted = main.app.state.audit.entries(event="account_deleted")
+    assert len(deleted) == 1 and deleted[0]["account"] == "hmeier" and deleted[0]["actor"] == "tester"
 
 
 def test_audit_log(client, audio_bytes):
@@ -364,6 +366,23 @@ def test_audit_months_older_than_a_year_are_deleted(tmp_path):
     now = time.mktime((2026, 12, 8, 12, 0, 0, 0, 0, -1))
     assert log.purge(365, now=now) == ["2025-10.jsonl"]
     assert [p.name for p in log.dir.glob("*.jsonl")] == ["2026-11.jsonl"]
+
+
+def test_purging_the_audit_log_is_itself_recorded(data_dir, monkeypatch):
+    from types import SimpleNamespace
+
+    import auth_api
+    from audit import AuditLog
+    from auth import SignInStore
+
+    log = AuditLog(data_dir)
+    (log.dir / "2020-01.jsonl").write_text('{"ts": 1, "event": "login"}\n')
+    state = SimpleNamespace(audit=log, signins=SignInStore(data_dir))
+    auth_api.signin_purge_loop_step(state)
+    purged = log.entries(event="audit_purged")
+    assert len(purged) == 1 and purged[0]["files"] == ["2020-01.jsonl"] and purged[0]["actor"] == "system"
+    auth_api.signin_purge_loop_step(state)  # nothing left to delete: no new entry
+    assert len(log.entries(event="audit_purged")) == 1
 
 
 def test_command_line_creates_and_resets_an_administrator(data_dir, capsys):

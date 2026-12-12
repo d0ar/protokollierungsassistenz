@@ -49,7 +49,8 @@ class AuditLog:
                     continue
                 if entry.get("ts", 0) < since or (until is not None and entry.get("ts", 0) > until):
                     continue
-                if group and group not in (entry.get("group"), entry.get("from_group"), entry.get("to_group")):
+                if group and group not in (entry.get("group"), entry.get("from_group"), entry.get("to_group"),
+                                           *(entry.get("groups") or ())):
                     continue
                 if actor and entry.get("actor") != actor and entry.get("account") != actor:
                     continue

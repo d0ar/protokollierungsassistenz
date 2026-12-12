@@ -36,4 +36,4 @@ verwenden diese Begriffe.
 | **Administrator** | Rolle, die Konten, Gruppen und Mitgliedschaften verwaltet und alle Sitzungen sieht. Gegenstück: **Nutzer**. | Admin (im UI) |
 | **Anmeldung** | Technische Login-Session eines Kontos auf einem Gerät (Cookie, serverseitig gespeichert, einzeln beendbar). | Sitzung, Session |
 | **Einmalpasswort** | Vom Administrator erzeugtes Passwort für die erste Anmeldung oder nach dem Zurücksetzen; muss sofort ersetzt werden. | Startpasswort |
-| **Änderungsprotokoll** | Liste der Sicherheitsereignisse (Anmeldungen, Konten, Gruppen, Löschungen, Zugriffe von Administratoren auf fremde Gruppen); nur für Administratoren, 12 Monate. | Audit-Log (im UI), Logbuch |
+| **Änderungsprotokoll** | Liste der Sicherheitsereignisse (Anmeldungen, Konten, Gruppen, Löschungen auch durch Fristablauf, Zugriffe von Administratoren auf fremde Gruppen); nur für Administratoren, 12 Monate. | Audit-Log (im UI), Logbuch |

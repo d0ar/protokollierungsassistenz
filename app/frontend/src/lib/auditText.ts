@@ -18,6 +18,7 @@ export const EVENT_LABELS: Record<string, string> = {
   account_created: 'Konto angelegt',
   account_updated: 'Konto geändert',
   account_reset: 'Passwort zurückgesetzt',
+  account_deleted: 'Konto gelöscht',
   group_created: 'Gruppe angelegt',
   group_renamed: 'Gruppe umbenannt',
   group_retention_changed: 'Aufbewahrung geändert',
@@ -27,9 +28,13 @@ export const EVENT_LABELS: Record<string, string> = {
   session_created: 'Sitzung angelegt',
   session_deleted: 'Sitzung gelöscht',
   session_moved: 'Sitzung verschoben',
+  session_expired: 'Sitzung nach Ablauf der Frist gelöscht',
   sessions_migrated: 'Sitzungen übernommen',
   settings_migrated: 'Einstellungen übernommen',
-  admin_session_access: 'Administrator öffnet Sitzung einer fremden Gruppe',
+  admin_session_access: 'Administrator greift auf Sitzung einer fremden Gruppe zu',
+  admin_group_access: 'Administrator greift auf Einstellungen einer fremden Gruppe zu',
+  admin_session_list: 'Administrator sieht Sitzungsliste fremder Gruppen',
+  audit_purged: 'Alte Einträge des Änderungsprotokolls gelöscht',
   speaker_profile_created: 'Sprecherprofil angelegt',
   speaker_profile_deleted: 'Sprecherprofil gelöscht',
   speaker_profile_merged: 'Sprecherprofile zusammengeführt',
@@ -43,7 +48,34 @@ export const EVENT_LABELS: Record<string, string> = {
 export const eventLabel = (event: string) => EVENT_LABELS[event] ?? event;
 
 /** Security events that deserve attention in the list. */
-export const WARNING_EVENTS = new Set(['login_failed', 'login_throttled', 'admin_session_access', 'group_deleted', 'account_reset']);
+export const WARNING_EVENTS = new Set([
+  'login_failed',
+  'login_throttled',
+  'admin_session_access',
+  'admin_group_access',
+  'group_deleted',
+  'account_reset',
+]);
+
+/** First request of an administrator's access, if it was not simply opening the session or group. */
+function accessPath(path: string | null): string | null {
+  if (!path) return null;
+  if (/^\/api\/sessions\/[^/]+$/.test(path)) return null;
+  const part = /^\/api\/(?:sessions|groups)\/[^/]+\/([^/]+)/.exec(path)?.[1];
+  const labels: Record<string, string> = {
+    audio: 'Ton',
+    transcript: 'Transkript',
+    export: 'Export',
+    summaries: 'Zusammenfassungen',
+    state: 'Arbeitsstand',
+    invitation: 'Einladung',
+    events: 'Fortschritt',
+    settings: 'Einstellungen',
+    'speaker-profiles': 'Sprecherprofile',
+    speakers: 'Sprecher',
+  };
+  return part ? `zuerst: ${labels[part] ?? part}` : `zuerst: ${path}`;
+}
 
 const FIELD_LABELS: Record<string, string> = {
   prompt_top: 'Prompt pro TOP',
@@ -105,6 +137,25 @@ export function describeDetails(e: AuditEntry, names: Names): string {
       parts.push(`„${String(e.title ?? e.session)}“`, `${from ? (names.groups[from] ?? from) : '?'} → ${String(e.to_group_name ?? e.to_group)}`);
       break;
     }
+    case 'admin_session_access':
+    case 'admin_group_access':
+      if (str(e.title)) parts.push(`„${String(e.title)}“`);
+      parts.push(group ? `Gruppe „${group}“` : '', accessPath(str(e.path)) ?? '');
+      break;
+    case 'admin_session_list': {
+      const listed = Array.isArray(e.group_names) ? (e.group_names as string[]) : [];
+      parts.push(listed.map((n) => `„${n}“`).join(', '), `${String(e.sessions ?? 0)} Sitzung(en)`);
+      break;
+    }
+    case 'session_expired':
+      parts.push(`„${String(e.title ?? e.session)}“`, group ? `Gruppe „${group}“` : '', `Frist ${String(e.retention_days)} Tage`);
+      break;
+    case 'account_deleted':
+      parts.push(who ?? '');
+      break;
+    case 'audit_purged':
+      parts.push(Array.isArray(e.files) ? (e.files as string[]).map((f) => f.replace('.jsonl', '')).join(', ') : '');
+      break;
     case 'sessions_migrated':
       parts.push(`${String(e.sessions)} Sitzung(en) nach „${group ?? 'Allgemein'}“`);
       break;
