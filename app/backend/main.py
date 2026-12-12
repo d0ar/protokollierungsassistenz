@@ -32,7 +32,7 @@ import exports
 from audit import AuditLog
 from auth import AccountStore, SignInStore
 from auth import COOKIE_NAME, ROLE_ADMIN
-from auth_api import AuthMiddleware, audit, request_client, resolve_signin, signin_purge_loop_step
+from auth_api import AuthMiddleware, NoStoreMiddleware, audit, request_client, resolve_signin, signin_purge_loop_step
 from auth_api import router as auth_router
 from extract_tops import extract_tops_from_pdf
 from autoassign import ContextTooSmall, auto_assign
@@ -438,6 +438,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(NoStoreMiddleware)  # outermost: also covers 401/403 and CORS answers
 
 
 app.include_router(auth_router)

@@ -203,7 +203,8 @@ Deshalb gilt:
 - Geheimnisse (`HF_TOKEN`, `LLM_API_KEY`) liegen nur in der Secrets-Datei des Servers, nicht im Repository und nicht
   im Image.
 - Server-Logs (`docker compose logs`) enthalten Sitzungs-IDs und Dateinamen von Ton und Einladung (die
-  Personennamen enthalten können), aber keine Transkript- oder Protokolltexte; sie werden nach `[30 Tagen]` gelöscht.
+  Personennamen enthalten können), aber keine Transkript- oder Protokolltexte; sie sind in der Größe begrenzt
+  (Löschkonzept D12).
 
 ## 8. Technische Umsetzung
 

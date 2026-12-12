@@ -1,6 +1,6 @@
 # IT-Sicherheitskonzept mit technischen und organisatorischen Maßnahmen
 
-Stand: 2026-12-12 · Entwurf auf Grundlage der Anwendung bis Anforderung 34
+Stand: 2026-12-12 · Entwurf auf Grundlage der Anwendung bis Anforderung 35
 
 Das Konzept beschreibt den Aufbau der Protokollierungsassistenz, den Schutzbedarf und die Maßnahmen nach Art. 32
 DSGVO. Es ist an die Vorgehensweise des BSI IT-Grundschutzes (Standard 200-2) angelehnt, ersetzt aber keine
@@ -46,9 +46,10 @@ Zugehörige Unterlagen: [Berechtigungskonzept](berechtigungskonzept.md),
 | Reverse-Proxy | Frontend, Port 3000 | http im Servernetz `[oder https]` | alles |
 | Frontend | Backend, Port 8010 | http, nur im Docker-Netz, Port nicht veröffentlicht | alles |
 | Backend | LLM-Endpunkt | wie in `LLM_BASE_URL` angegeben (http oder https) | Texte, siehe DSFA 2.4 |
-| Image-Bau (einmalig, nicht im Betrieb) | Hugging Face | https | Download der Modelle mit `HF_TOKEN` |
+| Image-Bau (einmalig, nicht im Betrieb) | Hugging Face, NLTK-Daten (GitHub) | https | Download der Modelle mit `HF_TOKEN` und der Daten des Satzteilers |
 
-Im Betrieb braucht der Anwendungsserver keine Verbindung ins Internet.
+Im Betrieb braucht der Anwendungsserver keine Verbindung ins Internet. Geprüft am 2026-12-12: Transkription mit
+Alignment und Sprechererkennung in einem Container ohne jedes Netz (`--network none`).
 
 ## 2. Schutzbedarfsfeststellung
 
@@ -106,15 +107,15 @@ eintragen), **offen** (Änderung an der Anwendung empfohlen).
 | N4 | Betrieb nur im internen Netz bzw. über VPN, nie direkt aus dem Internet erreichbar | Betreiber |
 | N5 | Verbindung zum LLM-Endpunkt per https oder in einem abgeschotteten Servernetz; API-Schlüssel; der Endpunkt speichert oder protokolliert keine Anfrageinhalte | Betreiber |
 | N6 | Ausgehende Verbindungen des Anwendungsservers ins Internet sperren (nur Registry, LLM-Endpunkt und Update-Quellen erlaubt) | Betreiber |
-| N7 | Hugging-Face-Bibliotheken im Betrieb fest auf offline stellen (`HF_HUB_OFFLINE=1`), damit keine Anfragen an Hugging Face entstehen, auch wenn N6 fehlt | offen |
+| N7 | Keine Anfragen ins Internet im Betrieb, auch wenn N6 fehlt: `HF_HUB_OFFLINE=1` und `TRANSFORMERS_OFFLINE=1` im Image und in Compose; die Daten des NLTK-Satzteilers, die WhisperX sonst bei der ersten Transkription nach jedem Start von GitHub lädt, liegen im Image. Ein anderes `WHISPER_MODEL` ohne neues Image braucht `HF_HUB_OFFLINE=0`. | umgesetzt |
 
 ### 4.3 Speicherung
 
 | Nr. | Maßnahme | Stand |
 |---|---|---|
 | S1 | `./data` und alle Backups auf verschlüsselten Datenträgern (LUKS, BitLocker); die Anwendung selbst verschlüsselt nicht (ADR-0010) | Betreiber |
-| S2 | API-Antworten mit Inhalten (Ton, Transkript, Exporte) mit `Cache-Control: no-store` ausliefern, damit nichts im Browser-Cache der Arbeitsplätze bleibt. Bisher setzt die Anwendung dafür keinen Header. | offen |
-| S3 | Container-Logs begrenzen (z. B. `json-file` mit `max-size`/`max-file` oder zentrales Log-System mit Frist); bisher in `docker-compose.yml` nicht begrenzt | offen / Betreiber |
+| S2 | Alle Antworten unter `/api/` (Ton, Transkript, Exporte, auch Fehlerantworten) mit `Cache-Control: no-store`, damit nichts im Browser-Cache der Arbeitsplätze bleibt; der Ereignisstrom behält `no-cache` | umgesetzt |
+| S3 | Container-Logs begrenzt: `json-file` mit `LOG_MAX_SIZE` (10 MB) und `LOG_MAX_FILE` (3) je Container in beiden Compose-Dateien. Die Grenze ist eine Größe, keine Frist; wer eine Frist braucht, leitet die Logs an ein zentrales Log-System mit Frist weiter. | umgesetzt / Betreiber (zentrales Log) |
 | S4 | Automatische Löschung nach Frist; Exporte nur temporär auf dem Server (Löschkonzept) | umgesetzt |
 | S5 | Geheimnisse (`LLM_API_KEY`, `HF_TOKEN`) nur in der Secrets-Datei des Servers mit Rechten `600`; `HF_TOKEN` nur beim Bau des Images, nie im Image | umgesetzt / Betreiber |
 
@@ -144,7 +145,7 @@ eintragen), **offen** (Änderung an der Anwendung empfohlen).
 |---|---|---|
 | B1 | Sicherheitsupdates für Betriebssystem, Docker, NVIDIA-Treiber `[monatlich]`; neue Images der Anwendung über das Release-Verfahren (README) | Betreiber |
 | B2 | Der Backend-Container (mit allen Daten) läuft als unprivilegierter Nutzer (`PUID`/`PGID`); das Branding ist nur lesend eingebunden. Der Frontend-Container ist das Standard-nginx-Image (Master-Prozess als root, keine Daten). | umgesetzt |
-| B3 | Sicherheits-Header im nginx: `Content-Security-Policy` (nur eigene Quellen), `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY` bzw. `frame-ancestors 'none'`; `Strict-Transport-Security` am Proxy. Bisher setzt die Anwendung keinen davon. | offen |
+| B3 | Sicherheits-Header im nginx (`app/frontend/security-headers.conf`) für alle Antworten: `Content-Security-Policy` nur mit eigenen Quellen und ohne Inline-Skripte oder -Styles (Schriften des Corporate Designs über die FontFace-API), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` und `frame-ancestors 'none'`, `Referrer-Policy: same-origin`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy` (Mikrofon und Bildschirmfreigabe nur für die eigene Seite), `server_tokens off`. `Strict-Transport-Security` setzt der Reverse-Proxy. | umgesetzt / Betreiber (HSTS) |
 | B4 | Weitere Härtung der Container prüfen: `no-new-privileges`, `cap_drop: ALL` für das Frontend, Dateisystem nur lesend, wo möglich | offen (prüfen) |
 | B5 | Abhängigkeiten fest versioniert (`uv.lock`, `package-lock.json`, `constraints.txt`); Images vor dem Release auf bekannte Schwachstellen prüfen (z. B. Trivy) | umgesetzt / Betreiber (Prüfung) |
 | B6 | Hochgeladene Dateien (Ton, PDF) werden nur im Backend-Container verarbeitet (ffmpeg, PDF-Bibliothek); Größe begrenzt (2 GB) | umgesetzt |
@@ -165,16 +166,12 @@ eintragen), **offen** (Änderung an der Anwendung empfohlen).
 
 ## 5. Offene Maßnahmen in der Anwendung
 
-Diese Punkte lassen sich mit kleinen Änderungen an der Anwendung umsetzen und sollten vor dem produktiven Einsatz
-erledigt sein:
+S2, B3, S3 und N7 sind mit Anforderung 35 umgesetzt und auf dem Testhost im Browser geprüft (keine Verletzung der
+Content-Security-Policy in den Hauptansichten, Live-Aufnahme mit Computer-Ton, Wiedergabe, Downloads). Offen:
 
 | Nr. | Änderung | Aufwand |
 |---|---|---|
-| S2 | `Cache-Control: no-store` für alle `/api/`-Antworten (außer dem Ereignisstrom, der schon `no-cache` setzt) | klein |
-| B3 | Sicherheits-Header in `app/frontend/nginx.conf` | klein; CSP mit der Oberfläche testen |
-| S3 | Log-Begrenzung in `docker-compose.yml` und `deploy/docker-compose.yml` | klein |
-| N7 | `HF_HUB_OFFLINE=1` im Backend-Container | klein; prüfen, dass alle Modelle im Image liegen |
-| B4 | Container-Härtung | mittel; je Option testen |
+| B4 | Container-Härtung (`no-new-privileges`, `cap_drop`, Dateisystem nur lesend) | mittel; je Option testen |
 
 ## 6. Restrisiken
 

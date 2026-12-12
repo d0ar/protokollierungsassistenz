@@ -1,6 +1,6 @@
 # Datenschutz-Folgenabschätzung (Art. 35 DSGVO)
 
-Stand: 2026-12-12 · Entwurf auf Grundlage der Anwendung bis Anforderung 34
+Stand: 2026-12-12 · Entwurf auf Grundlage der Anwendung bis Anforderung 35
 
 Dieser Entwurf beschreibt das Verfahren so, wie die Software es umsetzt, und bewertet die Risiken. Rechtsgrundlagen,
 Einsatzentscheidungen und die abschließende Bewertung trifft der Verantwortliche; Felder in `[eckigen Klammern]`
@@ -99,8 +99,9 @@ Reverse-Proxy der IT ──► Frontend-Container (nginx, Port 3000, nur für de
                                                `[eigener Server / Dienstleister, Standort]`
 ```
 
-- **Spracherkennung und Sprechererkennung laufen vollständig auf dem eigenen Server.** Die Modelle sind im Image
-  enthalten; zur Laufzeit wird kein Ton an Dritte übertragen.
+- **Spracherkennung und Sprechererkennung laufen vollständig auf dem eigenen Server.** Die Modelle und Sprachdaten
+  sind im Image enthalten, die Bibliotheken sind auf offline gestellt; zur Laufzeit geht nichts an Dritte (geprüft mit
+  einer Transkription ohne Netz).
 - **An den LLM-Endpunkt** gehen Texte: der Text der Einladung (Tagesordnung auslesen), Sätze des Transkripts mit
   Sprechernamen (Zuordnungsvorschlag, Zusammenfassung), Titel der Tagesordnungspunkte und die Prompts. Kein Ton,
   keine Stimm-Fingerabdrücke, keine Konten.

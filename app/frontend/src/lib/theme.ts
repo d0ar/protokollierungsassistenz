@@ -96,29 +96,31 @@ export function themeVariables(theme: Theme): Record<string, string> {
   return vars;
 }
 
-function fontFaces(theme: Theme): string {
-  const rules: string[] = [];
+/**
+ * Fonts of the design as FontFace objects instead of an inserted <style> element, so the
+ * Content-Security-Policy can forbid inline styles (IT-Sicherheitskonzept B3).
+ */
+export function loadFonts(theme: Theme, fonts: Pick<FontFaceSet, 'add'> | undefined = document.fonts): number {
+  if (!fonts || typeof FontFace === 'undefined') return 0;
+  let added = 0;
   for (const font of [theme.fonts?.heading, theme.fonts?.body]) {
     for (const file of font?.files ?? []) {
-      rules.push(
-        `@font-face{font-family:"${font!.family}";src:url("${resolveAsset(file.src)}") format("woff2");` +
-          `font-weight:${file.weight ?? 400};font-style:${file.style ?? 'normal'};font-display:swap}`,
-      );
+      const face = new FontFace(font!.family, `url("${resolveAsset(file.src)}") format("woff2")`, {
+        weight: String(file.weight ?? 400),
+        style: file.style ?? 'normal',
+        display: 'swap',
+      });
+      fonts.add(face);
+      added += 1;
     }
   }
-  return rules.join('\n');
+  return added;
 }
 
 export function applyTheme(theme: Theme): void {
   const root = document.documentElement;
   for (const [name, value] of Object.entries(themeVariables(theme))) root.style.setProperty(name, value);
-  const css = fontFaces(theme);
-  if (css) {
-    const style = document.createElement('style');
-    style.dataset.theme = 'fonts';
-    style.textContent = css;
-    document.head.appendChild(style);
-  }
+  loadFonts(theme);
   document.title = theme.app_name;
   if (theme.favicon) {
     let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');

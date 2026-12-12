@@ -136,3 +136,22 @@ def test_retention_purges_old_sessions(client, audio_bytes, data_dir):
     meta = store.get(sid)
     removed = store.purge_expired(7 * 86400, now=meta["updated_at"] + 8 * 86400)
     assert removed == [sid]
+
+
+def test_api_answers_are_not_cached_in_the_browser(client, audio_bytes):
+    """IT-Sicherheitskonzept S2: audio, transcripts and exports must not stay in the browser cache."""
+    from conftest import new_client
+
+    sid = create_session(client, audio_bytes)["id"]
+    wait_transcribed(client, sid)
+    for path in ("/api/sessions", f"/api/sessions/{sid}", f"/api/sessions/{sid}/audio",
+                 f"/api/sessions/{sid}/transcript", f"/api/sessions/{sid}/export/protocol.md"):
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-store", path
+    ranged = client.get(f"/api/sessions/{sid}/audio", headers={"Range": "bytes=0-9"})
+    assert ranged.status_code == 206 and ranged.headers["cache-control"] == "no-store"
+    assert new_client().get("/api/sessions").headers["cache-control"] == "no-store"  # 401
+    # the event stream keeps its own header; outside /api/ nothing is added
+    events = client.get(f"/api/sessions/{sid}/events", params={"close_when_idle": "true"})
+    assert events.headers["cache-control"] == "no-cache, no-transform"
+    assert "cache-control" not in client.get("/health").headers

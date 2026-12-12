@@ -179,6 +179,31 @@ class AuthMiddleware:
         await send({"type": "http.response.body", "body": body})
 
 
+class NoStoreMiddleware:
+    """
+    Answers under /api/ must not stay in the browser cache of a workstation (audio,
+    transcripts, exports; IT-Sicherheitskonzept S2): "Cache-Control: no-store" unless
+    the endpoint sets its own (the event stream sends "no-cache, no-transform").
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
+            return await self.app(scope, receive, send)
+
+        async def send_no_store(message):
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                if not any(name.lower() == b"cache-control" for name, _ in headers):
+                    headers.append((b"cache-control", b"no-store"))
+                    message = {**message, "headers": headers}
+            await send(message)
+
+        return await self.app(scope, receive, send_no_store)
+
+
 # ----- sign-in endpoints -----
 
 

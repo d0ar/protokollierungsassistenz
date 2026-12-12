@@ -524,3 +524,38 @@ Backend (`main.py`, `auth_api.py`, `audit.py`, `sessions.py`), Frontend nur Text
 |---|---|
 | pytest | 138 bestanden, davon 3 neu und 2 erweitert (direkter Ton-Abruf, Job, Einstellungen und Sprecherprofile fremder Gruppen je einmal pro Anmeldung, neue Anmeldung erneut; Sitzungsliste einmal und über den Gruppenfilter auffindbar; Kontolöschung; Ablauf der Frist mit Akteur „system“; Löschen alter Monate). Lokal ohne ffmpeg: die 2 Export-Tests, die ffmpeg brauchen, nicht gelaufen. |
 | Vitest | 108/108, davon 1 neu (Texte der neuen Ereignisse) |
+
+## Erweiterung (2026-12-12): Anforderung 35
+
+Anlass: offene Maßnahmen aus dem [IT-Sicherheitskonzept](datenschutz/it-sicherheitskonzept.md), Abschnitt 5.
+
+### 35. Sicherheits-Header, kein Browser-Cache, begrenzte Logs, offline im Betrieb
+- **S2:** Alle Antworten unter `/api/` tragen `Cache-Control: no-store` (auch 401/403), damit Ton, Transkripte und
+  Exporte nicht im Browser-Cache der Arbeitsplätze bleiben. Der Ereignisstrom behält `no-cache, no-transform`.
+- **B3:** Der nginx des Frontends setzt für alle Antworten eine strenge `Content-Security-Policy` (nur eigene
+  Quellen, keine Inline-Skripte oder -Styles, kein Einbetten in fremde Seiten), `X-Content-Type-Options`,
+  `X-Frame-Options`, `Referrer-Policy`, `Cross-Origin-Opener-Policy` und `Permissions-Policy` (Mikrofon und
+  Bildschirmfreigabe nur für die eigene Seite); `server_tokens off`. Damit die CSP ohne `'unsafe-inline'` auskommt,
+  lädt das Corporate Design seine Schriften über die FontFace-API statt über ein eingefügtes `<style>`.
+  HSTS bleibt Sache des Reverse-Proxys (README).
+- **S3:** Container-Logs sind begrenzt (`LOG_MAX_SIZE`, Standard 10 MB, `LOG_MAX_FILE`, Standard 3), in
+  `docker-compose.yml` und im Startpaket (`deploy/`).
+- **N7:** Im Betrieb keine Anfragen ins Internet: `HF_HUB_OFFLINE=1`/`TRANSFORMERS_OFFLINE=1` im Image und in
+  Compose (`HF_HUB_OFFLINE=0` nur, um ohne neues Image ein anderes Whisper-Modell zu laden). Dabei aufgefallen:
+  WhisperX lud die Daten des NLTK-Satzteilers (`punkt_tab`) bei der ersten Transkription nach jedem Start von
+  GitHub; ohne Internetzugang wäre die Transkription gescheitert. Die Daten liegen jetzt im Image.
+
+### Stand der Umsetzung 35 (2026-12-12)
+
+Backend (`auth_api.NoStoreMiddleware`, Dockerfiles), Frontend (`security-headers.conf`, `nginx.conf`, `lib/theme.ts`),
+Compose-Dateien, README, `deploy/env.example`.
+
+| Nachweis | |
+|---|---|
+| pytest | 142 bestanden im Backend-Image auf dem Testhost (mit ffmpeg), davon 1 neu (`no-store` für Liste, Sitzung, Ton auch mit `Range`, Transkript, Export, 401; Ereignisstrom und `/health` unverändert) |
+| Vitest | 110/110, davon 2 neu (Schriften als FontFace ohne `<style>`, Browser ohne FontFace) |
+| nginx | `nginx -t` mit der Vorlage; Header über den https-Testproxy auf Seite, Skript, `/branding/`, API (200 und 401) und `/health` geprüft |
+| Browser-Test `feature_35.py` (Chromium, Testhost) | Startseite mit Corporate Design (PT Sans und Roboto Slab per FontFace geladen, kein `<style>`), Zuordnungsseite, Sprecher-Fenster, Einstellungen, Wiedergabe und Springen im Ton, Protokollseite, Verwaltung mit Änderungsprotokoll: keine CSP-Verletzung, alle API-Antworten `no-store` |
+| Regression im Browser | `check_media_31.py` (Ton 206, Download, Ereignisstrom) und `features_32.py` (Live-Aufnahme mit Computer-Ton: 10/11, 12/14, 6/6 Wörter wie bei Anforderung 32) bestanden |
+| Offline | Transkription mit Alignment und Sprechererkennung im Backend-Image mit `--network none` (60 s, 13 Sätze); vorher scheiterte das Laden des Satzteilers ohne Netz |
+| Betrieb auf dem Testhost | Log-Begrenzung (`json-file`, 10m × 3) und `HF_HUB_OFFLINE=1` in beiden laufenden Containern; Einträge aus Anforderung 34 (Zugriff, Sitzungsliste, Gruppeneinstellungen) im echten Änderungsprotokoll |

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { DEFAULT_THEME, mergeTheme, resolveAsset, themeVariables } from './theme';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_THEME, loadFonts, mergeTheme, resolveAsset, themeVariables } from './theme';
 
 describe('corporate design (requirement 23)', () => {
   it('keeps the standard design without theme.json', () => {
@@ -30,5 +30,37 @@ describe('corporate design (requirement 23)', () => {
     expect(resolveAsset('logo.png')).toBe('/branding/logo.png');
     expect(resolveAsset('./fonts/a.woff2')).toBe('/branding/fonts/a.woff2');
     expect(resolveAsset('/logos/logo_bmftr_de.png')).toBe('/logos/logo_bmftr_de.png');
+  });
+
+  describe('fonts', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('are added as FontFace objects, not as an inline <style> (CSP)', () => {
+      const created: { family: string; source: string; descriptors: FontFaceDescriptors }[] = [];
+      vi.stubGlobal(
+        'FontFace',
+        class {
+          constructor(family: string, source: string, descriptors: FontFaceDescriptors) {
+            created.push({ family, source, descriptors });
+          }
+        },
+      );
+      const add = vi.fn();
+      const theme = mergeTheme({
+        fonts: { heading: { family: 'Roboto Slab', files: [{ src: 'fonts/rs.woff2', weight: 700 }] }, body: { family: 'PT Sans' } },
+      });
+      expect(loadFonts(theme, { add })).toBe(1);
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(created).toEqual([
+        { family: 'Roboto Slab', source: 'url("/branding/fonts/rs.woff2") format("woff2")', descriptors: { weight: '700', style: 'normal', display: 'swap' } },
+      ]);
+      expect(document.querySelector('style')).toBeNull();
+    });
+
+    it('are skipped where the browser has no FontFace', () => {
+      vi.stubGlobal('FontFace', undefined);
+      const theme = mergeTheme({ fonts: { body: { family: 'PT Sans', files: [{ src: 'a.woff2' }] } } });
+      expect(loadFonts(theme, { add: vi.fn() })).toBe(0);
+    });
   });
 });

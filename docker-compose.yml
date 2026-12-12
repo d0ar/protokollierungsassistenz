@@ -12,6 +12,14 @@
 
 name: protokollierungsassistenz
 
+# Container logs (session IDs, file names, errors) are limited in size so they do not
+# pile up without a deadline (IT-Sicherheitskonzept S3): LOG_MAX_SIZE per file, LOG_MAX_FILE files.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+
 services:
   frontend:
     image: ${FRONTEND_IMAGE:-protokollierungsassistenz/frontend:local}
@@ -25,6 +33,7 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+    logging: *logging
 
   backend:
     image: ${BACKEND_IMAGE:-protokollierungsassistenz/backend:cpu}
@@ -44,6 +53,10 @@ services:
       - WHISPER_DEVICE=${WHISPER_DEVICE:-cpu}
       - WHISPER_BATCH_SIZE=${WHISPER_BATCH_SIZE:-16}
       - WHISPER_LANGUAGE=${WHISPER_LANGUAGE:-de}
+      # no requests to Hugging Face at runtime, all models are in the image (IT-Sicherheitskonzept N7);
+      # set HF_HUB_OFFLINE=0 only to change WHISPER_MODEL without rebuilding the image
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-1}
+      - TRANSFORMERS_OFFLINE=${HF_HUB_OFFLINE:-1}
       - WHISPER_IDLE_UNLOAD_SECONDS=${WHISPER_IDLE_UNLOAD_SECONDS:-300}
       - LLM_BASE_URL=${LLM_BASE_URL:-}
       - LLM_MODEL=${LLM_MODEL:-}
@@ -75,6 +88,7 @@ services:
     # but give the server time to finish in-flight requests.
     stop_grace_period: 30s
     restart: unless-stopped
+    logging: *logging
 
 secrets:
   hf_token:

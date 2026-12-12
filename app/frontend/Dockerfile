@@ -23,6 +23,7 @@ COPY --from=builder /app/dist /usr/share/nginx/html
 
 # Copy nginx config as template (envsubst substitutes ${NGINX_RESOLVER} at container startup)
 COPY nginx.conf /etc/nginx/templates/default.conf.template
+COPY security-headers.conf /etc/nginx/security-headers.conf
 
 # Default DNS resolver: Docker's embedded DNS (works for Docker Compose / standalone Docker)
 # Override via env var for other environments (e.g. Kubernetes sets kube-dns)

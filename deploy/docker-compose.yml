@@ -8,6 +8,14 @@
 
 name: protokollierungsassistenz
 
+# Container-Logs (Sitzungs-IDs, Dateinamen, Fehler) sind in der Größe begrenzt, damit sie nicht
+# unbegrenzt liegen bleiben (IT-Sicherheitskonzept S3): LOG_MAX_SIZE je Datei, LOG_MAX_FILE Dateien.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+
 services:
   frontend:
     image: ${REGISTRY:?REGISTRY fehlt in .env}/protokollierungsassistenz-frontend:${VERSION:?VERSION fehlt in .env}
@@ -20,6 +28,7 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+    logging: *logging
 
   backend:
     image: ${REGISTRY}/protokollierungsassistenz-backend:gpu-${VERSION}
@@ -35,6 +44,10 @@ services:
       - WHISPER_MODEL=${WHISPER_MODEL:-large-v3-turbo}
       - WHISPER_BATCH_SIZE=${WHISPER_BATCH_SIZE:-16}
       - WHISPER_LANGUAGE=${WHISPER_LANGUAGE:-de}
+      # keine Anfragen an Hugging Face im Betrieb, alle Modelle liegen im Image (IT-Sicherheitskonzept N7);
+      # HF_HUB_OFFLINE=0 nur, um WHISPER_MODEL ohne neues Image zu wechseln
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-1}
+      - TRANSFORMERS_OFFLINE=${HF_HUB_OFFLINE:-1}
       - WHISPER_IDLE_UNLOAD_SECONDS=${WHISPER_IDLE_UNLOAD_SECONDS:-300}
       - LLM_BASE_URL=${LLM_BASE_URL:-}
       - LLM_MODEL=${LLM_MODEL:-}
@@ -70,3 +83,4 @@ services:
     # eine laufende Transkription wird nach dem Neustart fortgesetzt
     stop_grace_period: 30s
     restart: unless-stopped
+    logging: *logging

@@ -323,6 +323,11 @@ Läuft der Proxy auf demselben Rechner, ist das die Gateway-Adresse des Docker-N
 Firewall nur für den Proxy erreichbar sein. Zur Fehlersuche gibt `docker-compose.debug.yml` das Backend auf
 `127.0.0.1:8010` frei.
 
+Der Proxy sollte zusätzlich `Strict-Transport-Security` setzen. Die übrigen Sicherheits-Header (Content-Security-Policy
+u. a.) setzt das Frontend selbst (`app/frontend/security-headers.conf`), API-Antworten werden nicht im Browser
+zwischengespeichert, die Container-Logs sind begrenzt (`LOG_MAX_SIZE`, `LOG_MAX_FILE`), und das Backend fragt im
+Betrieb nicht bei Hugging Face an (`HF_HUB_OFFLINE`).
+
 ---
 
 ## Auf anderen Rechnern betreiben / Release
@@ -607,7 +612,7 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml build    # GPU (C
 | Variable             | Description                                         | Default                     |
 | -------------------- | --------------------------------------------------- | --------------------------- |
 | `HF_TOKEN`           | HuggingFace token (build only, BuildKit secret)     | -                           |
-| `WHISPER_MODEL`      | Whisper model (baked into the image at build time)  | `large-v3-turbo`            |
+| `WHISPER_MODEL`      | Whisper model (baked into the image at build time; another one needs `HF_HUB_OFFLINE=0`) | `large-v3-turbo`            |
 | `WHISPER_DEVICE`     | Device for inference (`cuda`, `cpu`, `auto`)        | `auto`                      |
 | `WHISPER_BATCH_SIZE` | Batch size for transcription                        | `16`                        |
 | `WHISPER_LANGUAGE`   | Language code                                       | `de`                        |
@@ -689,6 +694,8 @@ other groups answer 404.
 | `PASSWORD_EXTRA_WORDS`   | Local words that are no password (district, towns), spaces/commas | - |
 | `PASSWORD_MAX_AGE_DAYS`  | Password expiry (0 = never)                      | `365`   |
 | `AUDIT_RETENTION_DAYS`   | Keep audit log entries this long                 | `365`   |
+| `LOG_MAX_SIZE` / `LOG_MAX_FILE` | Container logs: size per file, number of files (compose) | `10m` / `3` |
+| `HF_HUB_OFFLINE`         | `1`: no requests to Hugging Face at runtime (models are in the image); `0` only to change `WHISPER_MODEL` without a new image | `1` |
 
 ### Technology Stack
 

@@ -1,6 +1,6 @@
 # Löschkonzept
 
-Stand: 2026-12-12 · Entwurf auf Grundlage der Anwendung bis Anforderung 34
+Stand: 2026-12-12 · Entwurf auf Grundlage der Anwendung bis Anforderung 35
 
 Das Löschkonzept legt fest, welche Daten die Protokollierungsassistenz wie lange aufbewahrt, wodurch die Löschung
 ausgelöst wird, wer verantwortlich ist und wie die Löschung nachgewiesen wird (Art. 5 Abs. 1 lit. e, Art. 17
@@ -34,10 +34,10 @@ Zugehörige Unterlagen: [Berechtigungskonzept](berechtigungskonzept.md),
 | D9 | Anmeldungen (Gerät, IP, Zeiten) | `data/auth/signins.json` | Ablauf (Browser geschlossen bzw. 12 h ohne Nutzung; „Angemeldet bleiben“ höchstens 30 Tage), Abmelden, Beenden, Sperren, Passwortwechsel | automatisch, stündliche Bereinigung | `logout`, `signin_revoked` |
 | D10 | **Änderungsprotokoll** | `data/audit/JJJJ-MM.jsonl` | 12 Monate nach Ende des Monats (`AUDIT_RETENTION_DAYS` = 365) | automatisch, ganze Monatsdateien | `audit_purged` (Akteur „system“) |
 | D11 | Sitzungssperre (Gerät, Name) | nur im Arbeitsspeicher | 60 s ohne Herzschlag, Neustart | automatisch | – |
-| D12 | Container-Logs (Sitzungs-IDs, Dateinamen, Fehlermeldungen) | Docker bzw. zentrales Log-System | `[30 Tage]` | Log-Begrenzung einrichten (IT-Sicherheitskonzept S3) | Konfiguration |
+| D12 | Container-Logs (Sitzungs-IDs, Dateinamen, Fehlermeldungen) | Docker bzw. zentrales Log-System | nach Größe: je Container höchstens `LOG_MAX_FILE` × `LOG_MAX_SIZE` (3 × 10 MB), älteres wird überschrieben; im zentralen Log-System `[30 Tage]` | automatisch (IT-Sicherheitskonzept S3) | Konfiguration |
 | D13 | Backups von `./data` | `[Backup-System]` | Rotation `[14 Tage]` | automatisch durch das Backup-System | Backup-Protokoll |
 | D14 | Anfragen an den LLM-Endpunkt (Texte) | LLM-Server | dürfen dort nicht gespeichert werden; nur flüchtig im Arbeitsspeicher | Konfiguration des LLM-Servers (Request-Logging aus), vertraglich bei Dienstleistern | Bestätigung des Betreibers des Endpunkts |
-| D15 | Browserdaten am Arbeitsplatz | lokaler Speicher des Browsers | Darstellungsvorlieben und gewählte Gruppe, eine zufällige Browser-ID; keine Inhalte | entfällt (keine personenbezogenen Inhalte) | – |
+| D15 | Browserdaten am Arbeitsplatz | lokaler Speicher des Browsers | Darstellungsvorlieben und gewählte Gruppe, eine zufällige Browser-ID; keine Inhalte. API-Antworten (Ton, Transkripte) werden nicht zwischengespeichert (`no-store`). | entfällt (keine personenbezogenen Inhalte) | – |
 | D16 | Heruntergeladene Exporte beim Nutzer | Dienst-PC, Netzlaufwerk | nach Übernahme in das führende System | von Hand durch den Nutzer; Dienstanweisung | – |
 
 ### Begründung der Fristen
