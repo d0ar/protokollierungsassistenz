@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 export interface ToastMessage {
   text: string;
+  /** small icon before the text */
+  icon?: ReactNode;
   action?: { label: string; run: () => void };
   /** ms, default 10 s */
   duration?: number;
@@ -21,7 +23,10 @@ export function useToast() {
   }, []);
   const view = toast ? (
     <div role="status" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 bg-gray-900 text-white text-sm rounded-lg shadow-lg px-4 py-3">
-      <span>{toast.text}</span>
+      <span className="flex items-center gap-2">
+        {toast.icon}
+        {toast.text}
+      </span>
       {toast.action && (
         <button
           onClick={() => {

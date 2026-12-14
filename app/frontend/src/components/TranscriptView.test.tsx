@@ -63,7 +63,13 @@ describe('TranscriptView', () => {
         boundaryMarks={{ s1: { label: 'Beginn TOP 2', evidenced: false }, s0: { label: 'Beginn TOP 1', evidenced: true } }}
       />,
     );
-    expect(screen.getByText('🤖 Beginn TOP 1')).toBeTruthy();
-    expect(screen.getByText('⚠ Beginn TOP 2').className).toContain('bg-yellow-100');
+    // requirement 38: line icons instead of emoji
+    const sure = screen.getByText('Beginn TOP 1');
+    expect(sure.getAttribute('data-mark')).toBe('evidenced');
+    expect(sure.querySelector('svg')).toBeTruthy();
+    const unsure = screen.getByText('Beginn TOP 2');
+    expect(unsure.getAttribute('data-mark')).toBe('unevidenced');
+    expect(unsure.className).toContain('bg-yellow-100');
+    expect(document.body.textContent).not.toMatch(/🤖|⚠/);
   });
 });

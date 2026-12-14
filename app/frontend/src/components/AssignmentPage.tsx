@@ -18,6 +18,7 @@ import type { SpeakerOption } from './TranscriptEditTools';
 import type { ToastMessage } from './Toast';
 import TranscriptPanel, { type TranscriptPanelHandle } from './TranscriptPanel';
 import type { TranscriptMode } from './TranscriptView';
+import { SparklesIcon } from './Icons';
 
 interface AssignmentPageProps {
   session: Session;
@@ -335,10 +336,11 @@ export default function AssignmentPage(props: AssignmentPageProps) {
       <button
         onClick={startAuto}
         disabled={readOnly || autoRunning || state.tops.length === 0}
-        className="text-xs px-2 py-0.5 rounded border border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+        className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded border border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
         title="Sätze mit dem Sprachmodell automatisch den TOPs zuordnen"
       >
-        {autoRunning ? '🤖 läuft …' : '🤖 Automatisch zuordnen'}
+        <SparklesIcon className="w-3 h-3" />
+        {autoRunning ? 'läuft …' : 'Automatisch zuordnen'}
       </button>
       {session.has_invitation && (
         <button

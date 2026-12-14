@@ -35,6 +35,7 @@ import { applyPart, EMPTY_HISTORY, pickUndoable, pushEntry, redoStep, undoStep, 
 import { newId } from './lib/agenda';
 import { newerJob } from './lib/jobs';
 import type { Job, Sentence, Session, SettingsView, Top, WorkState } from './types';
+import { SparklesIcon } from './components/Icons';
 
 type View = 'assign' | 'protocol';
 
@@ -400,7 +401,7 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings: appSetting
     const r = applyAutoAssignment(latest, result, result.mode);
     recordState(() => r.state, 'Automatische Zuordnung');
     await markAutoAssignmentApplied(sessionId, result.job_id).catch(() => undefined);
-    toast({ text: `🤖 Automatisch zugeordnet: ${r.assigned} Sätze – bitte prüfen`, duration: 6000 });
+    toast({ text: `Automatisch zugeordnet: ${r.assigned} Sätze – bitte prüfen`, icon: <SparklesIcon />, duration: 6000 });
   }, [getState, readOnly, sentences, sessionId, recordState, toast]);
   const topsLoaded = (state?.tops.length ?? 0) > 0;
   useEffect(() => {

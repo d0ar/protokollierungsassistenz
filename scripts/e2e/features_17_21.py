@@ -51,7 +51,7 @@ with sync_playwright() as p:
       expect(banner).to_be_visible(timeout=300_000)
       step(f"automatic assignment applied after {time.time() - t0:.0f}s: {banner.inner_text()[:80]}")
       counter = a.get_by_text(re.compile(r"\d+ / \d+ Sätze zugeordnet")).inner_text()
-      marks = a.locator("text=/^(🤖|⚠) Beginn TOP/").count()
+      marks = a.locator("[data-mark]").count()
       step(f"{counter}; {marks} boundary marks visible in the transcript")
       a.screenshot(path=f"{OUT}/f1-auto-assigned.png")
 

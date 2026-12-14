@@ -617,3 +617,19 @@ Backend `exports.py` (`transcript_sections`, `transcript_docx`, gemeinsamer `_st
 | pytest | 146/146 im GPU-Image, davon 3 neu und 1 erweitert (Abschnitte in Aufnahmereihenfolge mit wiederholtem TOP und „(ohne TOP)“, Diktat ohne Überschrift, Word mit und ohne Zeitmarken, Endpunkt mit Dateiname und `timestamps=false`) |
 | Vitest | 2 neu (Link mit Zeitmarken voreingestellt; abgeschaltet, gemerkt, vorher gespeichert) |
 | Browser (Testhost, Chromium) | Sitzung mit Einladung, automatisch zugeordnet, auf der Protokollseite beide Varianten heruntergeladen: Titel, Datum, Logo, Seitenzahlen, TOP-Überschriften, „[0:04] SPEAKER_00: …“ bzw. ohne Zeitmarke |
+
+### 38. Symbol der automatischen Zuordnung
+- Statt des Roboterkopfs (🤖) zeigt ein schlichtes Funkel-Symbol (SVG in Schriftfarbe) „vom Sprachmodell erzeugt –
+  bitte prüfen“, an allen Stellen: Button „Automatisch zuordnen“ / „läuft …“, Hinweisbalken (läuft, nicht möglich,
+  zugeordnet), Marken mit Beleg im Transkript, Meldung „Automatisch zugeordnet: …“.
+- Die gelbe Marke ohne Beleg behält das Warndreieck, ebenfalls als SVG (auch im Hinweisbalken „… ohne Beleg“).
+
+### Stand der Umsetzung 38 (2026-12-14)
+
+Frontend `components/Icons.tsx` (`SparklesIcon`, `WarningIcon`); Marken tragen `data-mark="evidenced|unevidenced"`
+(Browser-Test `features_17_21.py` zählt sie darüber). Die Meldung (Toast) kann jetzt ein Symbol tragen.
+
+| Nachweis | |
+|---|---|
+| Vitest | Marken-Test umgestellt (Symbol statt Emoji, Art über `data-mark`, kein 🤖/⚠ mehr im Text) |
+| Browser (Testhost, Chromium) | Button, Balken „Automatisch zugeordnet“, zwei Marken und Meldung mit dem neuen Symbol, kein 🤖 mehr auf der Seite |

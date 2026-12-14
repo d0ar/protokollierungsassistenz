@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { AppliedAutoAssign, Job, Top } from '../types';
+import { SparklesIcon, WarningIcon } from './Icons';
 
 interface AutoAssignBannerProps {
   auto: AppliedAutoAssign | null | undefined;
@@ -18,14 +19,16 @@ export default function AutoAssignBanner({ auto, job, tops, readOnly, onJump, on
     return (
       <div className="px-3 py-2 text-xs bg-primary-50 border-b border-primary-200 text-primary-800 flex items-center gap-2" role="status">
         <span className="inline-block w-3 h-3 border-2 border-primary-600 border-t-transparent rounded-full animate-spin" />
-        🤖 Automatische Zuordnung läuft … {job.status === 'running' ? job.message : 'wartet auf das Sprachmodell'}
+        <SparklesIcon />
+        Automatische Zuordnung läuft … {job.status === 'running' ? job.message : 'wartet auf das Sprachmodell'}
       </div>
     );
   }
   if (job && job.status === 'failed') {
     return (
-      <div className="px-3 py-2 text-xs bg-red-50 border-b border-red-200 text-red-800">
-        🤖 Automatische Zuordnung nicht möglich: {job.error}
+      <div className="px-3 py-2 text-xs bg-red-50 border-b border-red-200 text-red-800 flex items-center gap-2">
+        <SparklesIcon />
+        Automatische Zuordnung nicht möglich: {job.error}
       </div>
     );
   }
@@ -44,14 +47,22 @@ export default function AutoAssignBanner({ auto, job, tops, readOnly, onJump, on
   };
   return (
     <div className="px-3 py-2 text-xs bg-indigo-50 border-b border-indigo-200 text-indigo-900 flex items-center gap-2 flex-wrap">
+      <SparklesIcon />
       <span>
-        🤖 Automatisch zugeordnet ({auto.assigned} Sätze{auto.mode === 'fill' ? ', nur ohne vorherige Zuordnung' : ''}) – bitte
+        Automatisch zugeordnet ({auto.assigned} Sätze{auto.mode === 'fill' ? ', nur ohne vorherige Zuordnung' : ''}) – bitte
         prüfen.
       </span>
       {marks.length > 0 && (
         <span className="flex items-center gap-1">
           <span>
-            {marks.length} Grenzen{unevidenced ? `, ${unevidenced} ohne Beleg ⚠` : ''}
+            {marks.length} Grenzen
+            {unevidenced ? (
+              <>
+                , {unevidenced} ohne Beleg <WarningIcon className="w-3 h-3 -mt-0.5 text-yellow-700" />
+              </>
+            ) : (
+              ''
+            )}
             {cursor >= 0 && marks[cursor] ? ` · ${cursor + 1}/${marks.length}: ${title(marks[cursor]!.top_id)}` : ''}
           </span>
           <button onClick={() => go(-1)} className="px-1 hover:text-indigo-600" aria-label="Vorherige Grenze">

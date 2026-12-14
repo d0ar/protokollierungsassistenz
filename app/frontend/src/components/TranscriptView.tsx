@@ -2,6 +2,7 @@ import { forwardRef, memo, useLayoutEffect, useMemo, useRef, type MouseEvent, ty
 import { segmentText, termRanges, type Range, type SearchMatch } from '../lib/highlight';
 import { displayName, formatTime, toParagraphs, topColor } from '../lib/transcript';
 import type { Sentence } from '../types';
+import { SparklesIcon, WarningIcon } from './Icons';
 
 export type TranscriptMode = 'paragraphs' | 'sentences';
 
@@ -328,6 +329,7 @@ const Row = memo(
             >
               {mark && (
                 <span
+                  data-mark={mark.evidenced ? 'evidenced' : 'unevidenced'}
                   className={`inline-block mr-1 px-1 text-[10px] rounded border align-middle ${
                     mark.evidenced ? 'bg-white border-primary-300 text-primary-700' : 'bg-yellow-100 border-yellow-400 text-yellow-800'
                   }`}
@@ -337,7 +339,8 @@ const Row = memo(
                       : 'Automatisch gesetzte Grenze ohne Beleg (keine TOP-Nummer, kein Titelwort in der Nähe) – bitte prüfen'
                   }
                 >
-                  {mark.evidenced ? '🤖' : '⚠'} {mark.label}
+                  {mark.evidenced ? <SparklesIcon className="w-2.5 h-2.5 -mt-px" /> : <WarningIcon className="w-2.5 h-2.5 -mt-px" />}{' '}
+                  {mark.label}
                 </span>
               )}
               {segments.map((seg, j) => (
