@@ -633,3 +633,23 @@ Frontend `components/Icons.tsx` (`SparklesIcon`, `WarningIcon`); Marken tragen `
 |---|---|
 | Vitest | Marken-Test umgestellt (Symbol statt Emoji, Art über `data-mark`, kein 🤖/⚠ mehr im Text) |
 | Browser (Testhost, Chromium) | Button, Balken „Automatisch zugeordnet“, zwei Marken und Meldung mit dem neuen Symbol, kein 🤖 mehr auf der Seite |
+
+### 39. Fortschritt beim Upload
+- Während des Uploads steht im Feld der Aufnahme ein Ladebalken mit „42 % · 180 von 430 MB · noch etwa 1 Minute“;
+  die Restzeit erscheint erst nach einigen Sekunden. Bei 100 % folgt eine Spirale mit „Wird auf dem Server
+  gespeichert …“, bis die Sitzung angelegt ist.
+- „Abbrechen“ stoppt den Upload; die gewählten Dateien bleiben ausgewählt, auf dem Server entsteht keine Sitzung.
+- Verlässt man die Seite während des Uploads, fragt der Browser nach.
+- Bricht die Verbindung ab: „Upload abgebrochen – Verbindung unterbrochen. Bitte erneut versuchen.“ Ein
+  fortsetzbarer Upload ist ausdrücklich nicht vorgesehen.
+
+### Stand der Umsetzung 39 (2026-12-14)
+
+Frontend: `createSession` lädt über `XMLHttpRequest` hoch (`fetch` meldet keinen Upload-Fortschritt), mit Abbruch
+über `AbortSignal` und erneutem Versuch nach abgelaufener Anmeldung wie bei den anderen Anfragen; Texte in
+`lib/upload.ts`, Anzeige in `StartPage`. Backend unverändert (die Sitzung entsteht erst nach vollständigem Empfang).
+
+| Nachweis | |
+|---|---|
+| Vitest | 118/118, davon 6 neu (Restzeit und MB-Angaben; Balken, dann Speichern auf dem Server, dann geöffnet; Nachfrage beim Verlassen; Abbrechen ohne Fehlermeldung mit erhaltener Datei; Verbindungsabbruch erklärt) |
+| Browser (Testhost, Chromium, Upload gedrosselt) | 7,2 MB mit 400 kB/s: „27 % · 2,0 von 7,2 MB · noch etwa 20 Sekunden“, Abbrechen → Liste unverändert (28 Sitzungen vorher und nachher); Aufnahme mit Einladung bei 60 kB/s: „Wird auf dem Server gespeichert …“, danach Transkription wie gewohnt |

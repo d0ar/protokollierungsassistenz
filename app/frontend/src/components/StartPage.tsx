@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { createRecording, createSession, deleteSession, listSessions, moveSession, type SessionStartOptions } from '../api';
+import {
+  createRecording,
+  createSession,
+  deleteSession,
+  listSessions,
+  moveSession,
+  UploadCancelled,
+  type SessionStartOptions,
+} from '../api';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { useAuth } from '../lib/auth';
 import { pickMime, recordingSupport } from '../lib/recorder';
 import { formatDuration } from '../lib/transcript';
+import { megabytes, remainingText, type UploadState } from '../lib/upload';
 import type { Group, Session, SettingsView } from '../types';
 
 interface StartPageProps {
@@ -34,6 +43,43 @@ function statusText(s: Session): { text: string; tone: 'ok' | 'busy' | 'error' }
   const summaries = s.active_jobs.filter((j) => j.kind === 'summarize').length;
   if (summaries) return { text: `${summaries} Zusammenfassung(en) in Arbeit`, tone: 'busy' };
   return { text: `${s.top_count} TOPs · ${s.sentence_count} Sätze`, tone: 'ok' };
+}
+
+function UploadStatus({ upload, onCancel }: { upload: UploadState; onCancel: () => void }) {
+  const done = upload.total > 0 && upload.loaded >= upload.total;
+  const percent = upload.total ? Math.floor((upload.loaded / upload.total) * 100) : 0;
+  const rest = remainingText(upload);
+  return (
+    <div className="mt-3 text-left" onClick={(e) => e.stopPropagation()}>
+      {done ? (
+        <div className="flex items-center justify-center gap-2 text-sm text-gray-700" role="status">
+          <span className="inline-block w-4 h-4 border-2 border-primary-600 border-t-transparent rounded-full animate-spin" />
+          Wird auf dem Server gespeichert …
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center gap-3">
+            <div
+              className="flex-1 h-2 rounded-full bg-gray-200 overflow-hidden"
+              role="progressbar"
+              aria-label="Upload"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+            >
+              <div className="h-full bg-primary-600 rounded-full transition-[width] duration-300" style={{ width: `${percent}%` }} />
+            </div>
+            <button onClick={onCancel} className="px-2 py-0.5 text-xs text-gray-700 rounded border border-gray-300 bg-white hover:bg-gray-100">
+              Abbrechen
+            </button>
+          </div>
+          <div className="mt-1 text-xs text-gray-600 tabular-nums">
+            {percent} % · {megabytes(upload.loaded, upload.total)} von {megabytes(upload.total, upload.total)} MB{rest ? ` · ${rest}` : ''}
+          </div>
+        </>
+      )}
+    </div>
+  );
 }
 
 const dateFmt = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
@@ -68,6 +114,8 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
   const [audio, setAudio] = useState<File | null>(null);
   const [invitation, setInvitation] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [upload, setUpload] = useState<UploadState | null>(null);
+  const cancelUpload = useRef<AbortController | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [drag, setDrag] = useState<'audio' | 'pdf' | null>(null);
   const audioInput = useRef<HTMLInputElement>(null);
@@ -118,17 +166,43 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
     return () => window.clearInterval(t);
   }, [busy, reload]);
 
+  // leaving the page would end the upload silently: let the browser ask first
+  useEffect(() => {
+    if (!upload) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [upload]);
+
   const start = async () => {
     if (source === 'upload' && !audio) return;
     setUploading(true);
     setError(null);
     try {
-      const s =
-        source === 'upload' ? await createSession(audio!, invitation, options) : await createRecording(pickMime(), invitation, options);
+      let s;
+      if (source === 'upload') {
+        const controller = new AbortController();
+        cancelUpload.current = controller;
+        const startedAt = Date.now();
+        setUpload({ loaded: 0, total: audio!.size, startedAt, at: startedAt });
+        s = await createSession(audio!, invitation, options, {
+          signal: controller.signal,
+          onProgress: (p) => setUpload({ ...p, startedAt, at: Date.now() }),
+        });
+      } else {
+        s = await createRecording(pickMime(), invitation, options);
+      }
+      setUpload(null);
       onOpen(s.id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unbekannter Fehler');
+      if (!(e instanceof UploadCancelled)) setError(e instanceof Error ? e.message : 'Unbekannter Fehler');
+      setUpload(null);
       setUploading(false);
+    } finally {
+      cancelUpload.current = null;
     }
   };
 
@@ -198,16 +272,20 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
               }}
               onDragLeave={() => setDrag(null)}
               onDrop={drop('audio')}
-              onClick={() => audioInput.current?.click()}
+              onClick={() => !uploading && audioInput.current?.click()}
               className={`cursor-pointer border-2 border-dashed rounded-lg p-6 text-center transition-colors ${
                 drag === 'audio' ? 'border-primary-500 bg-primary-50' : audio ? 'border-green-400 bg-green-50' : 'border-gray-300 hover:border-gray-400'
               }`}
             >
               <div className="text-3xl mb-2">🎙️</div>
               <div className="text-sm font-medium text-gray-800">{audio ? audio.name : 'Aufnahme auswählen oder hierher ziehen'}</div>
-              <div className="text-xs text-gray-500 mt-1">
-                {audio ? `${(audio.size / 1e6).toFixed(1)} MB` : 'MP3, WAV, M4A, WebM, OGG (max. 2 GB) – erforderlich'}
-              </div>
+              {upload ? (
+                <UploadStatus upload={upload} onCancel={() => cancelUpload.current?.abort()} />
+              ) : (
+                <div className="text-xs text-gray-500 mt-1">
+                  {audio ? `${(audio.size / 1e6).toFixed(1)} MB` : 'MP3, WAV, M4A, WebM, OGG (max. 2 GB) – erforderlich'}
+                </div>
+              )}
               <input
                 ref={audioInput}
                 type="file"
@@ -224,7 +302,7 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
             }}
             onDragLeave={() => setDrag(null)}
             onDrop={drop('pdf')}
-            onClick={() => pdfInput.current?.click()}
+            onClick={() => !uploading && pdfInput.current?.click()}
             className={`cursor-pointer border-2 border-dashed rounded-lg p-6 text-center transition-colors ${
               drag === 'pdf' ? 'border-primary-500 bg-primary-50' : invitation ? 'border-green-400 bg-green-50' : 'border-gray-300 hover:border-gray-400'
             }`}
@@ -302,7 +380,7 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
         </div>
         {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
         <div className="mt-4 flex justify-end gap-2">
-          {(audio || invitation) && (
+          {(audio || invitation) && !uploading && (
             <button
               onClick={() => {
                 setAudio(null);

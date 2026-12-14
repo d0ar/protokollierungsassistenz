@@ -73,15 +73,89 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* no JSON body */
     }
-    const message =
-      typeof detail === 'string'
-        ? detail
-        : detail && typeof detail === 'object' && 'message' in detail
-          ? String((detail as { message: unknown }).message)
-          : `Fehler ${response.status}`;
-    throw new ApiError(response.status, message, detail);
+    throw apiError(response.status, detail);
   }
   return response.json() as Promise<T>;
+}
+
+function apiError(status: number, detail: unknown): ApiError {
+  const message =
+    typeof detail === 'string'
+      ? detail
+      : detail && typeof detail === 'object' && 'message' in detail
+        ? String((detail as { message: unknown }).message)
+        : `Fehler ${status}`;
+  return new ApiError(status, message, detail);
+}
+
+// ----- Upload with progress (requirement 39) -----
+
+export interface UploadProgress {
+  loaded: number;
+  total: number;
+}
+
+/** The person cancelled the upload. */
+export class UploadCancelled extends Error {
+  constructor() {
+    super('Upload abgebrochen');
+  }
+}
+
+export const UPLOAD_CONNECTION_LOST = 'Upload abgebrochen – Verbindung unterbrochen. Bitte erneut versuchen.';
+
+function sendWithProgress(
+  path: string,
+  body: FormData,
+  onProgress: ((p: UploadProgress) => void) | undefined,
+  signal: AbortSignal | undefined,
+): Promise<{ status: number; text: string }> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new UploadCancelled());
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE}${path}`);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('X-Client-Id', clientId);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress?.({ loaded: e.loaded, total: e.total });
+    };
+    xhr.onload = () => resolve({ status: xhr.status, text: xhr.responseText });
+    xhr.onerror = () => reject(new ApiError(0, UPLOAD_CONNECTION_LOST));
+    xhr.ontimeout = () => reject(new ApiError(0, UPLOAD_CONNECTION_LOST));
+    xhr.onabort = () => reject(new UploadCancelled());
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true });
+    xhr.send(body);
+  });
+}
+
+/**
+ * POST a form like request(), but with upload progress and cancelling (fetch reports no
+ * upload progress). After a sign-in that ended meanwhile the upload starts again.
+ */
+async function uploadForm<T>(
+  path: string,
+  body: FormData,
+  onProgress?: (p: UploadProgress) => void,
+  signal?: AbortSignal,
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    const { status, text } = await sendWithProgress(path, body, onProgress, signal);
+    let parsed: { detail?: unknown } | undefined;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = undefined;
+    }
+    if (status >= 200 && status < 300) return parsed as T;
+    if ((status === 401 || status === 403) && attempt < 3) {
+      const code = errorCode(parsed?.detail);
+      if (code === 'signed_out' || code === 'password_change_required') {
+        await waitForSignIn(code === 'signed_out' ? 'signed_out' : 'password_change');
+        continue;
+      }
+    }
+    throw apiError(status, parsed?.detail);
+  }
 }
 
 function json(method: string, body: unknown): RequestInit {
@@ -259,10 +333,11 @@ export function createSession(
   audio: File,
   invitation: File | null,
   options: SessionStartOptions = { singleSpeaker: false },
+  upload: { onProgress?: (p: UploadProgress) => void; signal?: AbortSignal } = {},
 ): Promise<Session> {
   const form = startForm(options, invitation);
   form.append('audio', audio);
-  return request<Session>('/api/sessions', { method: 'POST', body: form });
+  return uploadForm<Session>('/api/sessions', form, upload.onProgress, upload.signal);
 }
 
 // ----- Live recordings (requirement 30) -----

@@ -4,6 +4,8 @@ import type { ProtocolType, SettingsView } from '../types';
 import { authStore } from '../lib/auth';
 import StartPage from './StartPage';
 
+const { UploadCancelled } = vi.hoisted(() => ({ UploadCancelled: class extends Error {} }));
+
 const createSession = vi.fn(async (..._args: unknown[]) => ({ id: 'new' }));
 const moveSession = vi.fn(async (..._args: unknown[]) => ({}));
 const bau = { id: 'g-bau', name: 'Bauamt', retention_days: 7 };
@@ -15,6 +17,7 @@ vi.mock('../api', () => ({
   createSession: (...args: unknown[]) => createSession(...args),
   createRecording: vi.fn(),
   moveSession: (...args: unknown[]) => moveSession(...args),
+  UploadCancelled,
 }));
 
 const type = (id: string, name: string): ProtocolType => ({
@@ -71,13 +74,18 @@ describe('StartPage (requirement 30)', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Hochladen und transkribieren/ }));
     });
-    expect(createSession).toHaveBeenCalledWith(audio, null, {
-      title: '',
-      protocolTypeId: 'diktat',
-      singleSpeaker: true,
-      speakerName: 'Frau Schulz',
-      groupId: 'g-bau', // the only group
-    });
+    expect(createSession).toHaveBeenCalledWith(
+      audio,
+      null,
+      {
+        title: '',
+        protocolTypeId: 'diktat',
+        singleSpeaker: true,
+        speakerName: 'Frau Schulz',
+        groupId: 'g-bau', // the only group
+      },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
     expect(onOpen).toHaveBeenCalledWith('new');
   });
 
@@ -178,5 +186,69 @@ describe('StartPage (requirement 30)', () => {
       expect(cells[2]).toMatch(/\d\d:\d\d$/);
     }
     expect(screen.getByText(/heute/).getAttribute('title')).toMatch(/gelöscht/);
+  });
+
+  // ----- requirement 39: upload progress -----
+
+  type Upload = { onProgress: (p: { loaded: number; total: number }) => void; signal: AbortSignal };
+  const startUpload = async () => {
+    let upload: Upload | null = null;
+    let finish: (v: { id: string }) => void = () => undefined;
+    let fail: (e: unknown) => void = () => undefined;
+    createSession.mockImplementationOnce(async (...args: unknown[]) => {
+      upload = args[3] as Upload;
+      upload.signal.addEventListener('abort', () => fail(new UploadCancelled()));
+      return new Promise((resolve, reject) => {
+        finish = resolve;
+        fail = reject;
+      });
+    });
+    const onOpen = await setup();
+    const audio = new File(['x'.repeat(1000)], 'sitzung.mp3', { type: 'audio/mpeg' });
+    fireEvent.change(document.querySelector('input[accept*="audio"]')!, { target: { files: [audio] } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Hochladen und transkribieren/ }));
+    });
+    return { upload: () => upload!, finish: (v: { id: string }) => finish(v), fail: (e: unknown) => fail(e), onOpen };
+  };
+
+  it('shows the progress, then the saving on the server', async () => {
+    const { upload, finish, onOpen } = await startUpload();
+    act(() => upload().onProgress({ loaded: 420, total: 1000 }));
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('42');
+    expect(screen.getByText(/42 % · 0,0 von 0,0 MB/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Wird hochgeladen …' })).toBeTruthy();
+    act(() => upload().onProgress({ loaded: 1000, total: 1000 }));
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.getByText('Wird auf dem Server gespeichert …')).toBeTruthy();
+    await act(async () => finish({ id: 'neu' }));
+    expect(onOpen).toHaveBeenCalledWith('neu');
+  });
+
+  it('asks before leaving the page while uploading', async () => {
+    await startUpload();
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('cancels and keeps the chosen file', async () => {
+    const { upload } = await startUpload();
+    act(() => upload().onProgress({ loaded: 100, total: 1000 }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    });
+    expect(upload().signal.aborted).toBe(true);
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.getByText('sitzung.mp3')).toBeTruthy();
+    expect(screen.queryByText(/abgebrochen/)).toBeNull(); // cancelling needs no error
+    expect((screen.getByRole('button', { name: /Hochladen und transkribieren/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('explains a lost connection', async () => {
+    const { fail } = await startUpload();
+    await act(async () => fail(new Error('Upload abgebrochen – Verbindung unterbrochen. Bitte erneut versuchen.')));
+    expect(screen.getByText(/Verbindung unterbrochen/)).toBeTruthy();
+    expect(screen.getByText('sitzung.mp3')).toBeTruthy();
   });
 });
