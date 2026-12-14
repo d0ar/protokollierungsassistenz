@@ -1671,6 +1671,23 @@ def export_protocol(session_id: str, fmt: str):
     raise HTTPException(status_code=404, detail="Format nicht unterstützt (md, txt, docx)")
 
 
+@app.get("/api/sessions/{session_id}/export/transcript.docx")
+def export_transcript(session_id: str, timestamps: bool = True):
+    """Corrected transcript as Word (requirement 37), in recording order with TOP headings."""
+    meta, state, sentences = _export_inputs(session_id)
+    title = meta.get("title") or "Sitzung"
+    base = f"Transkript_{exports.safe_filename((state.get('meta') or {}).get('committee') or title)}"
+    tmp = Path(tempfile.mkdtemp(prefix="pa-docx-"))
+    target = tmp / (base + ".docx")
+    style = {k: v for k, v in branding.export_settings().items() if k != "template_path"}
+    exports.transcript_docx(title, state, sentences, target, timestamps=timestamps, style=style)
+    return FileResponse(
+        target, headers=_content_disposition(target.name),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        background=BackgroundTask(shutil.rmtree, tmp, ignore_errors=True),
+    )
+
+
 # ----- Speaker profiles -----
 
 

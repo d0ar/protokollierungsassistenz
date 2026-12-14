@@ -63,6 +63,56 @@ def test_protocol_formats():
     assert "TOP 2: Haushalt\n" in exports.protocol_text("Aufnahme", state, summaries)
 
 
+TRANSCRIPT = [
+    {"id": "s0", "speaker": "SPEAKER_00", "start": 0.0, "end": 2.0, "text": "Ich eröffne die Sitzung."},
+    {"id": "s1", "speaker": "SPEAKER_00", "start": 2.0, "end": 4.0, "text": "Gibt es Einwände?"},
+    {"id": "s2", "speaker": "SPEAKER_01", "start": 4.0, "end": 6.0, "text": "Nein."},
+    {"id": "s3", "speaker": "SPEAKER_00", "start": 3725.0, "end": 3730.0, "text": "Zum Haushalt."},
+    {"id": "s4", "speaker": "SPEAKER_01", "start": 3731.0, "end": 3735.0, "text": "Kurze Zwischenfrage."},
+    {"id": "s5", "speaker": "SPEAKER_00", "start": 3736.0, "end": 3740.0, "text": "Noch einmal zur Eröffnung."},
+]
+AGENDA = {"tops": [{"id": "a", "number": "1", "title": "Eröffnung"}, {"id": "b", "number": "2", "title": "Haushalt"}],
+          "assignments": {"s0": "a", "s1": "a", "s2": "a", "s3": "b", "s5": "a"},
+          "speakerNames": {"SPEAKER_00": "Frau Becker"},
+          "meta": {"committee": "Bauausschuss", "date": "03.11.2026", "location": "Rathaus"}}
+
+
+def test_transcript_sections_follow_the_recording():
+    sections = exports.transcript_sections(AGENDA, TRANSCRIPT)
+    assert [h for h, _ in sections] == ["TOP 1: Eröffnung", "TOP 2: Haushalt", "(ohne TOP)", "TOP 1: Eröffnung"]
+    first = sections[0][1]
+    assert [(p["speaker"], p["text"]) for p in first] == [
+        ("Frau Becker", "Ich eröffne die Sitzung. Gibt es Einwände?"), ("SPEAKER_01", "Nein.")]
+    assert exports.format_time(sections[1][1][0]["start"]) == "1:02:05"
+    assert exports.format_time(65) == "1:05"
+
+
+def test_dictation_transcript_has_no_heading():
+    whole = {"tops": [{"id": "g", "number": "", "title": "Gesamtes Gespräch"}],
+             "assignments": {s["id"]: "g" for s in TRANSCRIPT}}
+    assert [h for h, _ in exports.transcript_sections(whole, TRANSCRIPT)] == [None]
+    assert [h for h, _ in exports.transcript_sections({}, TRANSCRIPT)] == [None]
+
+
+def test_transcript_docx_with_and_without_time_stamps(tmp_path):
+    from docx import Document
+
+    target = tmp_path / "t.docx"
+    exports.transcript_docx("Aufnahme", AGENDA, TRANSCRIPT, target, timestamps=True,
+                            style={"heading_color": "#123456", "body_font": "Calibri"})
+    texts = [p.text for p in Document(str(target)).paragraphs]
+    assert texts[0] == "Transkript: Bauausschuss"
+    assert "Datum: 03.11.2026" in texts and "Ort: Rathaus" in texts
+    assert "[0:00] Frau Becker: Ich eröffne die Sitzung. Gibt es Einwände?" in texts
+    assert "[1:02:05] Frau Becker: Zum Haushalt." in texts
+    assert texts.count("TOP 1: Eröffnung") == 2
+
+    exports.transcript_docx("Aufnahme", AGENDA, TRANSCRIPT, target, timestamps=False)
+    texts = [p.text for p in Document(str(target)).paragraphs]
+    assert "Frau Becker: Ich eröffne die Sitzung. Gibt es Einwände?" in texts
+    assert not any(t.startswith("[") for t in texts)
+
+
 @pytest.fixture
 def real_audio(tmp_path):
     path = tmp_path / "rec.mp3"
@@ -93,3 +143,14 @@ def test_export_endpoints(client, real_audio):
     docx = client.get(f"/api/sessions/{sid}/export/protocol.docx")
     assert docx.status_code == 200 and docx.content[:2] == b"PK"
     assert client.get(f"/api/sessions/{sid}/export/protocol.pdf").status_code == 404
+
+    # requirement 37: transcript as Word, time stamps switchable
+    from docx import Document
+
+    t = client.get(f"/api/sessions/{sid}/export/transcript.docx")
+    assert t.status_code == 200 and t.content[:2] == b"PK"
+    assert "Transkript_Ausschuss_fuer_Soziales.docx" in t.headers["content-disposition"]
+    texts = [p.text for p in Document(io.BytesIO(t.content)).paragraphs]
+    assert texts[0] == "Transkript: Ausschuss für Soziales" and "TOP 1: Eröffnung" in texts
+    plain = client.get(f"/api/sessions/{sid}/export/transcript.docx?timestamps=false")
+    assert not any(p.text.startswith("[") for p in Document(io.BytesIO(plain.content)).paragraphs)

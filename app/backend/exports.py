@@ -279,20 +279,8 @@ def _page_number_footer(section) -> None:
     field("NUMPAGES")
 
 
-def protocol_docx(title: str, state: dict[str, Any], summaries: dict[str, Any], target: Path,
-                  doc_title: str = "Niederschrift", protocol_type: str = "Standard",
-                  style: Optional[dict[str, Any]] = None) -> None:
-    """
-    Word protocol (requirement 23). With style["template_path"] the template is filled
-    (placeholders, {{inhalt}}); otherwise a document in the theme's export style: logo top
-    right, heading font/color, body font, page numbers.
-    """
-    style = style or {}
-    template = style.get("template_path")
-    if template:
-        _fill_template(Path(template), title, state, summaries, doc_title, protocol_type, target)
-        return
-
+def _styled_document(style: dict[str, Any]):
+    """Empty Word document in the theme's export style: fonts, heading color, logo, page numbers."""
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Cm, Pt, RGBColor
@@ -317,7 +305,24 @@ def protocol_docx(title: str, state: dict[str, Any], summaries: dict[str, Any], 
         header.alignment = WD_ALIGN_PARAGRAPH.RIGHT
         header.add_run().add_picture(str(style["logo_path"]), width=Cm(float(style.get("logo_width_cm") or 4.5)))
     _page_number_footer(section)
+    return doc
 
+
+def protocol_docx(title: str, state: dict[str, Any], summaries: dict[str, Any], target: Path,
+                  doc_title: str = "Niederschrift", protocol_type: str = "Standard",
+                  style: Optional[dict[str, Any]] = None) -> None:
+    """
+    Word protocol (requirement 23). With style["template_path"] the template is filled
+    (placeholders, {{inhalt}}); otherwise a document in the theme's export style: logo top
+    right, heading font/color, body font, page numbers.
+    """
+    style = style or {}
+    template = style.get("template_path")
+    if template:
+        _fill_template(Path(template), title, state, summaries, doc_title, protocol_type, target)
+        return
+
+    doc = _styled_document(style)
     meta = state.get("meta") or {}
     doc.add_heading(protocol_heading(title, state, doc_title), level=0)
     for label, value in _header_lines(title, meta):
@@ -325,4 +330,69 @@ def protocol_docx(title: str, state: dict[str, Any], summaries: dict[str, Any], 
         p.add_run(f"{label}: ").bold = True
         p.add_run(value)
     _write_tops(_paragraph_factory(doc), state, summaries)
+    doc.save(str(target))
+
+
+# ----- Transcript (requirement 37) -----
+
+
+def format_time(seconds: float) -> str:
+    """1:23:45 or 3:07, as in the app."""
+    total = max(0, int(seconds))
+    h, m, sec = total // 3600, total % 3600 // 60, total % 60
+    return f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
+
+
+def transcript_sections(state: dict[str, Any], sentences: list[dict]) -> list[tuple[Optional[str], list[dict]]]:
+    """
+    Transcript in recording order with a heading at every change of TOP, like "Kopieren →
+    Gesamtes Transkript": [(heading, paragraphs)], a paragraph being consecutive sentences
+    of one speaker {speaker, start, text}. Unassigned parts are "(ohne TOP)". A transcript
+    that is one section under a TOP without number (dictation: "Gesamtes Gespräch") or
+    without any TOP gets no heading.
+    """
+    names = state.get("speakerNames") or {}
+    tops = {t["id"]: t for t in state.get("tops") or []}
+    assignments = state.get("assignments") or {}
+    sections: list[tuple[Optional[dict], list[dict]]] = []
+    for s in sentences:
+        top = tops.get(assignments.get(s["id"], ""))
+        if not sections or sections[-1][0] is not top:
+            sections.append((top, []))
+        paragraphs = sections[-1][1]
+        if paragraphs and paragraphs[-1]["speaker_id"] == s.get("speaker"):
+            paragraphs[-1]["text"] += " " + s["text"].strip()
+        else:
+            speaker = s.get("speaker") or ""
+            paragraphs.append({"speaker_id": speaker, "speaker": (names.get(speaker) or "").strip() or speaker,
+                               "start": float(s.get("start") or 0), "text": s["text"].strip()})
+    bare = len(sections) <= 1 and (not sections or sections[0][0] is None or not (sections[0][0].get("number") or "").strip())
+    return [(None if bare else (_top_heading(top) if top else "(ohne TOP)"), paragraphs) for top, paragraphs in sections]
+
+
+def transcript_heading(title: str, state: dict[str, Any]) -> str:
+    return f"Transkript: {(state.get('meta') or {}).get('committee') or title}"
+
+
+def transcript_docx(title: str, state: dict[str, Any], sentences: list[dict], target: Path,
+                    timestamps: bool = True, style: Optional[dict[str, Any]] = None) -> None:
+    """Word transcript (requirement 37) in the theme's export style, never in the protocol template."""
+    from docx.shared import RGBColor
+
+    doc = _styled_document(style or {})
+    doc.add_heading(transcript_heading(title, state), level=0)
+    for label, value in _header_lines(title, state.get("meta") or {}):
+        p = doc.add_paragraph()
+        p.add_run(f"{label}: ").bold = True
+        p.add_run(value)
+    for heading, paragraphs in transcript_sections(state, sentences):
+        if heading:
+            doc.add_heading(heading, level=1)
+        for para in paragraphs:
+            p = doc.add_paragraph()
+            if timestamps:
+                stamp = p.add_run(f"[{format_time(para['start'])}] ")
+                stamp.font.color.rgb = RGBColor(0x80, 0x80, 0x80)
+            p.add_run(f"{para['speaker']}: ").bold = True
+            p.add_run(para["text"])
     doc.save(str(target))

@@ -588,3 +588,32 @@ Compose-Dateien, Frontend-Image (`Dockerfile`, `nginx.conf`), Backend (`main._us
 | Transkription | im Backend-Image mit `--read-only`, `--cap-drop ALL`, `no-new-privileges` und ohne Netz (60 s, 13 Sätze, Sprechererkennung) |
 | Browser-Tests (Chromium, Testhost) | `feature_35.py` (Ansichten, CSP, `no-store`), `check_media_31.py` (Ton 206, Download, Ereignisstrom), `features_23_24.py` (Corporate Design mit Schriften, Upload mit Einladung, Zuordnung, Zusammenfassung, Word-Export), `features_32.py` (Live-Aufnahme mit Computer-Ton: 11/11, 12/14, 6/6 Wörter) bestanden; Ton-ZIP-Export über die API (200, `no-store`) |
 | Backend-Log | keine Schreib- oder Rechtefehler; in `data/tmp` nach den Tests nur Caches von Matplotlib und Torch (keine Inhalte) |
+
+## Erweiterung (2026-12-14): Anforderungen 37–39
+
+Die Nummern 34–36 waren schon vergeben; die drei Wünsche vom 14.12. laufen deshalb als 37–39.
+
+### 37. Transkript als Word herunterladen
+- Auf der Protokollseite steht unter „Protokoll:“ eine eigene Zeile `Transkript: [📄 Word (.docx)]  ☑ mit Zeitmarken`
+  (grauer Button; nur Word, nur auf dieser Seite – für Klartext gibt es „Kopieren“ auf der Zuordnungsseite).
+- Aufbau wie „Kopieren → Gesamtes Transkript“: Aufnahmereihenfolge, TOP-Überschrift bei jedem Wechsel (ein TOP, der
+  später wieder drankommt, erscheint erneut), nicht zugeordnete Teile unter „(ohne TOP)“, Absätze „Name: Text“.
+  Ein Diktat (nur „Gesamtes Gespräch“ bzw. ohne TOP) hat keine Überschriften.
+- Grundlage ist das korrigierte Transkript (Korrekturen, Sprecherwechsel, ohne gelöschte Sätze) mit den vergebenen
+  Sprechernamen.
+- „mit Zeitmarken“ (voreingestellt an, im Browser gemerkt): jeder Absatz beginnt mit „[1:23:45]“ in Grau. Gilt nur
+  für den Download; „Kopieren“ bleibt ohne Zeitmarken.
+- Gestaltung im Export-Stil des Corporate Designs (Logo, Schriften, Farbe der Überschriften, Seitenzahlen), aber nie
+  in der Word-Vorlage des Protokolls. Kopf „Transkript: <Gremium bzw. Titel>“ mit Datum und Ort, Dateiname
+  `Transkript_<Gremium bzw. Titel>.docx`. Zugriffe von Administratoren auf fremde Gruppen hält Anforderung 34 fest.
+
+### Stand der Umsetzung 37 (2026-12-14)
+
+Backend `exports.py` (`transcript_sections`, `transcript_docx`, gemeinsamer `_styled_document` mit dem Protokoll),
+`GET /api/sessions/{id}/export/transcript.docx?timestamps=true|false`; Frontend `ProtocolPage` (Export-Bereich).
+
+| Nachweis | |
+|---|---|
+| pytest | 146/146 im GPU-Image, davon 3 neu und 1 erweitert (Abschnitte in Aufnahmereihenfolge mit wiederholtem TOP und „(ohne TOP)“, Diktat ohne Überschrift, Word mit und ohne Zeitmarken, Endpunkt mit Dateiname und `timestamps=false`) |
+| Vitest | 2 neu (Link mit Zeitmarken voreingestellt; abgeschaltet, gemerkt, vorher gespeichert) |
+| Browser (Testhost, Chromium) | Sitzung mit Einladung, automatisch zugeordnet, auf der Protokollseite beide Varianten heruntergeladen: Titel, Datum, Logo, Seitenzahlen, TOP-Überschriften, „[0:04] SPEAKER_00: …“ bzw. ohne Zeitmarke |

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cancelSummary, editSummary, exportUrls, restoreSummary } from '../api';
+import { useLocalStorage } from '../hooks/useLocalStorage';
 import { topSummaryInfo, type TopStatus, type useSummaries } from '../hooks/useSummaries';
 import { longerText, newerJob } from '../lib/jobs';
 import { sentencesForTop, topColor } from '../lib/transcript';
@@ -306,8 +307,9 @@ export default function ProtocolPage(props: ProtocolPageProps) {
   );
 }
 
-function ExportSection({ session, state, setState, sentences, flush, readOnly }: ProtocolPageProps) {
+export function ExportSection({ session, state, setState, sentences, flush, readOnly }: ProtocolPageProps) {
   const urls = exportUrls(session.id);
+  const [timestamps, setTimestamps] = useLocalStorage<boolean>('export:transcript-timestamps', true);
   // exports are built from the stored state: save pending edits (e.g. the header) first
   const download = (url: string) => async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -346,7 +348,7 @@ function ExportSection({ session, state, setState, sentences, flush, readOnly }:
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm text-gray-600 mr-2">Protokoll:</span>
+        <span className="text-sm text-gray-600 w-24">Protokoll:</span>
         <a href={urls.protocol('docx')} onClick={download(urls.protocol('docx'))} download className="px-3 py-1.5 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-700">
           📄 Word (.docx)
         </a>
@@ -356,6 +358,21 @@ function ExportSection({ session, state, setState, sentences, flush, readOnly }:
         <a href={urls.protocol('txt')} onClick={download(urls.protocol('txt'))} download className="px-3 py-1.5 text-sm bg-gray-100 rounded-lg hover:bg-gray-200">
           Text (.txt)
         </a>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm text-gray-600 w-24">Transkript:</span>
+        <a
+          href={urls.transcript(timestamps)}
+          onClick={download(urls.transcript(timestamps))}
+          download
+          className="px-3 py-1.5 text-sm bg-gray-100 rounded-lg hover:bg-gray-200"
+        >
+          📄 Word (.docx)
+        </a>
+        <label className="ml-1 flex items-center gap-1.5 text-sm text-gray-600" title="Jeder Absatz beginnt mit der Stelle in der Aufnahme, z. B. [1:23:45]">
+          <input type="checkbox" checked={timestamps} onChange={(e) => setTimestamps(e.target.checked)} />
+          mit Zeitmarken
+        </label>
       </div>
       <div>
         <div className="flex items-center gap-3 mb-2">

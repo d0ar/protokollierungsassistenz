@@ -345,6 +345,8 @@ export const exportUrls = (id: string) => ({
   topAudio: (topId: string) => `${API_BASE}/api/sessions/${id}/export/audio/${topId}`,
   audioZip: `${API_BASE}/api/sessions/${id}/export/audio.zip`,
   protocol: (fmt: 'docx' | 'md' | 'txt') => `${API_BASE}/api/sessions/${id}/export/protocol.${fmt}`,
+  /** corrected transcript as Word (requirement 37) */
+  transcript: (timestamps: boolean) => `${API_BASE}/api/sessions/${id}/export/transcript.docx?timestamps=${timestamps}`,
 });
 
 // ----- Settings and protocol types of a group (ADR-0010, requirement 24) -----
