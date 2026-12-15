@@ -259,7 +259,7 @@ check_ports() {
         if port_in_use "$port"; then
             # Check if it's our own Docker container
             local is_our_container=false
-            if docker compose ps 2>/dev/null | grep -q "0.0.0.0:${port}->"; then
+            if docker compose ps 2>/dev/null | grep -q ":${port}->"; then
                 is_our_container=true
             fi
 
@@ -434,6 +434,33 @@ ensure_config() {
     # The backend container runs as this user, so ./data stays owned by it.
     grep -q "^PUID=" .env || set_env_value PUID "$(id -u)"
     grep -q "^PGID=" .env || set_env_value PGID "$(id -g)"
+
+    ensure_access_mode
+}
+
+# Signing in needs https (reverse proxy, TRUSTED_PROXY). On a single PC without one, allow plain
+# http and publish the frontend only on 127.0.0.1, so no password crosses the network unencrypted.
+# Asked once; the answer stays in .env.
+ensure_access_mode() {
+    grep -q "^AUTH_INSECURE_HTTP=" .env && return 0
+    if [ -n "${TRUSTED_PROXY:-}" ]; then
+        set_env_value AUTH_INSECURE_HTTP 0
+        return 0
+    fi
+    echo ""
+    echo "Die Anmeldung geht nur ueber https (Reverse-Proxy mit Zertifikat, siehe README)."
+    echo "Ohne Proxy kann die Anwendung nur auf diesem PC genutzt werden, ueber http://localhost."
+    local answer
+    read -r -p "Nur auf diesem PC nutzen (ohne https, aus dem Netzwerk nicht erreichbar)? [J/n] " answer
+    if [[ "$answer" =~ ^[nN] ]]; then
+        set_env_value AUTH_INSECURE_HTTP 0
+        warn "Bitte den Reverse-Proxy einrichten und seine Adresse als TRUSTED_PROXY in .env eintragen."
+    else
+        set_env_value AUTH_INSECURE_HTTP 1
+        set_env_value FRONTEND_BIND 127.0.0.1
+        success "Nur auf diesem PC: http://localhost:${PORT_FRONTEND}"
+    fi
+    set -a; . ./.env; set +a
 }
 
 set_env_value() {
@@ -682,7 +709,7 @@ show_success_message() {
     else
         ip_addr=$(hostname -I 2>/dev/null | awk '{print $1}')
     fi
-    if [ -n "$ip_addr" ]; then
+    if [ -n "$ip_addr" ] && [ "${FRONTEND_BIND:-}" != "127.0.0.1" ]; then
         echo ""
         echo "Zugriff von anderen Geraeten im Netzwerk:"
         echo -e "  ${GREEN}http://${ip_addr}:${PORT_FRONTEND}${NC}"

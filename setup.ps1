@@ -278,7 +278,7 @@ function Test-Ports {
             # Check if it's our own Docker container
             $isOurContainer = $false
             $composePs = docker compose ps 2>&1
-            if ($composePs -match "0.0.0.0:${port}->") {
+            if ($composePs -match ":${port}->") {
                 $isOurContainer = $true
             }
 
@@ -451,6 +451,32 @@ function Initialize-Config {
         Set-EnvValue "LLM_MODEL" $env:LLM_MODEL
     }
     Write-Success "LLM: $($env:LLM_MODEL) @ $($env:LLM_BASE_URL)"
+
+    Initialize-AccessMode
+}
+
+# Signing in needs https (reverse proxy, TRUSTED_PROXY). On a single PC without one, allow plain
+# http and publish the frontend only on 127.0.0.1, so no password crosses the network unencrypted.
+# Asked once; the answer stays in .env.
+function Initialize-AccessMode {
+    if (Select-String -Path ".env" -Pattern "^AUTH_INSECURE_HTTP=" -Quiet) { return }
+    if ($env:TRUSTED_PROXY) {
+        Set-EnvValue "AUTH_INSECURE_HTTP" "0"
+        return
+    }
+    Write-Host ""
+    Write-Host "Die Anmeldung geht nur ueber https (Reverse-Proxy mit Zertifikat, siehe README)."
+    Write-Host "Ohne Proxy kann die Anwendung nur auf diesem PC genutzt werden, ueber http://localhost."
+    $answer = Read-Host "Nur auf diesem PC nutzen (ohne https, aus dem Netzwerk nicht erreichbar)? [J/n]"
+    if ($answer -match '^[nN]') {
+        Set-EnvValue "AUTH_INSECURE_HTTP" "0"
+        Write-Warn "Bitte den Reverse-Proxy einrichten und seine Adresse als TRUSTED_PROXY in .env eintragen."
+    } else {
+        Set-EnvValue "AUTH_INSECURE_HTTP" "1"
+        Set-EnvValue "FRONTEND_BIND" "127.0.0.1"
+        Write-Success "Nur auf diesem PC: http://localhost:$PORT_FRONTEND"
+    }
+    Import-EnvFile ".env"
 }
 
 #######################################
