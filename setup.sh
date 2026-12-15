@@ -28,8 +28,29 @@ NC='\033[0m' # No Color
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 cd "$SCRIPT_DIR"
 
+# Read KEY=VALUE lines like docker compose does (values may contain spaces; quotes and
+# trailing " # comments" are removed). Never executes the file.
+load_env_file() {
+    local file="$1" line key value
+    [ -f "$file" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+        [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || continue
+        key="${BASH_REMATCH[2]}"
+        value="${BASH_REMATCH[3]}"
+        if [[ "$value" =~ ^\"(.*)\"[[:space:]]*$ ]] || [[ "$value" =~ ^\'(.*)\'[[:space:]]*$ ]]; then
+            value="${BASH_REMATCH[1]}"
+        else
+            value="${value%%[[:space:]]#*}"
+            value="${value%"${value##*[![:space:]]}"}"
+        fi
+        export "$key=$value"
+    done < "$file"
+}
+
 # Non-secret configuration (.env) - created from .env.example on first start
-[ -f .env ] && { set -a; . ./.env; set +a; }
+load_env_file .env
 
 # Secrets (HF_TOKEN for the build, LLM_API_KEY at runtime) live outside the project
 SECRETS_FILE="${SECRETS_FILE:-$HOME/.config/protokollierungsassistenz/secrets.env}"
@@ -327,16 +348,26 @@ check_existing_installation() {
     local unhealthy_count
     local exited_count
 
+    local expected_count
     running_count=$(docker compose ps --status running -q 2>/dev/null | wc -l | tr -d ' ')
-    unhealthy_count=$(docker compose ps 2>/dev/null | grep -c "unhealthy" || echo "0")
+    unhealthy_count=$(docker compose ps 2>/dev/null | grep -c "unhealthy")
     exited_count=$(docker compose ps --status exited -q 2>/dev/null | wc -l | tr -d ' ')
+    expected_count=$(docker compose config --services 2>/dev/null | wc -l | tr -d ' ')
+    [ "${expected_count:-0}" -gt 0 ] || expected_count=2
+
+    # GPU installations from before COMPOSE_FILE was remembered
+    if [ -z "${COMPOSE_FILE:-}" ] && [ -f .env ] && \
+       docker compose ps backend --format '{{.Image}}' 2>/dev/null | grep -q ':gpu'; then
+        set_env_value COMPOSE_FILE "docker-compose.yml:docker-compose.gpu.yml"
+        info "GPU-Modus erkannt und in .env gemerkt"
+    fi
 
     # All healthy and running
-    if [ "$running_count" -ge 3 ] && [ "$unhealthy_count" -eq 0 ]; then
+    if [ "$running_count" -ge "$expected_count" ] && [ "$unhealthy_count" -eq 0 ]; then
         echo ""
         echo -e "${GREEN}Die Anwendung laeuft bereits!${NC}"
         echo ""
-        echo "  Frontend: http://localhost:${PORT_FRONTEND}"
+        echo "  Adresse: $(app_url)"
         echo ""
         echo "Optionen:"
         echo "  1. Browser oeffnen"
@@ -372,7 +403,7 @@ check_existing_installation() {
     fi
 
     # Some containers exist but not all healthy - partial/failed installation
-    if [ "$exited_count" -gt 0 ] || [ "$unhealthy_count" -gt 0 ] || [ "$running_count" -lt 3 ]; then
+    if [ "$exited_count" -gt 0 ] || [ "$unhealthy_count" -gt 0 ] || [ "$running_count" -lt "$expected_count" ]; then
         echo ""
         warn "Es wurde eine unvollstaendige Installation gefunden!"
         echo ""
@@ -417,7 +448,7 @@ ensure_config() {
         cp .env.example .env
         info ".env aus .env.example angelegt"
     fi
-    set -a; . ./.env; set +a
+    load_env_file .env
 
     if [ -z "${LLM_BASE_URL:-}" ] || [ -z "${LLM_MODEL:-}" ] || [ "${LLM_BASE_URL}" = "http://localhost:8080/v1" ]; then
         echo ""
@@ -434,42 +465,123 @@ ensure_config() {
     # The backend container runs as this user, so ./data stays owned by it.
     grep -q "^PUID=" .env || set_env_value PUID "$(id -u)"
     grep -q "^PGID=" .env || set_env_value PGID "$(id -g)"
-
-    ensure_access_mode
-}
-
-# Signing in needs https (reverse proxy, TRUSTED_PROXY). On a single PC without one, allow plain
-# http and publish the frontend only on 127.0.0.1, so no password crosses the network unencrypted.
-# Asked once; the answer stays in .env.
-ensure_access_mode() {
-    grep -q "^AUTH_INSECURE_HTTP=" .env && return 0
-    if [ -n "${TRUSTED_PROXY:-}" ]; then
-        set_env_value AUTH_INSECURE_HTTP 0
-        return 0
-    fi
-    echo ""
-    echo "Die Anmeldung geht nur ueber https (Reverse-Proxy mit Zertifikat, siehe README)."
-    echo "Ohne Proxy kann die Anwendung nur auf diesem PC genutzt werden, ueber http://localhost."
-    local answer
-    read -r -p "Nur auf diesem PC nutzen (ohne https, aus dem Netzwerk nicht erreichbar)? [J/n] " answer
-    if [[ "$answer" =~ ^[nN] ]]; then
-        set_env_value AUTH_INSECURE_HTTP 0
-        warn "Bitte den Reverse-Proxy einrichten und seine Adresse als TRUSTED_PROXY in .env eintragen."
-    else
-        set_env_value AUTH_INSECURE_HTTP 1
-        set_env_value FRONTEND_BIND 127.0.0.1
-        success "Nur auf diesem PC: http://localhost:${PORT_FRONTEND}"
-    fi
-    set -a; . ./.env; set +a
 }
 
 set_env_value() {
     local key="$1" value="$2"
     if grep -q "^${key}=" .env; then
         local tmp; tmp=$(mktemp)
-        awk -v k="$key" -v v="$value" 'BEGIN{FS=OFS="="} $1==k {print k "=" v; next} {print}' .env > "$tmp" && mv "$tmp" .env
+        K="$key" V="$value" awk 'BEGIN{FS="="} $1==ENVIRON["K"] {print ENVIRON["K"] "=" ENVIRON["V"]; next} {print}' .env > "$tmp" && cat "$tmp" > .env && rm -f "$tmp"
     else
         echo "${key}=${value}" >> .env
+    fi
+    export "$key=$value"
+}
+
+remove_env_value() {
+    local key="$1"
+    if grep -q "^${key}=" .env; then
+        local tmp; tmp=$(mktemp)
+        K="$key" awk 'BEGIN{FS="="} $1!=ENVIRON["K"]' .env > "$tmp" && cat "$tmp" > .env && rm -f "$tmp"
+    fi
+    unset "$key"
+}
+
+########################################
+# Access and sign-in (ADR-0010): signing in needs https or a local-only installation
+########################################
+# ACCESS_MODE in .env: "local" = only this computer, http://localhost (AUTH_INSECURE_HTTP=1,
+# port bound to 127.0.0.1); "proxy" = in the network behind the IT's https reverse proxy.
+ensure_access() {
+    if [ -z "${ACCESS_MODE:-}" ]; then
+        # installations from before this setting
+        if [ -n "${TRUSTED_PROXY:-}" ]; then
+            ACCESS_MODE=proxy
+        elif [ "${AUTH_INSECURE_HTTP:-0}" = "1" ]; then
+            ACCESS_MODE=local
+        fi
+    fi
+    if [ -z "${ACCESS_MODE:-}" ]; then
+        echo ""
+        echo "Wie soll die Anwendung genutzt werden? Anmelden geht nur ueber https oder lokal."
+        echo "  1. Nur auf diesem Rechner (Einzelplatz oder Test): http://localhost:${PORT_FRONTEND}"
+        echo "  2. Im Netzwerk ueber den https-Reverse-Proxy der IT"
+        local choice=""
+        [ -t 0 ] && read -r -p "Ihre Wahl (1/2) [1]: " choice
+        if [ "$choice" = "2" ]; then ACCESS_MODE=proxy; else ACCESS_MODE=local; fi
+    fi
+
+    if [ "$ACCESS_MODE" = "local" ]; then
+        set_env_value ACCESS_MODE local
+        set_env_value FRONTEND_BIND 127.0.0.1
+        set_env_value AUTH_INSECURE_HTTP 1
+        success "Zugriff: nur auf diesem Rechner (http://localhost:${PORT_FRONTEND})"
+        return 0
+    fi
+
+    set_env_value ACCESS_MODE proxy
+    remove_env_value FRONTEND_BIND
+    remove_env_value AUTH_INSECURE_HTTP
+    if [ -z "${TRUSTED_PROXY:-}" ] || [ -z "${PUBLIC_URL:-}" ]; then
+        echo ""
+        echo "Adresse des Reverse-Proxys (IP oder Netz, kommagetrennt). Laeuft er auf diesem Rechner,"
+        echo "geben Sie \"lokal\" ein - die Adresse wird dann nach dem Start ermittelt."
+        local input=""
+        [ -t 0 ] && read -r -p "Proxy [${TRUSTED_PROXY:-}]: " input
+        [ -n "$input" ] && TRUSTED_PROXY="$input"
+        [ -t 0 ] && read -r -p "https-Adresse der Anwendung, z. B. https://protokoll.example.intern [${PUBLIC_URL:-}]: " input
+        [ -n "$input" ] && PUBLIC_URL="$input"
+    fi
+    if [ -z "${TRUSTED_PROXY:-}" ]; then
+        warn "Kein Reverse-Proxy eingetragen: Anmelden ist erst moeglich, wenn TRUSTED_PROXY in .env gesetzt ist."
+        set_env_value TRUSTED_PROXY ""
+    elif [ "$TRUSTED_PROXY" != "lokal" ]; then
+        set_env_value TRUSTED_PROXY "$TRUSTED_PROXY"
+    fi
+    [ -n "${PUBLIC_URL:-}" ] && set_env_value PUBLIC_URL "$PUBLIC_URL"
+    local shown="${TRUSTED_PROXY:-(noch nicht eingetragen)}"
+    [ "${TRUSTED_PROXY:-}" = "lokal" ] && shown="auf diesem Rechner (Adresse wird nach dem Start ermittelt)"
+    success "Zugriff: im Netzwerk ueber den Reverse-Proxy ${shown}"
+}
+
+# Proxy on this computer: it reaches nginx through the gateway of the app's Docker network.
+resolve_local_proxy() {
+    [ "${ACCESS_MODE:-}" = "proxy" ] && [ "${TRUSTED_PROXY:-}" = "lokal" ] || return 0
+    local id gateway
+    id=$(docker compose ps -q frontend 2>/dev/null)
+    gateway=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$id" 2>/dev/null)
+    if [ -z "$gateway" ]; then
+        warn "Gateway des Docker-Netzes nicht gefunden - TRUSTED_PROXY bitte in .env von Hand setzen."
+        return 0
+    fi
+    set_env_value TRUSTED_PROXY "$gateway"
+    info "Reverse-Proxy auf diesem Rechner: TRUSTED_PROXY=${gateway}"
+    docker compose up -d backend >/dev/null 2>&1 || { warn "Backend konnte nicht neu gestartet werden"; return 0; }
+    # the recreated backend needs a moment before it answers again
+    local i
+    sleep 2
+    for i in $(seq 1 120); do
+        curl -sf "http://localhost:${PORT_FRONTEND}/health" > /dev/null 2>&1 && return 0
+        sleep 1
+    done
+    warn "Backend antwortet nach dem Neustart noch nicht - ./setup.sh status"
+}
+
+# Address people open in the browser
+app_url() {
+    if [ "${ACCESS_MODE:-}" = "proxy" ]; then
+        echo "${PUBLIC_URL:-https://<Adresse des Reverse-Proxys>}"
+    else
+        echo "http://localhost:${PORT_FRONTEND}"
+    fi
+}
+
+# GPU mode is remembered in .env (COMPOSE_FILE), so every docker compose call uses it
+remember_gpu_mode() {
+    if [ "$USE_GPU" = true ]; then
+        set_env_value COMPOSE_FILE "docker-compose.yml:docker-compose.gpu.yml"
+    else
+        remove_env_value COMPOSE_FILE
     fi
 }
 
@@ -489,7 +601,7 @@ ensure_secrets() {
         ( umask 077; printf 'HF_TOKEN=%s\nLLM_API_KEY=%s\n' "$input_hf" "$input_key" > "$SECRETS_FILE" )
         success "Geheimnisse gespeichert"
     fi
-    set -a; . "$SECRETS_FILE"; set +a
+    load_env_file "$SECRETS_FILE"
     if [ -z "${HF_TOKEN:-}" ] && ! image_exists "$BACKEND_CPU_IMAGE" && ! image_exists "$BACKEND_GPU_IMAGE"; then
         error "HF_TOKEN fehlt in ${SECRETS_FILE} - wird zum Bauen des Backend-Images benoetigt."
         return 1
@@ -545,10 +657,18 @@ check_gpu() {
             fi
             echo ""
             echo "GPU-Modus bietet deutlich schnellere Transkription."
-            read -p "Moechten Sie den GPU-Modus verwenden? (j/N): " -n 1 -r
+            # default: the mode of the last start (COMPOSE_FILE in .env)
+            local want_gpu=false
+            if [[ "${COMPOSE_FILE:-}" == *gpu* ]]; then
+                read -p "Moechten Sie den GPU-Modus verwenden? (J/n): " -n 1 -r
+                [[ $REPLY =~ ^[Nn]$ ]] || want_gpu=true
+            else
+                read -p "Moechten Sie den GPU-Modus verwenden? (j/N): " -n 1 -r
+                [[ $REPLY =~ ^[Jj]$ ]] && want_gpu=true
+            fi
             echo ""
 
-            if [[ $REPLY =~ ^[Jj]$ ]]; then
+            if [ "$want_gpu" = true ]; then
                 # Check for NVIDIA Container Toolkit via multiple methods
                 local nvidia_docker_found=false
                 if docker info 2>/dev/null | grep -qi "nvidia"; then
@@ -631,6 +751,7 @@ wait_for_services() {
 
     echo ""
     success "Anwendung ist bereit!"
+    resolve_local_proxy
     ensure_admin
     show_success_message
     open_browser
@@ -651,8 +772,11 @@ ensure_admin() {
         read -r -p "Windows-Anmeldename (leer = spaeter): " name
     fi
     if [ -n "$name" ]; then
-        docker compose exec backend python -m auth admin "$name" || warn "Konto konnte nicht angelegt werden"
-        echo "Das Einmalpasswort bitte notieren; bei der ersten Anmeldung wird ein eigenes Passwort gesetzt."
+        if docker compose exec backend python -m auth admin "$name"; then
+            echo "Das Einmalpasswort bitte notieren; bei der ersten Anmeldung wird ein eigenes Passwort gesetzt."
+        else
+            warn "Konto konnte nicht angelegt werden. Spaeter: docker compose exec backend python -m auth admin <windows-anmeldename>"
+        fi
     else
         warn "Spaeter anlegen mit: docker compose exec backend python -m auth admin <windows-anmeldename>"
     fi
@@ -699,22 +823,19 @@ show_success_message() {
     echo "  Installation erfolgreich!"
     echo -e "==============================================${NC}"
     echo ""
-    echo "Oeffnen Sie Ihren Browser:"
-    echo -e "  ${GREEN}http://localhost:${PORT_FRONTEND}${NC}"
-
-    # Show network URL for access from other machines
-    local ip_addr
-    if [[ "$OSTYPE" == "darwin"* ]]; then
-        ip_addr=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null)
-    else
-        ip_addr=$(hostname -I 2>/dev/null | awk '{print $1}')
-    fi
-    if [ -n "$ip_addr" ] && [ "${FRONTEND_BIND:-}" != "127.0.0.1" ]; then
+    if [ "${ACCESS_MODE:-}" = "proxy" ]; then
+        echo "Aufruf ueber den https-Reverse-Proxy:"
+        echo -e "  ${GREEN}$(app_url)${NC}"
         echo ""
-        echo "Zugriff von anderen Geraeten im Netzwerk:"
-        echo -e "  ${GREEN}http://${ip_addr}:${PORT_FRONTEND}${NC}"
+        echo "Der Proxy leitet weiter an Port ${PORT_FRONTEND} dieses Rechners (per Firewall nur fuer ihn freigeben)."
+        [ -n "${TRUSTED_PROXY:-}" ] || warn "TRUSTED_PROXY ist noch leer - ohne ihn ist keine Anmeldung moeglich."
+    else
+        echo "Oeffnen Sie Ihren Browser auf diesem Rechner:"
+        echo -e "  ${GREEN}$(app_url)${NC}"
+        echo ""
+        echo "Die Anwendung ist nur auf diesem Rechner erreichbar. Fuer den Zugriff aus dem Netzwerk"
+        echo "ACCESS_MODE=proxy in .env setzen (https-Reverse-Proxy) und ./setup.sh erneut starten."
     fi
-
     echo ""
     echo "Nuetzliche Befehle:"
     echo "  ./setup.sh stop      Anwendung stoppen"
@@ -727,10 +848,13 @@ show_success_message() {
 # Open browser
 ########################################
 open_browser() {
+    local url
+    url=$(app_url)
+    [[ "$url" == *"<"* ]] && return 0   # proxy address not known
     if [[ "$OSTYPE" == "darwin"* ]]; then
-        open "http://localhost:${PORT_FRONTEND}" 2>/dev/null || true
+        open "$url" 2>/dev/null || true
     elif command -v xdg-open &> /dev/null; then
-        xdg-open "http://localhost:${PORT_FRONTEND}" 2>/dev/null || true
+        xdg-open "$url" 2>/dev/null || true
     fi
 }
 
@@ -753,6 +877,8 @@ do_start() {
     check_gpu
 
     ensure_config || exit 1
+    ensure_access
+    remember_gpu_mode
     ensure_secrets || exit 1
     check_llm
 
@@ -768,11 +894,11 @@ do_start() {
 
     if [ "$USE_GPU" = true ]; then
         info "Baue und starte im GPU-Modus..."
-        docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build || { error "Build/Start fehlgeschlagen"; exit 1; }
     else
         info "Baue und starte im CPU-Modus..."
-        docker compose up -d --build || { error "Build/Start fehlgeschlagen"; exit 1; }
     fi
+    # COMPOSE_FILE in .env selects the GPU override (remember_gpu_mode)
+    docker compose up -d --build || { error "Build/Start fehlgeschlagen"; exit 1; }
 
     wait_for_services
 }
@@ -823,7 +949,7 @@ do_status() {
         echo -e "${RED}Frontend: Nicht erreichbar${NC}"
     fi
 
-    [ -f "$SECRETS_FILE" ] && { set -a; . "$SECRETS_FILE"; set +a; }
+    load_env_file "$SECRETS_FILE"
     if [ -n "${LLM_BASE_URL:-}" ] && curl -s -m 5 -o /dev/null -H "Authorization: Bearer ${LLM_API_KEY:-}" "${LLM_BASE_URL%/}/models"; then
         echo -e "${GREEN}LLM (${LLM_BASE_URL}): Erreichbar${NC}"
     else
@@ -831,7 +957,7 @@ do_status() {
     fi
 
     echo ""
-    echo "URL: http://localhost:${PORT_FRONTEND}"
+    echo "URL: $(app_url)"
     echo ""
 }
 

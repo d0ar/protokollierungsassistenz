@@ -26,9 +26,8 @@ services:
     build:
       context: ./app/frontend
     ports:
-      # FRONTEND_BIND=127.0.0.1: reachable only from this machine (setup.sh/setup.ps1 set it for
-      # local use with AUTH_INSECURE_HTTP=1, so no password crosses the network over plain http)
-      - "${FRONTEND_BIND:-0.0.0.0}:${PORT_FRONTEND:-3000}:8080"
+      # FRONTEND_BIND=127.0.0.1: reachable only on this computer (setup: ACCESS_MODE=local)
+      - "${FRONTEND_BIND:+${FRONTEND_BIND}:}${PORT_FRONTEND:-3000}:8080"
     volumes:
       # corporate design (requirement 23): branding/<name>, chosen with BRANDING in .env
       - ./branding/${BRANDING:-standard}:/usr/share/nginx/html/branding:ro

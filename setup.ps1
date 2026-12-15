@@ -27,12 +27,15 @@ Set-Location $ScriptDir
 function Import-EnvFile([string]$Path) {
     if (-not (Test-Path $Path)) { return }
     foreach ($line in Get-Content $Path) {
-        if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
-            $value = $Matches[2].Trim()
+        if ($line -match '^\s*(export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
+            $key = $Matches[2]
+            $value = $Matches[3].Trim()
             if ($value.Length -ge 2 -and (($value[0] -eq "'" -and $value[-1] -eq "'") -or ($value[0] -eq '"' -and $value[-1] -eq '"'))) {
                 $value = $value.Substring(1, $value.Length - 2)
+            } else {
+                $value = ($value -replace '\s+#.*$', '').Trim()   # trailing " # comment" as in docker compose
             }
-            [Environment]::SetEnvironmentVariable($Matches[1], $value, "Process")
+            [Environment]::SetEnvironmentVariable($key, $value, "Process")
         }
     }
 }
@@ -345,12 +348,24 @@ function Test-ExistingInstallation {
     $exitedContainers = docker compose ps --status exited -q 2>&1
     $exitedCount = if ($exitedContainers) { @($exitedContainers).Count } else { 0 }
 
+    $services = docker compose config --services 2>$null
+    $expectedCount = if ($services) { @($services).Count } else { 2 }
+
+    # GPU installations from before COMPOSE_FILE was remembered
+    if (-not $env:COMPOSE_FILE -and (Test-Path ".env")) {
+        $backendImage = docker compose ps backend --format "{{.Image}}" 2>$null
+        if ($backendImage -match ":gpu") {
+            Set-EnvValue "COMPOSE_FILE" "docker-compose.yml;docker-compose.gpu.yml"
+            Write-Info "GPU-Modus erkannt und in .env gemerkt"
+        }
+    }
+
     # All healthy and running
-    if ($runningCount -ge 3 -and $unhealthyCount -eq 0) {
+    if ($runningCount -ge $expectedCount -and $unhealthyCount -eq 0) {
         Write-Host ""
         Write-Host "Die Anwendung laeuft bereits!" -ForegroundColor Green
         Write-Host ""
-        Write-Host "  Frontend: http://localhost:$PORT_FRONTEND"
+        Write-Host "  Adresse: $(Get-AppUrl)"
         Write-Host ""
         Write-Host "Optionen:"
         Write-Host "  1. Browser oeffnen"
@@ -363,7 +378,7 @@ function Test-ExistingInstallation {
 
         switch ($choice) {
             "1" {
-                Start-Process "http://localhost:$PORT_FRONTEND"
+                Open-AppInBrowser
                 exit 0
             }
             "2" {
@@ -385,7 +400,7 @@ function Test-ExistingInstallation {
     }
 
     # Some containers exist but not all healthy - partial/failed installation
-    if ($exitedCount -gt 0 -or $unhealthyCount -gt 0 -or $runningCount -lt 3) {
+    if ($exitedCount -gt 0 -or $unhealthyCount -gt 0 -or $runningCount -lt $expectedCount) {
         Write-Host ""
         Write-Warn "Es wurde eine unvollstaendige Installation gefunden!"
         Write-Host ""
@@ -424,14 +439,128 @@ function Test-ExistingInstallation {
 #######################################
 # Ensure .env with the LLM endpoint exists
 #######################################
+# .env is written as UTF-8 without BOM (docker compose reads it)
+function Write-EnvLines([string[]]$Lines) {
+    $path = Join-Path (Get-Location) ".env"
+    [System.IO.File]::WriteAllLines($path, $Lines, (New-Object System.Text.UTF8Encoding($false)))
+}
+
 function Set-EnvValue([string]$Key, [string]$Value) {
     $lines = @(Get-Content ".env")
     $found = $false
-    $lines = $lines | ForEach-Object {
-        if ($_ -match "^$Key=") { $found = $true; "$Key=$Value" } else { $_ }
-    }
+    $pattern = "^" + [regex]::Escape($Key) + "="
+    $lines = @($lines | ForEach-Object {
+        if ($_ -match $pattern) { $found = $true; "$Key=$Value" } else { $_ }
+    })
     if (-not $found) { $lines += "$Key=$Value" }
-    Set-Content -Path ".env" -Value $lines -Encoding UTF8
+    Write-EnvLines $lines
+    [Environment]::SetEnvironmentVariable($Key, $Value, "Process")
+}
+
+function Remove-EnvValue([string]$Key) {
+    $pattern = "^" + [regex]::Escape($Key) + "="
+    $lines = @(Get-Content ".env" | Where-Object { $_ -notmatch $pattern })
+    Write-EnvLines $lines
+    [Environment]::SetEnvironmentVariable($Key, $null, "Process")
+}
+
+#######################################
+# Access and sign-in (ADR-0010): signing in needs https or a local-only installation
+#######################################
+# ACCESS_MODE in .env: "local" = only this computer, http://localhost (AUTH_INSECURE_HTTP=1,
+# port bound to 127.0.0.1); "proxy" = in the network behind the IT's https reverse proxy.
+function Initialize-Access {
+    $mode = $env:ACCESS_MODE
+    if (-not $mode) {
+        # installations from before this setting
+        if ($env:TRUSTED_PROXY) { $mode = "proxy" }
+        elseif ($env:AUTH_INSECURE_HTTP -eq "1") { $mode = "local" }
+    }
+    if (-not $mode) {
+        Write-Host ""
+        Write-Host "Wie soll die Anwendung genutzt werden? Anmelden geht nur ueber https oder lokal."
+        Write-Host "  1. Nur auf diesem Rechner (Einzelplatz oder Test): http://localhost:$PORT_FRONTEND"
+        Write-Host "  2. Im Netzwerk ueber den https-Reverse-Proxy der IT"
+        $choice = Read-Host "Ihre Wahl (1/2) [1]"
+        $mode = if ($choice -eq "2") { "proxy" } else { "local" }
+    }
+
+    if ($mode -eq "local") {
+        Set-EnvValue "ACCESS_MODE" "local"
+        Set-EnvValue "FRONTEND_BIND" "127.0.0.1"
+        Set-EnvValue "AUTH_INSECURE_HTTP" "1"
+        Write-Success "Zugriff: nur auf diesem Rechner (http://localhost:$PORT_FRONTEND)"
+        return
+    }
+
+    Set-EnvValue "ACCESS_MODE" "proxy"
+    Remove-EnvValue "FRONTEND_BIND"
+    Remove-EnvValue "AUTH_INSECURE_HTTP"
+    if (-not $env:TRUSTED_PROXY -or -not $env:PUBLIC_URL) {
+        Write-Host ""
+        Write-Host "Adresse des Reverse-Proxys (IP oder Netz, kommagetrennt). Laeuft er auf diesem Rechner,"
+        Write-Host "geben Sie ""lokal"" ein - die Adresse wird dann nach dem Start ermittelt."
+        $proxy = Read-Host "Proxy [$($env:TRUSTED_PROXY)]"
+        if ($proxy) { $env:TRUSTED_PROXY = $proxy }
+        $url = Read-Host "https-Adresse der Anwendung, z. B. https://protokoll.example.intern [$($env:PUBLIC_URL)]"
+        if ($url) { $env:PUBLIC_URL = $url }
+    }
+    if (-not $env:TRUSTED_PROXY) {
+        Write-Warn "Kein Reverse-Proxy eingetragen: Anmelden ist erst moeglich, wenn TRUSTED_PROXY in .env gesetzt ist."
+        Set-EnvValue "TRUSTED_PROXY" ""
+    } elseif ($env:TRUSTED_PROXY -ne "lokal") {
+        Set-EnvValue "TRUSTED_PROXY" $env:TRUSTED_PROXY
+    }
+    if ($env:PUBLIC_URL) { Set-EnvValue "PUBLIC_URL" $env:PUBLIC_URL }
+    $shown = if ($env:TRUSTED_PROXY -eq "lokal") { "auf diesem Rechner (Adresse wird nach dem Start ermittelt)" } elseif ($env:TRUSTED_PROXY) { $env:TRUSTED_PROXY } else { "(noch nicht eingetragen)" }
+    Write-Success "Zugriff: im Netzwerk ueber den Reverse-Proxy $shown"
+}
+
+# Proxy on this computer: it reaches nginx through the gateway of the app's Docker network.
+function Resolve-LocalProxy {
+    if ($env:ACCESS_MODE -ne "proxy" -or $env:TRUSTED_PROXY -ne "lokal") { return }
+    $id = docker compose ps -q frontend 2>$null
+    $gateway = if ($id) { docker inspect -f "{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}" $id 2>$null } else { $null }
+    if (-not $gateway) {
+        Write-Warn "Gateway des Docker-Netzes nicht gefunden - TRUSTED_PROXY bitte in .env von Hand setzen."
+        return
+    }
+    Set-EnvValue "TRUSTED_PROXY" "$gateway"
+    Write-Info "Reverse-Proxy auf diesem Rechner: TRUSTED_PROXY=$gateway"
+    docker compose up -d backend 2>&1 | Out-Null
+    # the recreated backend needs a moment before it answers again
+    Start-Sleep -Seconds 2
+    for ($i = 0; $i -lt 120; $i++) {
+        try {
+            $response = Invoke-WebRequest -Uri "http://localhost:$PORT_FRONTEND/health" -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
+            if ($response.StatusCode -eq 200) { return }
+        } catch { }
+        Start-Sleep -Seconds 1
+    }
+    Write-Warn "Backend antwortet nach dem Neustart noch nicht - .\setup.ps1 status"
+}
+
+# Address people open in the browser
+function Get-AppUrl {
+    if ($env:ACCESS_MODE -eq "proxy") {
+        if ($env:PUBLIC_URL) { return $env:PUBLIC_URL }
+        return "https://<Adresse des Reverse-Proxys>"
+    }
+    return "http://localhost:$PORT_FRONTEND"
+}
+
+function Open-AppInBrowser {
+    $url = Get-AppUrl
+    if ($url -notmatch "<") { Start-Process $url }
+}
+
+# GPU mode is remembered in .env (COMPOSE_FILE), so every docker compose call uses it
+function Save-GpuMode {
+    if ($script:USE_GPU) {
+        Set-EnvValue "COMPOSE_FILE" "docker-compose.yml;docker-compose.gpu.yml"
+    } else {
+        Remove-EnvValue "COMPOSE_FILE"
+    }
 }
 
 function Initialize-Config {
@@ -451,32 +580,6 @@ function Initialize-Config {
         Set-EnvValue "LLM_MODEL" $env:LLM_MODEL
     }
     Write-Success "LLM: $($env:LLM_MODEL) @ $($env:LLM_BASE_URL)"
-
-    Initialize-AccessMode
-}
-
-# Signing in needs https (reverse proxy, TRUSTED_PROXY). On a single PC without one, allow plain
-# http and publish the frontend only on 127.0.0.1, so no password crosses the network unencrypted.
-# Asked once; the answer stays in .env.
-function Initialize-AccessMode {
-    if (Select-String -Path ".env" -Pattern "^AUTH_INSECURE_HTTP=" -Quiet) { return }
-    if ($env:TRUSTED_PROXY) {
-        Set-EnvValue "AUTH_INSECURE_HTTP" "0"
-        return
-    }
-    Write-Host ""
-    Write-Host "Die Anmeldung geht nur ueber https (Reverse-Proxy mit Zertifikat, siehe README)."
-    Write-Host "Ohne Proxy kann die Anwendung nur auf diesem PC genutzt werden, ueber http://localhost."
-    $answer = Read-Host "Nur auf diesem PC nutzen (ohne https, aus dem Netzwerk nicht erreichbar)? [J/n]"
-    if ($answer -match '^[nN]') {
-        Set-EnvValue "AUTH_INSECURE_HTTP" "0"
-        Write-Warn "Bitte den Reverse-Proxy einrichten und seine Adresse als TRUSTED_PROXY in .env eintragen."
-    } else {
-        Set-EnvValue "AUTH_INSECURE_HTTP" "1"
-        Set-EnvValue "FRONTEND_BIND" "127.0.0.1"
-        Write-Success "Nur auf diesem PC: http://localhost:$PORT_FRONTEND"
-    }
-    Import-EnvFile ".env"
 }
 
 #######################################
@@ -580,9 +683,16 @@ function Test-GPU {
     # Step 3: Ask user about GPU mode
     Write-Host ""
     Write-Host "GPU-Modus bietet deutlich schnellere Transkription."
-    $response = Read-Host "Moechten Sie den GPU-Modus verwenden? (j/N)"
+    # default: the mode of the last start (COMPOSE_FILE in .env)
+    if ($env:COMPOSE_FILE -match "gpu") {
+        $response = Read-Host "Moechten Sie den GPU-Modus verwenden? (J/n)"
+        $wantGpu = -not ($response -match "^[Nn]$")
+    } else {
+        $response = Read-Host "Moechten Sie den GPU-Modus verwenden? (j/N)"
+        $wantGpu = $response -match "^[Jj]$"
+    }
 
-    if ($response -match "^[Jj]$") {
+    if ($wantGpu) {
         $dockerInfo = docker info 2>&1
         if ($dockerInfo -match "nvidia") {
             $script:USE_GPU = $true
@@ -645,9 +755,10 @@ function Wait-ForServices {
 
     Write-Host ""
     Write-Success "Anwendung ist bereit!"
+    Resolve-LocalProxy
     Initialize-Admin
     Show-SuccessMessage
-    Start-Process "http://localhost:$PORT_FRONTEND"
+    Open-AppInBrowser
     return $true
 }
 
@@ -663,7 +774,11 @@ function Initialize-Admin {
     $name = Read-Host "Windows-Anmeldename (leer = spaeter)"
     if ($name) {
         docker compose exec backend python -m auth admin $name
-        Write-Host "Das Einmalpasswort bitte notieren; bei der ersten Anmeldung wird ein eigenes Passwort gesetzt."
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "Das Einmalpasswort bitte notieren; bei der ersten Anmeldung wird ein eigenes Passwort gesetzt."
+        } else {
+            Write-Warn "Konto konnte nicht angelegt werden. Spaeter: docker compose exec backend python -m auth admin <windows-anmeldename>"
+        }
     } else {
         Write-Warn "Spaeter anlegen mit: docker compose exec backend python -m auth admin <windows-anmeldename>"
     }
@@ -707,8 +822,19 @@ function Show-SuccessMessage {
     Write-Host "  Installation erfolgreich!" -ForegroundColor Cyan
     Write-Host "==============================================" -ForegroundColor Cyan
     Write-Host ""
-    Write-Host "Oeffnen Sie Ihren Browser:"
-    Write-Host "  http://localhost:$PORT_FRONTEND" -ForegroundColor Green
+    if ($env:ACCESS_MODE -eq "proxy") {
+        Write-Host "Aufruf ueber den https-Reverse-Proxy:"
+        Write-Host "  $(Get-AppUrl)" -ForegroundColor Green
+        Write-Host ""
+        Write-Host "Der Proxy leitet weiter an Port $PORT_FRONTEND dieses Rechners (per Firewall nur fuer ihn freigeben)."
+        if (-not $env:TRUSTED_PROXY) { Write-Warn "TRUSTED_PROXY ist noch leer - ohne ihn ist keine Anmeldung moeglich." }
+    } else {
+        Write-Host "Oeffnen Sie Ihren Browser auf diesem Rechner:"
+        Write-Host "  $(Get-AppUrl)" -ForegroundColor Green
+        Write-Host ""
+        Write-Host "Die Anwendung ist nur auf diesem Rechner erreichbar. Fuer den Zugriff aus dem Netzwerk"
+        Write-Host "ACCESS_MODE=proxy in .env setzen (https-Reverse-Proxy) und .\setup.ps1 erneut starten."
+    }
     Write-Host ""
     Write-Host "Nuetzliche Befehle:"
     Write-Host "  .\setup.ps1 stop      Anwendung stoppen"
@@ -752,6 +878,8 @@ function Invoke-Start {
     Test-GPU
 
     Initialize-Config
+    Initialize-Access
+    Save-GpuMode
     if (-not (Initialize-Secrets)) {
         Read-Host "Druecken Sie Enter zum Beenden"
         exit 1
@@ -770,11 +898,11 @@ function Invoke-Start {
 
     if ($script:USE_GPU) {
         Write-Info "Baue und starte im GPU-Modus..."
-        docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
     } else {
         Write-Info "Baue und starte im CPU-Modus..."
-        docker compose up -d --build
     }
+    # COMPOSE_FILE in .env selects the GPU override (Save-GpuMode)
+    docker compose up -d --build
     if ($LASTEXITCODE -ne 0) {
         Write-Err "Build/Start fehlgeschlagen"
         Read-Host "Druecken Sie Enter zum Beenden"
@@ -849,7 +977,7 @@ function Show-Status {
     }
 
     Write-Host ""
-    Write-Host "URL: http://localhost:$PORT_FRONTEND"
+    Write-Host "URL: $(Get-AppUrl)"
     Write-Host ""
 }
 

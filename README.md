@@ -292,10 +292,16 @@ Beim ersten Start fragt das Skript nach:
 Danach **baut** es die Images lokal (beim ersten Mal 15–40 Minuten). Das Skript zeigt Fortschrittsmeldungen und
 öffnet am Ende automatisch den Browser.
 
-Außerdem fragt es einmal, ob die Anwendung **nur auf diesem PC** genutzt wird. Mit „Ja“ (Voreinstellung) geht
-die Anmeldung ohne https über `http://localhost:3000` (`AUTH_INSECURE_HTTP=1`), und die Anwendung ist aus dem
-Netzwerk nicht erreichbar (`FRONTEND_BIND=127.0.0.1`). Mit „Nein“ gehört ein Reverse-Proxy mit Zertifikat
-davor, siehe [Anmeldung](#anmeldung).
+Außerdem fragt es einmal, **wie die Anwendung genutzt wird** (landet als `ACCESS_MODE` in `.env`):
+
+1. **Nur auf diesem PC** (Voreinstellung): Die Anmeldung geht ohne https über `http://localhost:3000`
+   (`AUTH_INSECURE_HTTP=1`), und die Anwendung ist aus dem Netzwerk nicht erreichbar (`FRONTEND_BIND=127.0.0.1`).
+2. **Im Netzwerk über den https-Reverse-Proxy der IT**: Das Skript fragt nach der Adresse des Proxys
+   (`TRUSTED_PROXY`; läuft er auf demselben Rechner, „lokal“ eingeben, dann ermittelt das Skript die Adresse nach
+   dem Start) und nach der https-Adresse der Anwendung (`PUBLIC_URL`), siehe [Anmeldung](#anmeldung).
+
+Wer den GPU-Modus wählt, behält ihn: Das Skript schreibt `COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml`
+(Windows: `;`) in `.env`, sodass auch ein einfaches `docker compose …` die GPU-Datei nutzt.
 
 ---
 
@@ -305,7 +311,8 @@ Nach Abschluss des Setups ist die Anwendung auf diesem PC erreichbar unter:
 
 **http://localhost:3000**
 
-Anmelden lässt sich dort nur im Modus „nur auf diesem PC“; sonst über die https-Adresse des Proxys.
+Anmelden lässt sich dort nur im Modus „nur auf diesem PC“; sonst über die https-Adresse des Proxys. Beim ersten
+Start bietet das Skript an, das erste Administratorkonto anzulegen (Einmalpasswort, siehe [Anmeldung](#anmeldung)).
 
 ---
 
@@ -405,7 +412,7 @@ docker compose exec backend python -m auth admin mmustermann --name "Max Musterm
 ```
 
 Der Befehl gibt ein **Einmalpasswort** aus (7 Tage gültig); bei der ersten Anmeldung wird ein eigenes Passwort
-gesetzt. `setup.sh` bietet den Schritt beim ersten Start an.
+gesetzt. `setup.sh` und `setup.ps1` bieten den Schritt beim ersten Start an.
 
 - Passwörter: mindestens 8 Zeichen, Groß- und Kleinbuchstaben, Ziffer, keine häufig verwendeten; Wechsel nach
   365 Tagen. Ab dem 5. Fehlversuch wächst die Wartezeit (bis 15 Minuten), gesperrt wird nie.
@@ -797,6 +804,10 @@ erreichen `/api/groups/{g}/…`; alle anderen Gruppen antworten mit 404.
 | `LLM_CONTEXT_TOKENS`     | Kontextfenster für die automatische Zuordnung (sonst aus `/v1/models` gelesen) | auto / `32768` |
 | `PUID` / `PGID`          | Benutzer, unter dem das Backend läuft (Eigentümer von `./data`) | `1000` |
 | `BRANDING`               | Ordner unter `branding/`, in Frontend und Backend eingebunden (Compose) | `standard` |
+| `ACCESS_MODE`            | Von den Setup-Skripten gesetzt: `local` (nur dieser PC) oder `proxy` (https-Reverse-Proxy) | wird gefragt |
+| `FRONTEND_BIND`          | Adresse, auf der der Frontend-Port lauscht, z. B. `127.0.0.1` (leer = alle) | - |
+| `PUBLIC_URL`             | https-Adresse hinter dem Proxy, zeigen die Setup-Skripte an | - |
+| `COMPOSE_FILE`           | Von den Setup-Skripten im GPU-Modus gesetzt (nimmt `docker-compose.gpu.yml` dazu) | - |
 | `TRUSTED_PROXY`          | Reverse-Proxy, dessen `X-Forwarded-For`/`-Proto` geglaubt werden (IPs/Netze, kommagetrennt) | - |
 | `AUTH_REMEMBER_DAYS`     | Längstes „Angemeldet bleiben“ (max. 30, 0 = aus) | `30`     |
 | `AUTH_INSECURE_HTTP`     | `1`: Anmeldung über unverschlüsseltes http erlauben (nur Entwicklung oder ein einzelner PC mit `FRONTEND_BIND=127.0.0.1`) | `0` |
