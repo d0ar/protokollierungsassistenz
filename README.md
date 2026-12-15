@@ -530,6 +530,7 @@ protokollierungsassistenz/
 │       ├── constraints.txt   # exact dependency versions verified on the RTX 5090
 │       └── tests/            # pytest, no ML stack needed
 ├── scripts/
+│   ├── release.sh         # publishes the images to a registry and builds the start bundle
 │   ├── smoke-test-gpu.sh  # checks that transcription really runs on the GPU
 │   └── e2e/               # browser tests of the whole workflow (Playwright)
 ├── branding/              # corporate designs (theme.json, logo, fonts, optional Word template)
