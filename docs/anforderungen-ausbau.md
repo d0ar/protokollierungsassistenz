@@ -653,3 +653,22 @@ Frontend: `createSession` lädt über `XMLHttpRequest` hoch (`fetch` meldet kein
 |---|---|
 | Vitest | 118/118, davon 6 neu (Restzeit und MB-Angaben; Balken, dann Speichern auf dem Server, dann geöffnet; Nachfrage beim Verlassen; Abbrechen ohne Fehlermeldung mit erhaltener Datei; Verbindungsabbruch erklärt) |
 | Browser (Testhost, Chromium, Upload gedrosselt) | 7,2 MB mit 400 kB/s: „27 % · 2,0 von 7,2 MB · noch etwa 20 Sekunden“, Abbrechen → Liste unverändert (28 Sitzungen vorher und nachher); Aufnahme mit Einladung bei 60 kB/s: „Wird auf dem Server gespeichert …“, danach Transkription wie gewohnt |
+
+## Erweiterung (2026-12-16): Anforderung 40
+
+### 40. Schritte als Schaltflächen
+- Die Schrittanzeige „Hochladen › Zuordnen › Protokoll & Export“ zeigt jeden Schritt als Schaltfläche mit Rahmen:
+  erreichbare Schritte sind weiß mit Schatten, beim Überfahren in der Hauptfarbe und mit Hand-Zeiger; der aktuelle
+  Schritt ist ausgefüllt; erledigte Schritte tragen einen grünen Haken. Zwischen den Schritten steht ein Pfeil.
+- Noch nicht erreichbare Schritte (vor dem Ende der Transkription) sind blass und gestrichelt; der Tooltip sagt
+  „Erst möglich, wenn das Transkript fertig ist“. Erreichbare Schritte nennen im Tooltip, was dort passiert.
+- Verhalten unverändert: „Hochladen“ führt zur Startseite, die anderen beiden wechseln die Ansicht.
+
+### Stand der Umsetzung 40 (2026-12-16)
+
+Nur Frontend (`StepIndicator`).
+
+| Nachweis | |
+|---|---|
+| Vitest | 120/120, davon 2 neu (aktueller Schritt markiert, andere anklickbar; gesperrter Schritt erklärt) |
+| Browser (Testhost, Chromium) | während der Transkription, in der Zuordnung, beim Überfahren und auf der Protokollseite angesehen; Wechsel Zuordnen → Protokoll → Zuordnen über die Schritte. Von drei Läufen blieb einer beim letzten Klick auf „Zuordnen“ hängen (Schaltfläche gesperrt), die beiden folgenden liefen durch; die Freigabe der Schritte hat sich nicht geändert. |
