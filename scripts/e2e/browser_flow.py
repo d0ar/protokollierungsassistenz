@@ -188,7 +188,7 @@ with sync_playwright() as p:
     path = dl.value.path()
     step(f"downloaded {dl.value.suggested_filename} ({os.path.getsize(path)} bytes)")
     with page.expect_download(timeout=120000) as dl2:
-        page.get_by_role("link", name="Word (.docx)", exact=True).click()
+        page.get_by_role("link", name="Word (.docx)", exact=True).first.click()  # protocol (the second is the transcript)
     step(f"downloaded {dl2.value.suggested_filename}")
     page.screenshot(path=f"{OUT}/13-export.png", full_page=True)
 

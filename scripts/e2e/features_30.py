@@ -10,6 +10,7 @@ e2e_signin.py). Creates its own session and deletes it at the end.
 import os
 import re
 import sys
+import time
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -19,6 +20,16 @@ OUT = os.environ.get("OUT_DIR", "/out")
 WAV = sys.argv[1]
 TITLE = "E2E Diktat"
 NAME = "E2E Sprecherin"
+
+
+def wait_level(page, timeout=15):
+    """Level meter moves (polled: wait_for_function needs eval, which the CSP forbids)."""
+    end = time.time() + timeout
+    while time.time() < end:
+        if page.evaluate("() => Number(document.querySelector('[role=meter]')?.getAttribute('aria-valuenow'))") > 5:
+            return
+        page.wait_for_timeout(250)
+    raise TimeoutError("level meter does not move")
 
 
 def step(msg):
@@ -53,7 +64,7 @@ with sync_playwright() as p:
     view = page.get_by_test_id("recording-view")
     expect(view).to_be_visible()
     meter = page.get_by_role("meter", name="Pegel")
-    page.wait_for_function("() => Number(document.querySelector('[role=meter]').getAttribute('aria-valuenow')) > 5", timeout=15_000)
+    wait_level(page)
     step(f"recording view open, level meter moves ({meter.get_attribute('aria-valuenow')} %)")
 
     # ----- record, pause, continue -----
@@ -81,7 +92,7 @@ with sync_playwright() as p:
     row.get_by_role("button", name="Öffnen").click()
     resume = page.get_by_role("button", name=re.compile("Fort.?setzen"))
     expect(resume).to_be_visible()
-    page.wait_for_function("() => Number(document.querySelector('[role=meter]').getAttribute('aria-valuenow')) > 5", timeout=15_000)
+    wait_level(page)
     resume.click()
     expect(page.get_by_text("Aufnahme läuft", exact=True)).to_be_visible()
     page.wait_for_timeout(8_000)

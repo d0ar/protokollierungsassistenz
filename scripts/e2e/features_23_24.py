@@ -125,7 +125,7 @@ with sync_playwright() as p:
 
     # Word export in the design of the active theme.json
     with page.expect_download(timeout=120_000) as dl:
-        page.get_by_role("link", name="Word (.docx)", exact=True).click()
+        page.get_by_role("link", name="Word (.docx)", exact=True).first.click()  # protocol (the second is the transcript)
     data = open(dl.value.path(), "rb").read()
     z = zipfile.ZipFile(io.BytesIO(data))
     doc = z.read("word/document.xml").decode()

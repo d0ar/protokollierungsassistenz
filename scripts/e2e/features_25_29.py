@@ -80,7 +80,7 @@ with sync_playwright() as p:
     second.click()
     expect(page.get_by_text("1 Satz markiert")).to_be_visible()
     page.get_by_role("button", name=re.compile("Sprecher ändern")).click()
-    page.get_by_role("menuitem", name="+ Neuer Sprecher …").click()
+    page.get_by_role("menuitem", name="Neuer Sprecher …").click()
     page.get_by_label("Name des neuen Sprechers").fill(NEW_NAME)
     page.get_by_role("button", name="Anlegen").click()
     expect(page.get_by_role("button", name=f"{NEW_NAME}:")).to_be_visible()

@@ -758,4 +758,4 @@ Knöpfe in eine zweite Zeile zu schieben. Bundle +13 kB (gzip +3 kB). Browsertes
 | Vitest | 134/134, davon 3 neu (`iconPolicy.test.ts`: Quellen gefunden, keine Emojis/Symbolzeichen außer Satzpfeilen, keine eigenen SVGs und Tabler nur in `Icons.tsx`); 5 Testdateien auf Namen ohne Symbol umgestellt |
 | npm audit | Produktionsabhängigkeiten 0 Meldungen (die 21 Meldungen betreffen wie zuvor nur Entwicklungswerkzeuge) |
 | Browser (Testhost, Chromium, `scripts/e2e/icons_screens.py`) | 17 Ansichten vorher (main) und nachher (Vorschau-Container) an Wegwerf-Kopien in „Smoke-Test“: Passwortregeln, Start (Upload/Live), Benutzermenü, Aufnahme, Zuordnung, Suche, Papierkorb, Bearbeitungsmodus, Sprecher, Einstellungen, „nur Ansicht“, Protokollseite, Export, Verwaltung (3 Reiter) |
-
+| Browsertests nach dem Einspielen (Testhost) | feature_35, features_30, features_32, features_17_21, features_23_24, features_25_29, feature_41 bestanden. Nebenbei behoben: features_30 wartete per `wait_for_function` (scheitert an der CSP seit Anforderung 35, jetzt abgefragt), features_23_24/browser_flow klicken den ersten der zwei Word-Links (seit Anforderung 37) |
