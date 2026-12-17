@@ -202,6 +202,13 @@ with sync_playwright() as p:
         page.screenshot(path=f"{OUT}/c-failure.png")
         raise
     finally:
+        # close the page first: an open page holds the session lock and the delete answers 423
+        page.close()
         for s in created:
-            api.delete(f"{BASE}/api/sessions/{s}")
+            for _ in range(20):
+                r = api.delete(f"{BASE}/api/sessions/{s}")
+                if r.status != 423:
+                    break
+                time.sleep(5)
+            step(f"test session {s} deleted: HTTP {r.status}")
         browser.close()
