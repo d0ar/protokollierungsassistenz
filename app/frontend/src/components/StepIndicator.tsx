@@ -1,3 +1,4 @@
+import { CheckIcon, ChevronRightIcon } from './Icons';
 export type Step = 'upload' | 'assign' | 'protocol';
 
 const STEPS: { id: Step; name: string; hint: string }[] = [
@@ -53,14 +54,12 @@ export default function StepIndicator({ current, enabled, onSelect }: StepIndica
                 className={`group flex items-center gap-2 pl-1 pr-3 py-1 rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 ${look}`}
               >
                 <span className={`w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-xs font-semibold transition-colors ${badge}`}>
-                  {done ? '✓' : i + 1}
+                  {done ? <CheckIcon className="w-4 h-4" /> : i + 1}
                 </span>
                 <span className={isCurrent ? 'font-medium' : ''}>{step.name}</span>
               </button>
               {i < STEPS.length - 1 && (
-                <svg viewBox="0 0 24 24" className="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                  <path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
+                <ChevronRightIcon className="w-4 h-4 text-gray-400" />
               )}
             </li>
           );

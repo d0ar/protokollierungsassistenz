@@ -3,6 +3,7 @@ import { ApiError, endMySignIn, listMySignIns, signOutAndReload, type SignIn } f
 import { useAuth } from '../lib/auth';
 import { ChangePasswordForm } from './AuthForms';
 import Modal from './Modal';
+import { ChevronDownIcon, UserIcon } from './Icons';
 
 const dateFmt = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle: 'short' });
 const when = (ts: number) => dateFmt.format(new Date(ts * 1000));
@@ -97,7 +98,9 @@ export default function UserMenu({ onAdmin }: { onAdmin?: () => void }) {
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        👤 {account.display_name} ▾
+        <span className="inline-flex items-center gap-1.5">
+          <UserIcon /> {account.display_name} <ChevronDownIcon />
+        </span>
       </button>
       {open && (
         <div role="menu" className="absolute right-0 mt-1 w-60 bg-white border border-gray-200 rounded-lg shadow-lg z-40 py-1 text-sm">

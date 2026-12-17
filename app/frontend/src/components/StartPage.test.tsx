@@ -91,7 +91,7 @@ describe('StartPage (requirement 30)', () => {
 
   it('recording over plain http explains why it is not possible', async () => {
     await setup();
-    fireEvent.click(screen.getByRole('tab', { name: '🎙 Live aufnehmen' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Live aufnehmen' }));
     expect(screen.getByRole('alert').textContent).toMatch(/https:\/\//);
     expect((screen.getByRole('button', { name: /Weiter zur Aufnahme/ }) as HTMLButtonElement).disabled).toBe(true);
   });

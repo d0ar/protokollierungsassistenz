@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { topColor } from '../lib/transcript';
 import type { Top, TrashItem } from '../types';
+import { AddIcon, ChevronDownIcon, ChevronUpIcon, DeleteIcon, EditIcon, MoveDownIcon, MoveUpIcon } from './Icons';
 
 interface AgendaPanelProps {
   tops: Top[];
@@ -100,12 +101,12 @@ export default function AgendaPanel(props: AgendaPanelProps) {
                   </button>
                   <div className={`flex flex-col items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity ${readOnly ? 'hidden' : ''}`}>
                     <div className="flex">
-                      <IconButton label="Nach oben" disabled={index === 0} onClick={() => props.onMove(index, index - 1)}>▲</IconButton>
-                      <IconButton label="Nach unten" disabled={index === tops.length - 1} onClick={() => props.onMove(index, index + 1)}>▼</IconButton>
+                      <IconButton label="Nach oben" disabled={index === 0} onClick={() => props.onMove(index, index - 1)}><MoveUpIcon className="w-3.5 h-3.5" /></IconButton>
+                      <IconButton label="Nach unten" disabled={index === tops.length - 1} onClick={() => props.onMove(index, index + 1)}><MoveDownIcon className="w-3.5 h-3.5" /></IconButton>
                     </div>
                     <div className="flex">
-                      <IconButton label="Bearbeiten" onClick={() => setEditing(top.id)}>✎</IconButton>
-                      <IconButton label="TOP löschen" danger onClick={() => props.onDelete(top.id)}>🗑</IconButton>
+                      <IconButton label="Bearbeiten" onClick={() => setEditing(top.id)}><EditIcon className="w-3.5 h-3.5" /></IconButton>
+                      <IconButton label="TOP löschen" danger onClick={() => props.onDelete(top.id)}><DeleteIcon className="w-3.5 h-3.5" /></IconButton>
                     </div>
                   </div>
                 </div>
@@ -117,7 +118,9 @@ export default function AgendaPanel(props: AgendaPanelProps) {
       <div className="border-t border-gray-200 p-2 space-y-2">
         <div className="flex gap-2">
           <button onClick={props.onAdd} disabled={readOnly} className="disabled:opacity-40 flex-1 px-2 py-1.5 text-xs bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700">
-            + TOP hinzufügen
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <AddIcon /> TOP hinzufügen
+            </span>
           </button>
           <button
             onClick={props.onRenumber}
@@ -135,8 +138,10 @@ export default function AgendaPanel(props: AgendaPanelProps) {
               className="w-full flex justify-between items-center px-2 py-1.5 text-xs text-gray-600 hover:bg-gray-50"
               aria-expanded={trashOpen}
             >
-              <span>🗑 Gelöschte TOPs ({trash.length})</span>
-              <span>{trashOpen ? '▲' : '▼'}</span>
+              <span className="inline-flex items-center gap-1">
+                <DeleteIcon /> <span>Gelöschte TOPs ({trash.length})</span>
+              </span>
+              {trashOpen ? <ChevronUpIcon /> : <ChevronDownIcon />}
             </button>
             {trashOpen && (
               <ul className="max-h-48 overflow-y-auto divide-y divide-gray-100">
@@ -169,7 +174,7 @@ function IconButton(props: { label: string; onClick: () => void; children: React
       disabled={props.disabled}
       title={props.label}
       aria-label={props.label}
-      className={`w-6 h-6 text-xs rounded disabled:opacity-20 ${props.danger ? 'hover:bg-red-100 text-red-500' : 'hover:bg-gray-200 text-gray-500'}`}
+      className={`w-6 h-6 inline-flex items-center justify-center text-xs rounded disabled:opacity-20 ${props.danger ? 'hover:bg-red-100 text-red-500' : 'hover:bg-gray-200 text-gray-500'}`}
     >
       {props.children}
     </button>

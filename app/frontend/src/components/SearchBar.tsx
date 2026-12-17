@@ -1,4 +1,5 @@
 import type { useTranscriptSearch } from '../hooks/useTranscriptSearch';
+import { ChevronDownIcon, ChevronUpIcon, SearchIcon } from './Icons';
 
 interface SearchBarProps {
   search: ReturnType<typeof useTranscriptSearch>;
@@ -11,9 +12,7 @@ export default function SearchBar({ search, onNavigate }: SearchBarProps) {
   const count = matches.length;
   return (
     <div className="flex items-center gap-1 bg-white border border-gray-300 rounded-lg px-2 py-1 focus-within:ring-2 focus-within:ring-primary-500">
-      <span className="text-gray-400 text-sm" aria-hidden>
-        🔍
-      </span>
+      <SearchIcon className="w-4 h-4 text-gray-400" />
       <input
         value={query}
         onChange={(e) => {
@@ -49,7 +48,7 @@ export default function SearchBar({ search, onNavigate }: SearchBarProps) {
         title="Vorheriger Treffer (Shift+Enter)"
         aria-label="Vorheriger Treffer"
       >
-        ▲
+        <ChevronUpIcon className="w-4 h-4" />
       </button>
       <button
         onClick={() => {
@@ -61,7 +60,7 @@ export default function SearchBar({ search, onNavigate }: SearchBarProps) {
         title="Nächster Treffer (Enter)"
         aria-label="Nächster Treffer"
       >
-        ▼
+        <ChevronDownIcon className="w-4 h-4" />
       </button>
     </div>
   );

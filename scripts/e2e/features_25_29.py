@@ -48,7 +48,7 @@ with sync_playwright() as p:
     # ----- 27: the drawer makes room and jumps to the sample -----
     drawer = page.get_by_role("complementary", name="Sprecher zuordnen")
     if not drawer.get_by_text("Sprecher zuordnen", exact=True).is_visible():
-        page.get_by_role("button", name=re.compile("👥 Sprecher")).click()
+        page.get_by_role("button", name=re.compile(r"^Sprecher \(")).click()
     page.wait_for_timeout(600)
     box = page.get_by_test_id("transcript").bounding_box()
     dbox = drawer.bounding_box()
@@ -69,7 +69,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(400)
 
     # ----- 29/25: edit mode -----
-    page.get_by_role("button", name="✎ Bearbeiten").click()
+    page.locator('button[title="Text, Sprecher und Sätze im Transkript korrigieren"]').click()
     expect(page.get_by_role("toolbar", name="Transkript bearbeiten")).to_be_visible()
     count0 = spans(page).count()
     # a paragraph with at least two sentences: give its second sentence a new speaker
@@ -96,7 +96,7 @@ with sync_playwright() as p:
     corrected = page.locator(f'[data-testid="transcript"] span[data-sid="{edit_id}"]')
     expect(corrected).to_contain_text("[korrigiert]")
     expect(corrected.locator('[aria-label^="Von Hand bearbeitet"]')).to_have_count(1)
-    step(f"text of {edit_id} corrected, ✎ marker shown")
+    step(f"text of {edit_id} corrected, pencil marker shown")
 
     # split the longest sentence in the middle
     lengths = spans(page).evaluate_all("els => els.map(e => [e.dataset.sid, e.textContent.length])")
@@ -104,7 +104,7 @@ with sync_playwright() as p:
     page.locator(f'[data-testid="transcript"] span[data-sid="{split_id}"]').dblclick()
     area = page.get_by_label("Satz bearbeiten")
     area.evaluate("el => { const i = el.value.indexOf(' ', Math.floor(el.value.length / 2)); el.focus(); el.setSelectionRange(i, i); }")
-    page.get_by_role("button", name="✂ Hier teilen").click()
+    page.get_by_role("button", name="Hier teilen").click()
     expect(page.locator(f'[data-testid="transcript"] span[data-sid^="{split_id}~"]')).to_have_count(1)
     assert spans(page).count() == count0 + 1
     step(f"sentence {split_id} split in two")
@@ -123,12 +123,12 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Wiederholen").click()
     step(f"sentence {del_id} deleted, undo/redo work")
 
-    page.get_by_role("button", name="✓ Fertig").click()
+    page.get_by_role("button", name="Fertig", exact=True).click()
     expect(page.locator(f'[data-testid="transcript"] span[data-sid="{del_id}"]')).to_have_count(0)
     step(f"edit mode left; deleted sentence hidden ({del_text[:40]!r})")
 
     # ----- 25: voice fingerprint of the new speaker is recomputed -----
-    page.get_by_role("button", name=re.compile("👥 Sprecher")).click()
+    page.get_by_role("button", name=re.compile(r"^Sprecher \(")).click()
     new_row = drawer.locator('[data-speaker="MANUELL_01"]')
     expect(new_row).to_be_visible()
     expect(new_row.get_by_role("button", name="Als Profil speichern")).to_be_visible(timeout=180_000)
@@ -146,10 +146,10 @@ with sync_playwright() as p:
     assert len(edits[split_id]) == 2
 
     # ----- 29 on the protocol page -----
-    page.get_by_role("button", name="Weiter zum Protokoll →").click()
+    page.get_by_role("button", name="Weiter zum Protokoll").click()
     page.get_by_role("button", name=re.compile(r"2\. Bestätigung der Tagesordnung")).first.click()
     expect(spans(page).first).to_be_visible(timeout=30_000)
-    page.get_by_role("button", name="✎ Bearbeiten").click()
+    page.locator('button[title="Text, Sprecher und Sätze im Transkript korrigieren"]').click()
     expect(page.get_by_role("toolbar", name="Transkript bearbeiten")).to_be_visible()
     first = spans(page).first
     fid = first.get_attribute("data-sid")
@@ -159,10 +159,10 @@ with sync_playwright() as p:
     area.press("Enter")
     expect(page.locator(f'[data-testid="transcript"] span[data-sid="{fid}"]')).to_contain_text("(Protokollseite)")
     step(f"text edited on the protocol page ({fid})")
-    page.get_by_role("button", name="↶").click()
+    page.get_by_role("button", name="Rückgängig", exact=True).click()
     expect(page.locator(f'[data-testid="transcript"] span[data-sid="{fid}"]')).not_to_contain_text("(Protokollseite)")
-    step("undone with ↶ in the protocol page toolbar")
-    page.get_by_role("button", name="✓ Fertig").click()
+    step("undone with „Rückgängig“ in the protocol page toolbar")
+    page.get_by_role("button", name="Fertig", exact=True).click()
     page.screenshot(path=f"{OUT}/e4-protocol.png")
     step(f"page errors: {errors[:3]}")
     assert not errors

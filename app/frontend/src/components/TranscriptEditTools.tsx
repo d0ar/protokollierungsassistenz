@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { EditOp } from '../lib/edits';
 import type { Sentence } from '../types';
+import { AddIcon, ChevronDownIcon, InfoIcon, SplitIcon } from './Icons';
 
 /**
  * Tools of the transcript edit mode (requirements 25/29): the inline sentence editor
@@ -77,10 +78,10 @@ export function SentenceEditor(props: {
         <button
           type="button"
           onClick={split}
-          className="px-2 py-1 rounded border border-gray-300 text-gray-700 hover:bg-gray-50"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-gray-300 text-gray-700 hover:bg-gray-50"
           title="Den Satz an der Schreibmarke in zwei Sätze teilen, z. B. wenn darin zwei Personen sprechen"
         >
-          ✂ Hier teilen
+          <SplitIcon /> Hier teilen
         </button>
         <button type="button" onClick={props.onCancel} className="px-2 py-1 rounded text-gray-600 hover:bg-gray-100">
           Abbrechen
@@ -124,11 +125,11 @@ function SpeakerMenu(props: { disabled: boolean; speakers: SpeakerOption[]; onPi
         type="button"
         disabled={props.disabled}
         onClick={() => setOpen(!open)}
-        className="px-2 py-1 rounded border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-40"
+        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-40"
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        Sprecher ändern ▾
+        Sprecher ändern <ChevronDownIcon />
       </button>
       {open && (
         <div role="menu" className="absolute left-0 top-full mt-1 z-30 w-72 max-h-80 overflow-y-auto bg-white border border-gray-200 rounded-lg shadow-lg py-1">
@@ -171,8 +172,8 @@ function SpeakerMenu(props: { disabled: boolean; speakers: SpeakerOption[]; onPi
                 </button>
               </form>
             ) : (
-              <button type="button" role="menuitem" onClick={() => setCreating(true)} className="w-full text-left py-1 text-primary-700 hover:underline">
-                + Neuer Sprecher …
+              <button type="button" role="menuitem" onClick={() => setCreating(true)} className="w-full text-left py-1 text-primary-700 hover:underline inline-flex items-center gap-1">
+                <AddIcon /> Neuer Sprecher …
               </button>
             )}
           </div>
@@ -206,7 +207,11 @@ export function EditToolbar(props: {
       title="Klick markiert Sätze (Umschalt-Klick: Bereich, Klick auf den Namen: ganze Zeile), Doppelklick ändert den Text."
     >
       <span className="w-28 shrink-0 font-medium text-gray-800">
-        {selected.length === 0 ? 'Nichts markiert ⓘ' : selected.length === 1 ? '1 Satz markiert' : `${selected.length} Sätze markiert`}
+        {selected.length === 0 ? (
+          <span className="inline-flex items-center gap-1">
+            Nichts markiert <InfoIcon className="text-gray-500" />
+          </span>
+        ) : selected.length === 1 ? '1 Satz markiert' : `${selected.length} Sätze markiert`}
       </span>
       <SpeakerMenu
         disabled={live.length === 0}

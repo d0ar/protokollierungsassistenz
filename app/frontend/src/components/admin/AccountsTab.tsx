@@ -12,6 +12,7 @@ import {
   type SignIn,
 } from '../../api';
 import Modal from '../Modal';
+import { CheckIcon } from '../Icons';
 
 const dateFmt = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle: 'short' });
 const when = (ts: number | null | undefined) => (ts ? dateFmt.format(new Date(ts * 1000)) : '–');
@@ -43,12 +44,18 @@ function OneTimeDialog({ account, password, onClose }: { account: string; passwo
           {password}
         </code>
         <button
-          className="px-2 py-1 text-sm border border-gray-300 rounded hover:bg-gray-50"
+          className="inline-flex items-center gap-1 px-2 py-1 text-sm border border-gray-300 rounded hover:bg-gray-50"
           onClick={() => {
             void navigator.clipboard?.writeText(password).then(() => setCopied(true));
           }}
         >
-          {copied ? '✓ kopiert' : 'Kopieren'}
+          {copied ? (
+            <>
+              <CheckIcon /> kopiert
+            </>
+          ) : (
+            'Kopieren'
+          )}
         </button>
       </div>
     </Modal>

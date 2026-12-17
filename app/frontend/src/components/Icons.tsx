@@ -1,38 +1,130 @@
 /**
- * Small line icons that take the text color (requirement 38). Emoji look different on
- * every system and are too loud in small marks.
+ * All icons of the application (requirement 42, ADR-0012): Tabler Icons (MIT), outline
+ * style, stroke width 2, in the current text color. Components use only the names
+ * exported here, never emoji, symbol characters or own SVGs; the meaning decides the
+ * name, so one meaning has one symbol everywhere and can be swapped in one place.
+ *
+ * Size: 1em next to text (follows the font size); pass a Tailwind size such as
+ * "w-4 h-4" for icon-only buttons and big placeholders.
  */
 
-interface IconProps {
+import type { ComponentType } from 'react';
+import {
+  IconAlertTriangle,
+  IconArrowBackUp,
+  IconArrowDown,
+  IconArrowForwardUp,
+  IconArrowLeft,
+  IconArrowRight,
+  IconArrowUp,
+  IconCheck,
+  IconChevronDown,
+  IconChevronRight,
+  IconChevronUp,
+  IconCircle,
+  IconCircleFilled,
+  IconCornerUpLeft,
+  IconDeviceDesktop,
+  IconDownload,
+  IconFileTypeDocx,
+  IconFileTypePdf,
+  IconHourglass,
+  IconInfoCircle,
+  IconLock,
+  IconMicrophone,
+  IconPencil,
+  IconPlayerPause,
+  IconPlayerPlay,
+  IconPlayerStop,
+  IconPlus,
+  IconRefresh,
+  IconRewindBackward10,
+  IconRewindForward10,
+  IconScissors,
+  IconSearch,
+  IconSettings,
+  IconSparkles,
+  IconStarFilled,
+  IconTrash,
+  IconUpload,
+  IconUser,
+  IconUserCheck,
+  IconUsers,
+  IconX,
+  type IconProps as TablerProps,
+} from '@tabler/icons-react';
+
+export interface IconProps {
   className?: string;
 }
 
-/** Sparkles: made automatically (language model) – please check. */
-export function SparklesIcon({ className = 'w-3.5 h-3.5' }: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" className={`inline-block shrink-0 ${className}`} fill="currentColor" aria-hidden="true">
-      <path d="M10 3.5c.3 0 .55.2.63.48l1.03 3.6a4.5 4.5 0 0 0 3.1 3.1l3.6 1.03a.65.65 0 0 1 0 1.25l-3.6 1.03a4.5 4.5 0 0 0-3.1 3.1l-1.03 3.6a.65.65 0 0 1-1.26 0l-1.03-3.6a4.5 4.5 0 0 0-3.1-3.1l-3.6-1.03a.65.65 0 0 1 0-1.25l3.6-1.03a4.5 4.5 0 0 0 3.1-3.1l1.03-3.6A.65.65 0 0 1 10 3.5z" />
-      <path d="M18.5 1.5c.2 0 .37.13.42.32l.36 1.25a1.8 1.8 0 0 0 1.25 1.25l1.25.36a.43.43 0 0 1 0 .83l-1.25.36a1.8 1.8 0 0 0-1.25 1.25l-.36 1.25a.43.43 0 0 1-.83 0l-.36-1.25a1.8 1.8 0 0 0-1.25-1.25l-1.25-.36a.43.43 0 0 1 0-.83l1.25-.36a1.8 1.8 0 0 0 1.25-1.25l.36-1.25a.43.43 0 0 1 .41-.32z" />
-    </svg>
-  );
+function icon(Tabler: ComponentType<TablerProps>, label: string) {
+  function AppIcon({ className = '' }: IconProps) {
+    return (
+      <Tabler
+        size="1em"
+        stroke={2}
+        className={`inline-block shrink-0 align-[-0.125em] ${className}`}
+        aria-hidden="true"
+        focusable="false"
+      />
+    );
+  }
+  AppIcon.displayName = label;
+  return AppIcon;
 }
 
-/** Warning triangle: automatic boundary without evidence – please check. */
-export function WarningIcon({ className = 'w-3.5 h-3.5' }: IconProps) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className={`inline-block shrink-0 ${className}`}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
-      <path d="M12 9v4" />
-      <path d="M12 17h.01" />
-    </svg>
-  );
-}
+// ----- actions -----
+export const AddIcon = icon(IconPlus, 'AddIcon');
+export const EditIcon = icon(IconPencil, 'EditIcon');
+export const DeleteIcon = icon(IconTrash, 'DeleteIcon');
+export const CloseIcon = icon(IconX, 'CloseIcon');
+export const RegenerateIcon = icon(IconRefresh, 'RegenerateIcon');
+export const UndoIcon = icon(IconArrowBackUp, 'UndoIcon');
+export const RedoIcon = icon(IconArrowForwardUp, 'RedoIcon');
+export const BackToPlaceIcon = icon(IconCornerUpLeft, 'BackToPlaceIcon');
+export const SplitIcon = icon(IconScissors, 'SplitIcon');
+export const SearchIcon = icon(IconSearch, 'SearchIcon');
+export const DownloadIcon = icon(IconDownload, 'DownloadIcon');
+export const UploadIcon = icon(IconUpload, 'UploadIcon');
+export const SettingsIcon = icon(IconSettings, 'SettingsIcon');
+
+// ----- direction and navigation -----
+export const BackIcon = icon(IconArrowLeft, 'BackIcon');
+export const ForwardIcon = icon(IconArrowRight, 'ForwardIcon');
+export const MoveUpIcon = icon(IconArrowUp, 'MoveUpIcon');
+export const MoveDownIcon = icon(IconArrowDown, 'MoveDownIcon');
+/** open/close a section or menu, previous/next hit */
+export const ChevronUpIcon = icon(IconChevronUp, 'ChevronUpIcon');
+export const ChevronDownIcon = icon(IconChevronDown, 'ChevronDownIcon');
+export const ChevronRightIcon = icon(IconChevronRight, 'ChevronRightIcon');
+
+// ----- status -----
+export const CheckIcon = icon(IconCheck, 'CheckIcon');
+/** an unmet condition (password rules) */
+export const OpenIcon = icon(IconCircle, 'OpenIcon');
+export const WarningIcon = icon(IconAlertTriangle, 'WarningIcon');
+export const InfoIcon = icon(IconInfoCircle, 'InfoIcon');
+export const LockIcon = icon(IconLock, 'LockIcon');
+export const WaitIcon = icon(IconHourglass, 'WaitIcon');
+/** made automatically (language model) – please check (requirement 38) */
+export const SparklesIcon = icon(IconSparkles, 'SparklesIcon');
+/** default protocol type (filled: the fill carries the meaning) */
+export const StarIcon = icon(IconStarFilled, 'StarIcon');
+
+// ----- people and media -----
+export const UserIcon = icon(IconUser, 'UserIcon');
+export const SpeakersIcon = icon(IconUsers, 'SpeakersIcon');
+/** speaker recognized automatically from a profile */
+export const RecognizedIcon = icon(IconUserCheck, 'RecognizedIcon');
+export const MicrophoneIcon = icon(IconMicrophone, 'MicrophoneIcon');
+export const ScreenIcon = icon(IconDeviceDesktop, 'ScreenIcon');
+export const PdfIcon = icon(IconFileTypePdf, 'PdfIcon');
+export const WordIcon = icon(IconFileTypeDocx, 'WordIcon');
+export const PlayIcon = icon(IconPlayerPlay, 'PlayIcon');
+export const PauseIcon = icon(IconPlayerPause, 'PauseIcon');
+export const StopIcon = icon(IconPlayerStop, 'StopIcon');
+/** recording (filled red dot; color comes from the caller) */
+export const RecordIcon = icon(IconCircleFilled, 'RecordIcon');
+export const SkipBackIcon = icon(IconRewindBackward10, 'SkipBackIcon');
+export const SkipForwardIcon = icon(IconRewindForward10, 'SkipForwardIcon');

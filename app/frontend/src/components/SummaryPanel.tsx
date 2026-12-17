@@ -3,6 +3,7 @@ import { MAX_PROMPT_ADDITION, PRESETS, applyPreset, normalizeAddition, type Pres
 import { formatTime } from '../lib/transcript';
 import type { TopSummaryInfo } from '../hooks/useSummaries';
 import type { Job, Top } from '../types';
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon, RegenerateIcon, UndoIcon, WarningIcon } from './Icons';
 
 interface SummaryPanelProps {
   top: Top | null;
@@ -81,7 +82,13 @@ export default function SummaryPanel(props: SummaryPanelProps) {
           setTimeout(() => setCopied(false), 1500);
         }}
       >
-        {copied ? '✓ Kopiert' : 'Kopieren'}
+        {copied ? (
+          <>
+            <CheckIcon /> Kopiert
+          </>
+        ) : (
+          'Kopieren'
+        )}
       </Btn>
       <Btn
         disabled={generating || readOnly}
@@ -102,12 +109,12 @@ export default function SummaryPanel(props: SummaryPanelProps) {
           onClick={onRegenerate}
           title={normalizeAddition(addition) ? 'Mit dem aktuellen Prompt und der Prompt-Ergänzung neu erzeugen' : 'Mit dem aktuellen Prompt neu erzeugen'}
         >
-          ↻ Neu generieren
+          <RegenerateIcon /> Neu generieren
         </Btn>
       )}
       {summary?.previous && !generating && !readOnly && (
         <Btn onClick={onRestore} title={`Vorherige Fassung (${summary.previous.text.length} Zeichen) wiederherstellen`}>
-          ↶ Vorherige Version
+          <UndoIcon /> Vorherige Version
         </Btn>
       )}
     </>
@@ -227,7 +234,7 @@ function AdditionSection({ addition, onChange, basePrompt }: { addition: string;
       >
         <span>Prompt-Ergänzung für diesen TOP</span>
         {active && <span className="px-1.5 rounded bg-primary-100 text-primary-700">aktiv</span>}
-        <span className="ml-auto">{open ? '▲' : '▼'}</span>
+        <span className="ml-auto">{open ? <ChevronUpIcon /> : <ChevronDownIcon />}</span>
       </button>
       {open && (
         <div className="px-3 pb-3 space-y-2">
@@ -294,7 +301,7 @@ function Btn(props: {
       onClick={props.onClick}
       disabled={props.disabled}
       title={props.title}
-      className={`px-2 py-1 text-xs rounded border disabled:opacity-40 ${
+      className={`inline-flex items-center gap-1 px-2 py-1 text-xs rounded border disabled:opacity-40 ${
         props.primary ? 'bg-primary-600 text-white border-primary-600 hover:bg-primary-700' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
       } ${props.highlight ? 'ring-2 ring-offset-1 ring-primary-400' : ''}`}
     >
@@ -304,5 +311,9 @@ function Btn(props: {
 }
 
 function Hint({ children }: { children: React.ReactNode }) {
-  return <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800">⚠ {children}</span>;
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+      <WarningIcon /> <span>{children}</span>
+    </span>
+  );
 }

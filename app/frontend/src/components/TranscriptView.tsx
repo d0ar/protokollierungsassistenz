@@ -2,7 +2,7 @@ import { forwardRef, memo, useLayoutEffect, useMemo, useRef, type MouseEvent, ty
 import { segmentText, termRanges, type Range, type SearchMatch } from '../lib/highlight';
 import { displayName, formatTime, toParagraphs, topColor } from '../lib/transcript';
 import type { Sentence } from '../types';
-import { SparklesIcon, WarningIcon } from './Icons';
+import { EditIcon, SparklesIcon, WarningIcon } from './Icons';
 
 export type TranscriptMode = 'paragraphs' | 'sentences';
 
@@ -40,7 +40,7 @@ export interface TranscriptEditing {
   renderEditor: (sentence: Sentence) => ReactNode;
 }
 
-/** Changed by hand (text, speaker or split), for the ✎ marker. */
+/** Changed by hand (text, speaker or split), for the pencil marker. */
 function editNote(s: Sentence): string | null {
   const o = s.original;
   if (!o || (o.text === s.text && o.speaker === s.speaker)) return null;
@@ -355,7 +355,7 @@ const Row = memo(
               ))}
               {note && (
                 <span className="ml-0.5 text-[10px] text-gray-400 align-super" title={note} aria-label={note}>
-                  ✎
+                  <EditIcon className="w-2.5 h-2.5" />
                 </span>
               )}{' '}
             </span>

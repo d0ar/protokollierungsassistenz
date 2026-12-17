@@ -1,4 +1,5 @@
 import type { Job, Session, WorkState } from '../types';
+import { CheckIcon } from './Icons';
 
 interface ProcessingViewProps {
   session: Session;
@@ -50,7 +51,7 @@ export default function ProcessingView({ session, job, state, extracting, onDele
                     done ? 'bg-green-500 text-white' : active ? 'bg-primary-500 text-white animate-pulse' : 'bg-gray-200 text-gray-400'
                   }`}
                 >
-                  {done ? '✓' : i + 1}
+                  {done ? <CheckIcon className="w-3.5 h-3.5" /> : i + 1}
                 </span>
                 <span className={done ? 'text-green-700' : active ? 'text-gray-900' : 'text-gray-400'}>{p.label}</span>
               </li>

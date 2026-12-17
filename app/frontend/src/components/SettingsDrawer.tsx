@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { deleteProfile, listGroups, listProfiles, mergeProfiles, renameProfile } from '../api';
 import { parseTerms } from '../lib/highlight';
-import { STATUS_TEXT, useDraft } from '../hooks/useDraft';
+import { useDraft } from '../hooks/useDraft';
+import DraftStatus from './DraftStatus';
 import { useSettings } from '../hooks/useSettings';
 import type { Group, Settings, SettingsView, SpeakerProfile } from '../types';
 import ProtocolTypesSection from './ProtocolTypesSection';
+import { CloseIcon } from './Icons';
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -61,7 +63,7 @@ export default function SettingsDrawer({ open, onClose, initialGroup, onChanged 
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
           <h2 className="text-lg font-semibold text-gray-900">Einstellungen</h2>
           <button onClick={onClose} className="p-1 text-gray-400 hover:text-gray-700" aria-label="Schließen">
-            ✕
+            <CloseIcon className="w-5 h-5" />
           </button>
         </div>
         {groups && groups.length > 1 && (
@@ -126,7 +128,7 @@ function SettingsContent({
       <section>
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-gray-800">Hervorhebungen im Transkript</h3>
-          <span className="text-xs text-gray-500">{STATUS_TEXT[terms.status]}</span>
+          <DraftStatus status={terms.status} />
         </div>
         <p className="text-xs text-gray-500 mt-1 mb-2">
           Ein Begriff pro Zeile. Treffer werden in allen Transkriptansichten fett markiert, unabhängig von Groß- und

@@ -52,7 +52,7 @@ def sign_in(page):
         page.get_by_label("Neues Passwort wiederholen").fill(PASSWORD)
         page.get_by_role("button", name="Passwort speichern").click()
         _one_time = None
-    expect(page.get_by_role("button", name=re.compile(r"^👤 "))).to_be_visible(timeout=15_000)
+    expect(page.locator("header button[aria-haspopup=menu]")).to_be_visible(timeout=15_000)
     _cookie = next(c["value"] for c in page.context.cookies() if c["name"] == "pa_signin")
 
 

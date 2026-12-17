@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { resolveAsset } from '../lib/theme';
 import { useTheme } from '../lib/ThemeContext';
 import UserMenu from './UserMenu';
+import { SettingsIcon } from './Icons';
 
 interface LayoutProps {
   children: ReactNode;
@@ -38,7 +39,9 @@ export default function Layout({ children, onSettingsClick, onHome, wide, subtit
               className="px-3 py-1.5 text-sm text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg"
               title="Protokolltypen, Hervorhebungen, Sprecherprofile"
             >
-              ⚙ Einstellungen
+              <span className="inline-flex items-center gap-1.5">
+                <SettingsIcon /> Einstellungen
+              </span>
             </button>
           )}
           <UserMenu onAdmin={onAdmin} />

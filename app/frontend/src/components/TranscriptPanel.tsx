@@ -19,6 +19,7 @@ import { useTranscriptSearch } from '../hooks/useTranscriptSearch';
 import SearchBar from './SearchBar';
 import { EditToolbar, SentenceEditor, type SpeakerOption } from './TranscriptEditTools';
 import TranscriptView, { type TranscriptEditing, type TranscriptMode } from './TranscriptView';
+import { BackToPlaceIcon, CheckIcon, EditIcon, PlayIcon } from './Icons';
 
 export interface TranscriptPanelHandle {
   /** Scroll to a sentence; with remember=true a "back" chip returns to the old position. */
@@ -254,12 +255,20 @@ const TranscriptPanel = forwardRef<TranscriptPanelHandle, TranscriptPanelProps>(
             <button
               onClick={() => setEdit(!editOn)}
               aria-pressed={editOn}
-              className={`px-2 py-1 text-xs rounded-lg border ${
+              className={`inline-flex items-center gap-1 px-2 py-1 text-xs rounded-lg border ${
                 editOn ? 'bg-primary-600 text-white border-primary-600 hover:bg-primary-700' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
               }`}
               title={editOn ? 'Bearbeitungsmodus beenden' : 'Text, Sprecher und Sätze im Transkript korrigieren'}
             >
-              {editOn ? '✓ Fertig' : '✎ Bearbeiten'}
+              {editOn ? (
+                <>
+                  <CheckIcon /> Fertig
+                </>
+              ) : (
+                <>
+                  <EditIcon /> Bearbeiten
+                </>
+              )}
             </button>
           )}
           {props.headerExtra}
@@ -299,17 +308,17 @@ const TranscriptPanel = forwardRef<TranscriptPanelHandle, TranscriptPanelProps>(
                   if (list.current) list.current.scrollTo({ top: back, behavior: 'smooth' });
                   setBack(null);
                 }}
-                className="px-3 py-1 text-xs bg-gray-800 text-white rounded-full shadow hover:bg-gray-700"
+                className="inline-flex items-center gap-1 px-3 py-1 text-xs bg-gray-800 text-white rounded-full shadow hover:bg-gray-700"
               >
-                ↩ Zurück zur vorherigen Stelle
+                <BackToPlaceIcon /> Zurück zur vorherigen Stelle
               </button>
             )}
             {!follow && playing && (
               <button
                 onClick={() => setFollow(true)}
-                className="px-3 py-1 text-xs bg-primary-600 text-white rounded-full shadow hover:bg-primary-700"
+                className="inline-flex items-center gap-1 px-3 py-1 text-xs bg-primary-600 text-white rounded-full shadow hover:bg-primary-700"
               >
-                ▶ Wiedergabe folgen
+                <PlayIcon /> Wiedergabe folgen
               </button>
             )}
           </div>

@@ -80,7 +80,7 @@ with sync_playwright() as p:
       step(f"manual step undone via button: {undo_title}")
 
       # copy menu (requirement 20)
-      a.get_by_role("button", name="Kopieren ▾").click()
+      a.get_by_role("button", name="Kopieren", exact=True).click()
       a.get_by_role("menuitem", name="Gesamtes Transkript").click()
       text = a.evaluate("navigator.clipboard.readText()")
       step(f"copied full transcript: {len(text)} chars, starts {text[:60]!r}")

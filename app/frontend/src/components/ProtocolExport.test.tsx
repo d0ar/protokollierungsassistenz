@@ -23,7 +23,7 @@ describe('transcript download', () => {
 
   it('offers the transcript with time stamps by default', () => {
     setup();
-    const link = screen.getAllByRole('link', { name: '📄 Word (.docx)' })[1]!;
+    const link = screen.getAllByRole('link', { name: 'Word (.docx)' })[1]!;
     expect(link.getAttribute('href')).toBe('/api/sessions/abc/export/transcript.docx?timestamps=true');
     expect((screen.getByRole('checkbox', { name: 'mit Zeitmarken' }) as HTMLInputElement).checked).toBe(true);
   });
@@ -31,7 +31,7 @@ describe('transcript download', () => {
   it('switches time stamps off and remembers it', async () => {
     const { flush } = setup();
     fireEvent.click(screen.getByRole('checkbox', { name: 'mit Zeitmarken' }));
-    const link = screen.getAllByRole('link', { name: '📄 Word (.docx)' })[1]!;
+    const link = screen.getAllByRole('link', { name: 'Word (.docx)' })[1]!;
     expect(link.getAttribute('href')).toBe('/api/sessions/abc/export/transcript.docx?timestamps=false');
     expect(localStorage.getItem('export:transcript-timestamps')).toBe('false');
     await act(async () => {

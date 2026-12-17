@@ -41,13 +41,13 @@ with sync_playwright() as p:
     # ----- start page: live recording, one speaker, "Diktat" suggested -----
     sign_in(page)
     choose_group(page)
-    page.get_by_role("tab", name="🎙 Live aufnehmen").click()
+    page.get_by_role("tab", name="Live aufnehmen").click()
     page.get_by_label("Titel").fill(TITLE)
     expect(page.get_by_role("checkbox", name=re.compile("Nur eine Person spricht"))).to_be_checked()
     expect(page.get_by_label("Protokolltyp")).to_have_value("diktat")
     page.get_by_label("Name der sprechenden Person").fill(NAME)
     page.screenshot(path=f"{OUT}/r1-start.png")
-    page.get_by_role("button", name="Weiter zur Aufnahme →").click()
+    page.get_by_role("button", name="Weiter zur Aufnahme").click()
     page.wait_for_url(re.compile(r"\?s="))
     sid = re.search(r"s=([0-9a-f]+)", page.url).group(1)
     view = page.get_by_test_id("recording-view")
@@ -57,15 +57,15 @@ with sync_playwright() as p:
     step(f"recording view open, level meter moves ({meter.get_attribute('aria-valuenow')} %)")
 
     # ----- record, pause, continue -----
-    page.get_by_role("button", name="● Start").click()
-    expect(page.get_by_text("● Aufnahme läuft")).to_be_visible()
+    page.get_by_role("button", name="Start", exact=True).click()
+    expect(page.get_by_text("Aufnahme läuft", exact=True)).to_be_visible()
     page.wait_for_timeout(12_000)
-    page.get_by_role("button", name="❚❚ Pause").click()
-    expect(page.get_by_text("❚❚ Pausiert")).to_be_visible()
+    page.get_by_role("button", name="Pause", exact=True).click()
+    expect(page.get_by_text("Pausiert", exact=True)).to_be_visible()
     paused_at = page.locator(".tabular-nums").first.inner_text()
     page.wait_for_timeout(3_000)
     assert page.locator(".tabular-nums").first.inner_text() == paused_at, "timer runs during pause"
-    page.get_by_role("button", name="● Weiter").click()
+    page.get_by_role("button", name="Weiter", exact=True).click()
     page.wait_for_timeout(8_000)
     saved = page.get_by_text(re.compile("Auf dem Server gesichert")).inner_text()
     step(f"recorded with a pause at {paused_at}; {saved}")
@@ -83,9 +83,9 @@ with sync_playwright() as p:
     expect(resume).to_be_visible()
     page.wait_for_function("() => Number(document.querySelector('[role=meter]').getAttribute('aria-valuenow')) > 5", timeout=15_000)
     resume.click()
-    expect(page.get_by_text("● Aufnahme läuft")).to_be_visible()
+    expect(page.get_by_text("Aufnahme läuft", exact=True)).to_be_visible()
     page.wait_for_timeout(8_000)
-    page.get_by_role("button", name="■ Stopp und transkribieren").click()
+    page.get_by_role("button", name="Stopp und transkribieren").click()
 
     # ----- dictation flow: transcribed, summarized with "Diktat", protocol page -----
     page.wait_for_url(re.compile(r"v=protocol"), timeout=600_000)

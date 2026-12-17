@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   audioUrl,
   checkBackendHealth,
@@ -35,7 +35,7 @@ import { applyPart, EMPTY_HISTORY, pickUndoable, pushEntry, redoStep, undoStep, 
 import { newId } from './lib/agenda';
 import { newerJob } from './lib/jobs';
 import type { Job, Sentence, Session, SettingsView, Top, WorkState } from './types';
-import { SparklesIcon } from './components/Icons';
+import { CheckIcon, LockIcon, SparklesIcon, WarningIcon } from './components/Icons';
 
 type View = 'assign' | 'protocol';
 
@@ -140,12 +140,20 @@ export default function App() {
   );
 }
 
-const SAVE_TEXT: Record<SaveStatus, string> = {
+const SAVE_TEXT: Record<SaveStatus, ReactNode> = {
   idle: '',
   pending: 'Änderungen …',
   saving: 'speichert …',
-  saved: '✓ gespeichert',
-  error: '⚠ Speichern fehlgeschlagen – wird wiederholt',
+  saved: (
+    <span className="inline-flex items-center gap-1">
+      <CheckIcon /> gespeichert
+    </span>
+  ),
+  error: (
+    <span className="inline-flex items-center gap-1">
+      <WarningIcon /> Speichern fehlgeschlagen – wird wiederholt
+    </span>
+  ),
   conflict: '',
   locked: '',
 };
@@ -507,19 +515,22 @@ function SessionScreen({ sessionId, view, navigate, goHome, settings: appSetting
             className="text-xs text-amber-700 ml-auto"
             title="Die Live-Verbindung (Server-Sent Events) kommt nicht an, z. B. weil ein Proxy oder Virenscanner sie zurückhält. Über https:// klappt es meist."
           >
-            ⚠ Live-Verbindung gestört – Stand wird alle 3 s abgefragt
+            <span className="inline-flex items-center gap-1">
+              <WarningIcon /> Live-Verbindung gestört – Stand wird alle 3 s abgefragt
+            </span>
           </span>
         )}
         <span className={`text-xs text-gray-500 ${events.live ? 'ml-auto' : ''}`}>{SAVE_TEXT[saveStatus]}</span>
       </div>
       {lock.mode === 'readonly' && lock.holder && (
         <div className="p-3 bg-slate-100 border border-slate-300 rounded-lg text-sm text-slate-800 flex items-center gap-3 flex-wrap" role="status">
-          <span>
+          <span className="inline-flex items-center gap-2">
+            <LockIcon className="w-4 h-4" />
             {lock.displacedBy
-              ? `🔒 Die Bearbeitung wurde von einem anderen Gerät übernommen (${lockWho(lock.displacedBy)}) – nur Ansicht.`
+              ? `Die Bearbeitung wurde von einem anderen Gerät übernommen (${lockWho(lock.displacedBy)}) – nur Ansicht.`
               : lock.sameBrowser
-                ? '🔒 Diese Sitzung ist in einem anderen Fenster oder Tab dieses Browsers zur Bearbeitung geöffnet – hier nur Ansicht.'
-                : `🔒 Wird gerade an einem anderen Gerät bearbeitet (${lockWho(lock.holder)}) seit ${timeFmt.format(new Date(lock.holder.since * 1000))} – nur Ansicht.`}
+                ? 'Diese Sitzung ist in einem anderen Fenster oder Tab dieses Browsers zur Bearbeitung geöffnet – hier nur Ansicht.'
+                : `Wird gerade an einem anderen Gerät bearbeitet (${lockWho(lock.holder)}) seit ${timeFmt.format(new Date(lock.holder.since * 1000))} – nur Ansicht.`}
           </span>
           <button
             onClick={() => {

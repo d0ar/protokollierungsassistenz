@@ -18,7 +18,7 @@ import type { SpeakerOption } from './TranscriptEditTools';
 import type { ToastMessage } from './Toast';
 import TranscriptPanel, { type TranscriptPanelHandle } from './TranscriptPanel';
 import type { TranscriptMode } from './TranscriptView';
-import { SparklesIcon } from './Icons';
+import { ForwardIcon, RedoIcon, RegenerateIcon, SparklesIcon, SpeakersIcon, UndoIcon } from './Icons';
 
 interface AssignmentPageProps {
   session: Session;
@@ -346,10 +346,16 @@ export default function AssignmentPage(props: AssignmentPageProps) {
         <button
           onClick={() => runExtract()}
           disabled={extracting || readOnly}
-          className="text-xs px-2 py-0.5 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-50"
+          className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-50"
           title={`Tagesordnung erneut aus ${session.invitation_filename ?? 'der Einladung'} lesen`}
         >
-          {extracting ? 'Liest …' : '↻ Neu extrahieren'}
+          {extracting ? (
+            'Liest …'
+          ) : (
+            <>
+              <RegenerateIcon /> Neu extrahieren
+            </>
+          )}
         </button>
       )}
       <button
@@ -393,7 +399,7 @@ export default function AssignmentPage(props: AssignmentPageProps) {
     >
       <div className="flex items-center gap-3 flex-wrap">
         <p
-          className="text-xs text-gray-500 mr-auto"
+          className="text-xs text-gray-500 mr-auto basis-0 grow min-w-48"
           title="Erneuter Klick auf einen TOP springt zu seinem nächsten Abschnitt im Transkript."
         >
           TOP wählen · Klick ordnet zu (Shift+Klick: Bereich) · Doppelklick spielt ab · TOP erneut klicken: nächster Abschnitt
@@ -406,7 +412,7 @@ export default function AssignmentPage(props: AssignmentPageProps) {
             aria-label="Rückgängig"
             className="px-2.5 py-1.5 text-sm bg-white hover:bg-gray-50 disabled:opacity-40"
           >
-            ↶
+            <UndoIcon className="w-4 h-4" />
           </button>
           <button
             onClick={props.redo}
@@ -415,15 +421,18 @@ export default function AssignmentPage(props: AssignmentPageProps) {
             aria-label="Wiederholen"
             className="px-2.5 py-1.5 text-sm bg-white hover:bg-gray-50 border-l border-gray-300 disabled:opacity-40"
           >
-            ↷
+            <RedoIcon className="w-4 h-4" />
           </button>
         </div>
         <button
           onClick={() => setDrawerOpen(true)}
-          className="px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-lg hover:bg-gray-50"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-lg hover:bg-gray-50"
         >
-          👥 Sprecher ({stats.length}
-          {unnamed ? `, davon ${unnamed} unbenannt` : ''})
+          <SpeakersIcon />
+          <span>
+            Sprecher ({stats.length}
+            {unnamed ? `, davon ${unnamed} unbenannt` : ''})
+          </span>
         </button>
         <div className="flex items-center gap-2 text-xs text-gray-600">
           <span className="tabular-nums">
@@ -436,9 +445,9 @@ export default function AssignmentPage(props: AssignmentPageProps) {
         <button
           onClick={props.onNext}
           disabled={assignedCount === 0}
-          className="px-4 py-1.5 text-sm rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:bg-gray-200 disabled:text-gray-400"
+          className="inline-flex items-center gap-1.5 px-4 py-1.5 text-sm rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:bg-gray-200 disabled:text-gray-400"
         >
-          Weiter zum Protokoll →
+          Weiter zum Protokoll <ForwardIcon />
         </button>
       </div>
       <div className="flex-1 min-h-0">
@@ -516,7 +525,7 @@ export default function AssignmentPage(props: AssignmentPageProps) {
                       onJump={(sid) => panel.current?.jumpTo(sid, true)}
                       onUndo={() => {
                         if (props.undoLabel === 'Automatische Zuordnung') props.undo();
-                        else toast({ text: 'Danach wurde schon weiter zugeordnet – mit ↶ Schritt für Schritt zurückgehen.', duration: 6000 });
+                        else toast({ text: 'Danach wurde schon weiter zugeordnet – mit „Rückgängig“ Schritt für Schritt zurückgehen.', duration: 6000 });
                       }}
                       onHide={() => recordState((prev) => ({ ...prev, autoAssign: null }), 'Marken ausgeblendet')}
                     />
@@ -575,7 +584,7 @@ export default function AssignmentPage(props: AssignmentPageProps) {
             >
               <strong>Alle ersetzen</strong> – die {autoCounts.assigned} bestehenden Zuordnungen werden neu berechnet.
             </button>
-            <p className="text-xs text-gray-500 mt-1">Beides lässt sich mit ↶ Rückgängig zurücknehmen.</p>
+            <p className="text-xs text-gray-500 mt-1">Beides lässt sich mit „Rückgängig“ zurücknehmen.</p>
           </div>
         </Modal>
       )}

@@ -37,7 +37,7 @@ function setup(extra: Partial<PanelEditing> = {}) {
       }}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: '✎ Bearbeiten' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Bearbeiten' }));
   return { onOp, onUnitClick, onModeChange };
 }
 
@@ -51,7 +51,7 @@ describe('transcript edit mode (requirements 25/29)', () => {
     // shift-click: range
     fireEvent.click(screen.getByText('Bitte schön.'), { shiftKey: true });
     expect(screen.getByText('2 Sätze markiert')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '✓ Fertig' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fertig' }));
     expect(onModeChange).toHaveBeenLastCalledWith(false);
   });
 
@@ -59,7 +59,7 @@ describe('transcript edit mode (requirements 25/29)', () => {
     const { onOp } = setup();
     fireEvent.click(screen.getByText('Ja, ich hätte eine.'));
     fireEvent.click(screen.getByRole('button', { name: /Sprecher ändern/ }));
-    fireEvent.click(screen.getByRole('menuitem', { name: '+ Neuer Sprecher …' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Neuer Sprecher …' }));
     fireEvent.change(screen.getByLabelText('Name des neuen Sprechers'), { target: { value: 'Frau Schulz' } });
     fireEvent.click(screen.getByRole('button', { name: 'Anlegen' }));
     expect(onOp).toHaveBeenCalledWith({ kind: 'newSpeaker', ids: ['s1'], name: 'Frau Schulz' });
@@ -72,7 +72,7 @@ describe('transcript edit mode (requirements 25/29)', () => {
     fireEvent.change(area, { target: { value: 'Gibt es Fragen? Nein.' } });
     area.setSelectionRange(15, 15);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '✂ Hier teilen' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Hier teilen' }));
     });
     expect(onOp).toHaveBeenCalledWith({ kind: 'split', id: 's0', before: 'Gibt es Fragen?', after: ' Nein.' });
 
@@ -90,7 +90,7 @@ describe('transcript edit mode (requirements 25/29)', () => {
       fireEvent.click(screen.getByText('Untertitel im Auftrag des ZDF.'));
       fireEvent.click(screen.getByRole('button', { name: 'Wiederherstellen' }));
       expect(onOp).toHaveBeenCalledWith({ kind: 'delete', ids: ['s3'], deleted: false });
-      fireEvent.click(screen.getByRole('button', { name: '✓ Fertig' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Fertig' }));
       expect(screen.queryByText('Untertitel im Auftrag des ZDF.')).toBeNull();
     } finally {
       sentences.pop();
@@ -108,11 +108,11 @@ describe('transcript edit mode (requirements 25/29)', () => {
         speakerNames={{}}
         highlightTerms={[]}
         modeKey="test:order"
-        headerExtra={<button>Kopieren ▾</button>}
+        headerExtra={<button>Kopieren</button>}
         editing={{ allSentences: sentences, speakers: [], onOp: vi.fn(), onModeChange: vi.fn() }}
       />,
     );
-    const edit = screen.getByRole('button', { name: '✎ Bearbeiten' });
-    expect(edit.nextElementSibling).toBe(screen.getByRole('button', { name: 'Kopieren ▾' }));
+    const edit = screen.getByRole('button', { name: 'Bearbeiten' });
+    expect(edit.nextElementSibling).toBe(screen.getByRole('button', { name: 'Kopieren' }));
   });
 });

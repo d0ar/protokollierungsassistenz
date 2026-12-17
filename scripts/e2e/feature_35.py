@@ -98,11 +98,11 @@ with sync_playwright() as p:
     assert done, "no transcribed MP3 session on the host"
     sid = done[0]["id"]
     page.goto(f"{BASE}/?s={sid}")
-    expect(page.get_by_role("button", name=re.compile("👥 Sprecher"))).to_be_visible(timeout=20_000)
+    expect(page.get_by_role("button", name=re.compile(r"^Sprecher \("))).to_be_visible(timeout=20_000)
     collect()
 
     step("speaker drawer and settings")
-    page.get_by_role("button", name=re.compile("👥 Sprecher")).click()
+    page.get_by_role("button", name=re.compile(r"^Sprecher \(")).click()
     expect(page.get_by_role("complementary", name="Sprecher zuordnen")).to_be_visible()
     page.keyboard.press("Escape")
     page.get_by_role("button", name=re.compile("Einstellungen")).first.click()

@@ -3,6 +3,7 @@ import { saveSpeakerProfile, unlinkSpeakerProfile } from '../api';
 import { formatDuration, speakerStats } from '../lib/transcript';
 import type { Sentence, SessionSpeaker, SpeakerProfile } from '../types';
 import AudioPlayer, { type AudioPlayerHandle } from './AudioPlayer';
+import { CheckIcon, CloseIcon, PauseIcon, PlayIcon, RecognizedIcon, RegenerateIcon, WaitIcon } from './Icons';
 
 /** below this talk time a voice profile recognizes poorly (requirement 25) */
 const MIN_PROFILE_SECONDS = 10;
@@ -123,7 +124,7 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
           </label>
         )}
         <button onClick={props.onClose} className="p-1 text-gray-400 hover:text-gray-700" aria-label="Schließen">
-          ✕
+          <CloseIcon className="w-5 h-5" />
         </button>
       </div>
       <div className="px-5 py-2 border-b border-gray-100 bg-gray-50">
@@ -174,11 +175,19 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
                 <div className="flex items-start gap-2">
                   <button
                     onClick={() => (isPlaying ? (player.current?.stop(), setPlaying(null)) : play(st.speaker, idx))}
-                    className={`shrink-0 px-2 py-1 text-xs rounded border ${
+                    className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 text-xs rounded border ${
                       isPlaying ? 'bg-primary-600 text-white border-primary-600' : 'bg-primary-50 text-primary-700 border-primary-200 hover:bg-primary-100'
                     }`}
                   >
-                    {isPlaying ? '⏸ Stopp' : '▶ Ausschnitt anhören'}
+                    {isPlaying ? (
+                      <>
+                        <PauseIcon /> Stopp
+                      </>
+                    ) : (
+                      <>
+                        <PlayIcon /> Ausschnitt anhören
+                      </>
+                    )}
                   </button>
                   {st.samples.length > 1 && (
                     <button
@@ -187,10 +196,13 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
                         setSampleIndex({ ...sampleIndex, [st.speaker]: next });
                         play(st.speaker, next);
                       }}
-                      className="shrink-0 px-2 py-1 text-xs rounded border border-gray-200 text-gray-600 hover:bg-gray-50"
+                      className="shrink-0 inline-flex items-center gap-1 px-2 py-1 text-xs rounded border border-gray-200 text-gray-600 hover:bg-gray-50"
                       title="Nächstlängeren Beitrag dieses Sprechers anhören"
                     >
-                      ↻ anderer ({idx + 1}/{st.samples.length})
+                      <RegenerateIcon />
+                      <span>
+                        anderer ({idx + 1}/{st.samples.length})
+                      </span>
                     </button>
                   )}
                   <p className="text-xs text-gray-400 italic line-clamp-2">„{sample.text}“</p>
@@ -199,7 +211,9 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
               <div className="text-xs space-y-1">
                 {linked ? (
                   <div className="flex items-center gap-2 text-green-700">
-                    <span>✓ Dauerhaft gespeichert: {linked.name}</span>
+                    <span className="inline-flex items-center gap-1">
+                      <CheckIcon /> <span>Dauerhaft gespeichert: {linked.name}</span>
+                    </span>
                     <button
                       disabled={readOnly || busy === st.speaker}
                       onClick={() => profileAction(st.speaker, () => unlinkSpeakerProfile(props.sessionId, st.speaker))}
@@ -213,7 +227,15 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
                     {match && (
                       <div className={`flex items-center gap-2 ${auto === match.profile_id ? 'text-primary-700' : 'text-amber-700'}`}>
                         <span>
-                          {auto === match.profile_id ? '🔁 automatisch erkannt' : 'Vielleicht'}: {match.name} (
+                          {auto === match.profile_id ? (
+                            <>
+                              <RecognizedIcon className="mr-1" />
+                              automatisch erkannt
+                            </>
+                          ) : (
+                            'Vielleicht'
+                          )}
+                          : {match.name} (
                           {Math.round(match.similarity * 100)} %)
                         </span>
                         <button
@@ -231,8 +253,8 @@ export default function SpeakerDrawer(props: SpeakerDrawerProps) {
                       </div>
                     )}
                     {info?.pending && (
-                      <div className="text-gray-500" title="Die Sätze dieses Sprechers wurden von Hand geändert">
-                        ⏳ Stimm-Fingerabdruck wird aus den geänderten Sätzen neu berechnet …
+                      <div className="text-gray-500 inline-flex items-center gap-1" title="Die Sätze dieses Sprechers wurden von Hand geändert">
+                        <WaitIcon /> Stimm-Fingerabdruck wird aus den geänderten Sätzen neu berechnet …
                       </div>
                     )}
                     {info?.has_embedding && !info.pending && st.seconds < MIN_PROFILE_SECONDS && (

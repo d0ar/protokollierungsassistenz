@@ -12,6 +12,7 @@ import SummaryPanel from './SummaryPanel';
 import type { SpeakerOption } from './TranscriptEditTools';
 import type { ToastMessage } from './Toast';
 import TranscriptPanel, { type TranscriptPanelHandle } from './TranscriptPanel';
+import { BackIcon, DownloadIcon, RedoIcon, UndoIcon, WordIcon } from './Icons';
 
 interface ProtocolPageProps {
   session: Session;
@@ -93,7 +94,7 @@ export default function ProtocolPage(props: ProtocolPageProps) {
     () => (top ? sentencesForTop(props.editSentences, state.assignments, top.id) : []),
     [top, props.editSentences, state.assignments],
   );
-  const undoButton = 'px-2 py-1 rounded border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-40';
+  const undoButton = 'inline-flex items-center px-2 py-1 rounded border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-40';
 
   const regenerate = async (topId: string, confirmEdited = true) => {
     const t = state.tops.find((x) => x.id === topId);
@@ -163,8 +164,8 @@ export default function ProtocolPage(props: ProtocolPageProps) {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2 flex-wrap">
-        <button onClick={props.onBack} className="px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 rounded-lg">
-          ← Zurück zur Zuordnung
+        <button onClick={props.onBack} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 rounded-lg">
+          <BackIcon /> Zurück zur Zuordnung
         </button>
         {settings && settings.protocol_types.length > 0 && (
           <label className="flex items-center gap-2 text-sm text-gray-700" title={currentType?.description || undefined}>
@@ -289,8 +290,9 @@ export default function ProtocolPage(props: ProtocolPageProps) {
                                 disabled={!props.undoLabel}
                                 onClick={props.undo}
                                 title={props.undoLabel ? `Rückgängig: ${props.undoLabel}` : 'Nichts rückgängig zu machen'}
+                                aria-label="Rückgängig"
                               >
-                                ↶
+                                <UndoIcon className="w-3.5 h-3.5" />
                               </button>
                               <button
                                 type="button"
@@ -298,8 +300,9 @@ export default function ProtocolPage(props: ProtocolPageProps) {
                                 disabled={!props.redoLabel}
                                 onClick={props.redo}
                                 title={props.redoLabel ? `Wiederholen: ${props.redoLabel}` : 'Nichts zu wiederholen'}
+                                aria-label="Wiederholen"
                               >
-                                ↷
+                                <RedoIcon className="w-3.5 h-3.5" />
                               </button>
                             </>
                           ),
@@ -358,8 +361,8 @@ export function ExportSection({ session, state, setState, sentences, flush, read
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm text-gray-600 w-24">Protokoll:</span>
-        <a href={urls.protocol('docx')} onClick={download(urls.protocol('docx'))} download className="px-3 py-1.5 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-700">
-          📄 Word (.docx)
+        <a href={urls.protocol('docx')} onClick={download(urls.protocol('docx'))} download className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-700">
+          <WordIcon /> Word (.docx)
         </a>
         <a href={urls.protocol('md')} onClick={download(urls.protocol('md'))} download className="px-3 py-1.5 text-sm bg-gray-100 rounded-lg hover:bg-gray-200">
           Markdown (.md)
@@ -374,9 +377,9 @@ export function ExportSection({ session, state, setState, sentences, flush, read
           href={urls.transcript(timestamps)}
           onClick={download(urls.transcript(timestamps))}
           download
-          className="px-3 py-1.5 text-sm bg-gray-100 rounded-lg hover:bg-gray-200"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm bg-gray-100 rounded-lg hover:bg-gray-200"
         >
-          📄 Word (.docx)
+          <WordIcon /> Word (.docx)
         </a>
         <label className="ml-1 flex items-center gap-1.5 text-sm text-gray-600" title="Jeder Absatz beginnt mit der Stelle in der Aufnahme, z. B. [1:23:45]">
           <input type="checkbox" checked={timestamps} onChange={(e) => setTimestamps(e.target.checked)} />
@@ -387,8 +390,8 @@ export function ExportSection({ session, state, setState, sentences, flush, read
         <div className="flex items-center gap-3 mb-2">
           <span className="text-sm text-gray-600">Audio pro TOP (MP3, nur die zugeordneten Abschnitte):</span>
           {withAudio.length > 0 && (
-            <a href={urls.audioZip} onClick={download(urls.audioZip)} download className="px-3 py-1 text-sm bg-gray-100 rounded-lg hover:bg-gray-200" title="Die Erstellung dauert einige Sekunden">
-              ⬇ Alle als ZIP
+            <a href={urls.audioZip} onClick={download(urls.audioZip)} download className="inline-flex items-center gap-1.5 px-3 py-1 text-sm bg-gray-100 rounded-lg hover:bg-gray-200" title="Die Erstellung dauert einige Sekunden">
+              <DownloadIcon /> Alle als ZIP
             </a>
           )}
         </div>
@@ -402,8 +405,8 @@ export function ExportSection({ session, state, setState, sentences, flush, read
                   {t.title}
                 </span>
                 {n > 0 ? (
-                  <a href={urls.topAudio(t.id)} onClick={download(urls.topAudio(t.id))} download className="text-primary-600 hover:underline whitespace-nowrap">
-                    ⬇ MP3
+                  <a href={urls.topAudio(t.id)} onClick={download(urls.topAudio(t.id))} download className="inline-flex items-center gap-1 text-primary-600 hover:underline whitespace-nowrap">
+                    <DownloadIcon /> MP3
                   </a>
                 ) : (
                   <span className="text-xs text-gray-400 whitespace-nowrap">keine Sätze</span>

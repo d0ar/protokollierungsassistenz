@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type CSSProperties } from 'react';
 import { formatTime } from '../lib/transcript';
+import { PauseIcon, PlayIcon, SkipBackIcon, SkipForwardIcon } from './Icons';
 
 export interface AudioPlayerHandle {
   /** Jump to time and start playing (until paused). */
@@ -163,7 +164,7 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(function Aud
       />
       {!compact && (
         <button onClick={() => skip(-10)} className={skipClass} title="10 Sekunden zurück" aria-label="10 Sekunden zurück">
-          <SkipIcon direction="back" />
+          <SkipBackIcon className="w-6 h-6" />
         </button>
       )}
       <button
@@ -172,11 +173,11 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(function Aud
         title={playing ? 'Pause' : 'Abspielen'}
         aria-label={playing ? 'Pause' : 'Abspielen'}
       >
-        {playing ? <PauseIcon /> : <PlayIcon />}
+        {playing ? <PauseIcon className="w-5 h-5" /> : <PlayIcon className="w-5 h-5" />}
       </button>
       {!compact && (
         <button onClick={() => skip(10)} className={skipClass} title="10 Sekunden vor" aria-label="10 Sekunden vor">
-          <SkipIcon direction="forward" />
+          <SkipForwardIcon className="w-6 h-6" />
         </button>
       )}
       <span className="ml-1 text-xs text-gray-600 tabular-nums whitespace-nowrap">
@@ -211,52 +212,3 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(function Aud
 });
 
 export default AudioPlayer;
-
-function PlayIcon() {
-  // nudged right: a triangle looks centred when its centroid is
-  return (
-    <svg viewBox="0 0 24 24" className="w-4 h-4 ml-0.5" fill="currentColor" aria-hidden="true">
-      <path d="M7 4.8v14.4a1 1 0 0 0 1.53.85l11.2-7.2a1 1 0 0 0 0-1.7L8.53 3.95A1 1 0 0 0 7 4.8z" />
-    </svg>
-  );
-}
-
-function PauseIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="w-4 h-4" fill="currentColor" aria-hidden="true">
-      <rect x="6" y="4.5" width="4" height="15" rx="1.2" />
-      <rect x="14" y="4.5" width="4" height="15" rx="1.2" />
-    </svg>
-  );
-}
-
-/** circular arrow with "10" inside */
-function SkipIcon({ direction }: { direction: 'back' | 'forward' }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className={`w-6 h-6 ${direction === 'forward' ? '-scale-x-100' : ''}`}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-      <path d="M3 3v5h5" />
-      <text
-        x="12"
-        y="15"
-        textAnchor="middle"
-        fontSize="8"
-        fontWeight="700"
-        fill="currentColor"
-        stroke="none"
-        transform={direction === 'forward' ? 'translate(24 0) scale(-1 1)' : undefined}
-      >
-        10
-      </text>
-    </svg>
-  );
-}

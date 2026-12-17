@@ -720,3 +720,42 @@ Längenprüfung), `summaries.py` (`prompt_addition` je Fassung); Frontend `lib/p
 | Vitest | 131/131, davon 11 neu (Speichern und Entfernen, Bausteine einmalig und gegensätzlich; Hinweis ohne „veraltet“, gleiche Ergänzung ohne Hinweis, alte Fassungen ohne Feld; Feld auf- und zugeklappt, Bausteine, Grundprompt, Hinweis, Herkunft übernehmen, Lesemodus) |
 | Browser (Testhost, Chromium, `scripts/e2e/feature_41.py`) | an Kopien einer Sitzung mit 11 TOPs und eines Diktats in „Smoke-Test“: Feld zugeklappt, „Kürzer“ zweimal geklickt → Satz einmal, Hinweis „noch nicht angewendet“, TOP bleibt „fertig“ mit „· mit Ergänzung“, Grundprompt aufklappbar; „Neu generieren“ → Fassung mit `prompt_addition`, Herkunftszeile; nach Neuladen „aktiv“ und in `state.json`; „Vorherige Version“ tauscht nur den Text; geleertes Feld per „Diese Ergänzung übernehmen“ wieder gefüllt; Diktat mit Ergänzung („Überschrift Kurzvermerk“) befolgt; keine Seitenfehler |
 | Wirkung (qwen3.8-flash-next, längster TOP, 400 Sätze) | ohne Ergänzung 1735–2173 Zeichen (Mittel ≈ 1970, 5 Läufe), mit „Kürzer“ 405–1668 (Mittel ≈ 1170, 5 Läufe), also rund 40 % kürzer bei großer Streuung; die Ergänzung zusätzlich in den Systemprompt zu setzen brachte nichts |
+
+## Erweiterung (2026-12-17): Anforderung 42
+
+### 42. Einheitliche Icons (Tabler)
+Die Oberfläche nutzte teils Emojis, teils Symbolzeichen, teils eigene SVGs. Künftig kommen alle Icons aus Tabler
+Icons (ADR-0012).
+- **Umfang:** alle Emojis; alle Symbole in Knöpfen, Menüs, Marken, Statusanzeigen und Platzhaltern (auch „→“ in
+  „Weiter …“-Knöpfen, „✓ gespeichert“, „⚠ …“, „🔒 nur Ansicht“, Passwortregeln ✓/○, ★ beim Standardtyp, große
+  Symbole der Upload-Felder, „▾“ an Menüs, „+“ vor „TOP hinzufügen“ und „Neuer Sprecher“) sowie die eigenen SVGs
+  (Funkeln, Warndreieck, Player, Pfeil der Schrittanzeige). Pfeile in Sätzen (Meldungen, Änderungsprotokoll,
+  Rückgängig-Beschriftungen, Dialog „Neu extrahieren“) bleiben Text. Hinweise, die auf ein Symbol verwiesen („mit ↶
+  zurückgehen“), nennen den Knopf beim Namen („mit „Rückgängig““); „Nichts markiert ⓘ“ zeigt ein Info-Icon.
+- **Zuordnung:** ↻ Refresh, ↶/↷ ArrowBackUp/ArrowForwardUp, ↩ CornerUpLeft, ✎ Pencil, 🗑 Trash, ✕ X, ▲▼ zum
+  Verschieben ArrowUp/ArrowDown, ▲▼▾▴ zum Auf-/Zuklappen und für Treffer ChevronUp/ChevronDown, ←/→
+  ArrowLeft/ArrowRight, ✓ Check, ○ Circle, ⚠ AlertTriangle, ⓘ InfoCircle, 🔒 Lock, ⚙ Settings, 👤/👥 User/Users,
+  🔍 Search, 📁 Upload, 🎙 Microphone, 📄 FileTypePdf (Einladung) / FileTypeDocx (Word), ⬇ Download, 🖥
+  DeviceDesktop, ✂ Scissors, ▶/⏸/❚❚/■ PlayerPlay/PlayerPause/PlayerStop, ● CircleFilled (rot), ★ StarFilled, 🔁
+  UserCheck, ⏳ Hourglass, + Plus, ±10 s RewindBackward10/RewindForward10, Schrittpfeil ChevronRight.
+- **Stil:** Linienstil, Strichstärke 2, Textfarbe; 1 em neben Text, 16 px in reinen Icon-Knöpfen, 40 px in den
+  Upload-Feldern; gefüllt nur Aufnahmepunkt und Standard-Stern. Bedeutungsfarben bleiben (Löschen rot, Warnung
+  amber, Haken grün, Aufnahme rot).
+- **Aufbau:** nur das Zeichen wird getauscht; Icon + Text bleibt Icon + Text, reine Icon-Knöpfe behalten Tooltip
+  und `aria-label` (die Rückgängig/Wiederholen-Knöpfe der Protokollseite haben eins bekommen), keine neuen Icons.
+- **Rückfallschutz, Lizenz:** `src/iconPolicy.test.ts`; Tabler-Lizenz unter `/third-party-notices.txt`.
+
+### Stand der Umsetzung 42 (2026-12-17)
+
+Frontend: `@tabler/icons-react` 3.59.0 (fest), `components/Icons.tsx` (alle Icons nach Bedeutung benannt),
+`components/DraftStatus.tsx` („gespeichert“ mit Haken), rund 25 Komponenten umgestellt, `public/third-party-notices.txt`,
+`nginx.conf` (Hinweis mit `charset utf-8`). Der Hinweistext über der Zuordnung bricht jetzt selbst um, statt die
+Knöpfe in eine zweite Zeile zu schieben. Bundle +13 kB (gzip +3 kB). Browsertests finden Knöpfe ohne Symbol
+(`exact=True`, wo der Text allein mehrdeutig ist), Anmeldung über `header button[aria-haspopup=menu]`.
+
+| Nachweis | |
+|---|---|
+| Vitest | 134/134, davon 3 neu (`iconPolicy.test.ts`: Quellen gefunden, keine Emojis/Symbolzeichen außer Satzpfeilen, keine eigenen SVGs und Tabler nur in `Icons.tsx`); 5 Testdateien auf Namen ohne Symbol umgestellt |
+| npm audit | Produktionsabhängigkeiten 0 Meldungen (die 21 Meldungen betreffen wie zuvor nur Entwicklungswerkzeuge) |
+| Browser (Testhost, Chromium, `scripts/e2e/icons_screens.py`) | 17 Ansichten vorher (main) und nachher (Vorschau-Container) an Wegwerf-Kopien in „Smoke-Test“: Passwortregeln, Start (Upload/Live), Benutzermenü, Aufnahme, Zuordnung, Suche, Papierkorb, Bearbeitungsmodus, Sprecher, Einstellungen, „nur Ansicht“, Protokollseite, Export, Verwaltung (3 Reiter) |
+

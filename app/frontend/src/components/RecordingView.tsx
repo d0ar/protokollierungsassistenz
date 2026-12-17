@@ -4,6 +4,7 @@ import { CHUNK_SECONDS, ChunkUploader, pickMime, recordingSupport, type UploadSt
 import { AudioMixer, type AudioSource, computerAudioError, computerAudioSupport, loadSource, pickComputerAudio, saveSource } from '../lib/mixer';
 import { formatTime } from '../lib/transcript';
 import type { Session } from '../types';
+import { ForwardIcon, PauseIcon, RecordIcon, ScreenIcon, StopIcon, WarningIcon } from './Icons';
 
 interface RecordingViewProps {
   session: Session;
@@ -423,9 +424,9 @@ export default function RecordingView({ session, readOnly, onSession, onDiscard 
                   {recording && <p>Der Computer-Ton wird nicht mehr geteilt – aufgenommen wird nur noch das Mikrofon.</p>}
                   <button
                     onClick={() => void chooseComputer()}
-                    className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-sm text-gray-800"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-sm text-gray-800"
                   >
-                    🖥 Computer-Ton {recording ? 'wieder ' : ''}auswählen …
+                    <ScreenIcon /> <span>Computer-Ton {recording ? 'wieder ' : ''}auswählen …</span>
                   </button>
                   {!recording && (
                     <p className="text-xs text-gray-600">
@@ -455,7 +456,19 @@ export default function RecordingView({ session, readOnly, onSession, onDiscard 
               {formatTime(elapsed)}
             </div>
             <div className={`text-xs mt-1 ${phase === 'recording' ? 'text-red-600 font-medium animate-pulse' : 'text-gray-500'}`}>
-              {phase === 'recording' ? '● Aufnahme läuft' : phase === 'paused' ? '❚❚ Pausiert' : phase === 'stopping' ? 'Wird abgeschlossen …' : ' '}
+              {phase === 'recording' ? (
+                <span className="inline-flex items-center gap-1">
+                  <RecordIcon /> Aufnahme läuft
+                </span>
+              ) : phase === 'paused' ? (
+                <span className="inline-flex items-center gap-1">
+                  <PauseIcon /> Pausiert
+                </span>
+              ) : phase === 'stopping' ? (
+                'Wird abgeschlossen …'
+              ) : (
+                ' '
+              )}
             </div>
           </div>
 
@@ -464,24 +477,30 @@ export default function RecordingView({ session, readOnly, onSession, onDiscard 
               <button
                 onClick={() => void start()}
                 disabled={!micStream || (withComputer && !computerStream)}
-                className="w-20 h-20 rounded-full bg-red-600 text-white text-sm font-medium shadow hover:bg-red-700 disabled:opacity-40"
+                className="w-20 h-20 inline-flex items-center justify-center gap-1 rounded-full bg-red-600 text-white text-sm font-medium shadow hover:bg-red-700 disabled:opacity-40"
               >
-                {interrupted ? 'Fort­setzen' : '● Start'}
+                {interrupted ? (
+                  'Fort­setzen'
+                ) : (
+                  <>
+                    <RecordIcon /> Start
+                  </>
+                )}
               </button>
             )}
             {phase === 'recording' && (
-              <button onClick={pause} className="px-4 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 text-sm">
-                ❚❚ Pause
+              <button onClick={pause} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 text-sm">
+                <PauseIcon /> Pause
               </button>
             )}
             {phase === 'paused' && (
-              <button onClick={resume} className="px-4 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 text-sm">
-                ● Weiter
+              <button onClick={resume} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 text-sm">
+                <RecordIcon className="text-red-600" /> Weiter
               </button>
             )}
             {recording && (
-              <button onClick={() => void finish()} className="px-4 py-2 rounded-lg bg-primary-600 text-white hover:bg-primary-700 text-sm">
-                ■ Stopp und transkribieren
+              <button onClick={() => void finish()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary-600 text-white hover:bg-primary-700 text-sm">
+                <StopIcon /> Stopp und transkribieren
               </button>
             )}
           </div>
@@ -492,7 +511,13 @@ export default function RecordingView({ session, readOnly, onSession, onDiscard 
         <p className="text-gray-500">Auf dem Server gesichert: {mb(saved)}</p>
         {upload.pending > 0 && (
           <p className={upload.offline ? 'text-amber-700' : 'text-gray-500'}>
-            {upload.offline ? '⚠ Verbindung unterbrochen – ' : ''}
+            {upload.offline ? (
+              <>
+                <WarningIcon /> Verbindung unterbrochen –{' '}
+              </>
+            ) : (
+              ''
+            )}
             {upload.pending * CHUNK_SECONDS} s Aufnahme warten auf Übertragung
           </p>
         )}
@@ -514,8 +539,8 @@ export default function RecordingView({ session, readOnly, onSession, onDiscard 
             Verwerfen
           </button>
           {saved > 0 && (
-            <button onClick={() => void finish()} className="px-3 py-1.5 text-sm rounded-lg bg-primary-600 text-white hover:bg-primary-700">
-              Abschließen und transkribieren →
+            <button onClick={() => void finish()} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg bg-primary-600 text-white hover:bg-primary-700">
+              Abschließen und transkribieren <ForwardIcon />
             </button>
           )}
         </div>

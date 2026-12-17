@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { CloseIcon } from './Icons';
 
 interface ModalProps {
   title: string;
@@ -26,7 +27,7 @@ export default function Modal({ title, onClose, children, footer, wide }: ModalP
         <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200">
           <h2 className="font-semibold text-gray-900">{title}</h2>
           <button onClick={onClose} className="p-1 text-gray-400 hover:text-gray-700" aria-label="Schließen">
-            ✕
+            <CloseIcon className="w-5 h-5" />
           </button>
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>

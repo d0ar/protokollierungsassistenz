@@ -9,6 +9,7 @@ import {
   type AdminAccount,
   type AdminGroup,
 } from '../../api';
+import { ChevronDownIcon, ChevronUpIcon } from '../Icons';
 
 const message = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : 'Fehler');
 const input = 'px-2 py-1.5 text-sm border border-gray-300 rounded';
@@ -218,7 +219,7 @@ export default function GroupsTab({ groups, accounts, retentionDefault, retentio
               <span className="text-xs text-gray-500">
                 {g.retention_days} Tage{g.retention_custom === null ? ' (Standard)' : ''}
               </span>
-              <span className="text-gray-400">{open === g.id ? '▴' : '▾'}</span>
+              <span className="text-gray-400">{open === g.id ? <ChevronUpIcon /> : <ChevronDownIcon />}</span>
             </button>
             {open !== g.id && g.members.length > 0 && (
               <p className="text-xs text-gray-500 mt-1 truncate">{g.members.map(displayName).join(', ')}</p>

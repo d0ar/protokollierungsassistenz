@@ -75,7 +75,7 @@ with sync_playwright() as p:
     step("addition entered via preset (once), hint shown, TOP still „fertig“, type prompt visible")
 
     # ----- regenerate with the addition -----
-    page.get_by_role("button", name="↻ Neu generieren").click()
+    page.get_by_role("button", name="Neu generieren", exact=True).click()
     done = wait_summary(SID, top["id"], lambda e: e["status"] == "done" and e.get("prompt_addition"))
     assert done["prompt_addition"].startswith(SHORTER)
     assert done["previous"]["text"] == old
@@ -96,12 +96,12 @@ with sync_playwright() as p:
     step("after reload: field open with the addition, marked „aktiv“, stored in state.json")
 
     # ----- previous version: text swapped, field unchanged -----
-    page.get_by_role("button", name="↶ Vorherige Version").click()
+    page.get_by_role("button", name="Vorherige Version", exact=True).click()
     expect(page.locator(".leading-relaxed").first).to_have_text(old.strip(), timeout=10_000)
     expect(page.get_by_label("Prompt-Ergänzung für diesen TOP")).to_have_value(re.compile(f"^{SHORTER}"))
     expect(page.get_by_text("Prompt-Ergänzung geändert – noch nicht angewendet")).to_be_visible()
     page.screenshot(path=f"{OUT}/r41-3-previous.png")
-    page.get_by_role("button", name="↶ Vorherige Version").click()  # back to the shorter one
+    page.get_by_role("button", name="Vorherige Version", exact=True).click()  # back to the shorter one
     expect(page.get_by_text("Erzeugt mit Prompt-Ergänzung:")).to_be_visible()
     step("previous version restores the old text, field kept, hint shown; swapped back")
 
@@ -120,7 +120,7 @@ with sync_playwright() as p:
     page.get_by_label("Prompt-Ergänzung für diesen TOP").fill(marker)
     dstate = api(f"/api/sessions/{DICTATION}/state")["state"]
     dtop = dstate["tops"][0]["id"]
-    page.get_by_role("button", name="↻ Neu generieren").click()
+    page.get_by_role("button", name="Neu generieren", exact=True).click()
     ddone = wait_summary(DICTATION, dtop, lambda e: e["status"] == "done" and e.get("prompt_addition"))
     assert ddone["prompt_addition"] == marker
     page.screenshot(path=f"{OUT}/r41-4-dictation.png")

@@ -6,8 +6,10 @@ import {
   setDefaultProtocolType,
   updateProtocolType,
 } from '../api';
-import { STATUS_TEXT, useDraft } from '../hooks/useDraft';
+import { useDraft } from '../hooks/useDraft';
+import DraftStatus from './DraftStatus';
 import type { ProtocolType, SettingsView } from '../types';
+import { StarIcon } from './Icons';
 
 interface Props {
   view: SettingsView;
@@ -89,7 +91,7 @@ export default function ProtocolTypesSection({ view, onView }: Props) {
               }`}
             >
               {t.name}
-              {t.id === view.default_type_id && ' ★'}
+              {t.id === view.default_type_id && <StarIcon className="ml-1" />}
             </button>
           </li>
         ))}
@@ -150,7 +152,9 @@ function TypeEditor({
       )}
       <div className="flex flex-wrap gap-2 text-xs">
         {isDefault ? (
-          <span className="px-2 py-0.5 rounded bg-primary-50 text-primary-800 border border-primary-200">★ Standard für neue Sitzungen</span>
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-primary-50 text-primary-800 border border-primary-200">
+            <StarIcon /> Standard für neue Sitzungen
+          </span>
         ) : (
           <button onClick={() => void run(() => setDefaultProtocolType(groupId, type.id))} className="text-primary-700 hover:underline">
             Als Standard für neue Sitzungen
@@ -197,7 +201,7 @@ function PromptField({ label, hint, draft }: { label: string; hint: string; draf
     <div>
       <div className="flex items-center justify-between">
         <span className="text-xs font-semibold text-gray-700">{label}</span>
-        <span className="text-xs text-gray-500">{STATUS_TEXT[draft.status]}</span>
+        <DraftStatus status={draft.status} />
       </div>
       <p className="text-[11px] text-gray-500 mb-1">{hint}</p>
       <textarea

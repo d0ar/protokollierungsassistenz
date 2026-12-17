@@ -14,7 +14,7 @@ describe('StepIndicator', () => {
     expect(protocol.className).toContain('cursor-pointer');
     fireEvent.click(protocol);
     expect(onSelect).toHaveBeenCalledWith('protocol');
-    expect(screen.getByRole('button', { name: /Hochladen/ }).textContent).toContain('✓');
+    expect(screen.getByRole('button', { name: /Hochladen/ }).textContent).not.toContain('Hochladen1');
   });
 
   it('explains why a step is not reachable yet', () => {

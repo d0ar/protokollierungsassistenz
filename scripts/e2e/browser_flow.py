@@ -55,10 +55,10 @@ with sync_playwright() as p:
 
     # requirement 10: sample playback, stop, same sample again, other speaker
     audio = drawer.locator("audio")
-    btns = drawer.get_by_role("button", name="▶ Ausschnitt anhören")
+    btns = drawer.get_by_role("button", name="Ausschnitt anhören")
     btns.first.click(); page.wait_for_timeout(1200)
     t1 = audio.evaluate("a => [a.paused, a.currentTime]")
-    drawer.get_by_role("button", name="⏸ Stopp").click(); page.wait_for_timeout(300)
+    drawer.get_by_role("button", name="Stopp", exact=True).click(); page.wait_for_timeout(300)
     t2 = audio.evaluate("a => [a.paused, a.currentTime]")
     btns.first.click(); page.wait_for_timeout(1200)
     t3 = audio.evaluate("a => [a.paused, a.currentTime]")
@@ -111,7 +111,7 @@ with sync_playwright() as p:
     # requirement 14: jump by clicking the selected TOP again
     page.get_by_role("button", name="1. Feststellung").first.click()
     page.wait_for_timeout(600)
-    back = page.get_by_role("button", name="↩ Zurück zur vorherigen Stelle").count()
+    back = page.get_by_role("button", name="Zurück zur vorherigen Stelle").count()
     step(f"jump: back chip visible={back}")
 
     # requirement 6: delete + undo
@@ -133,7 +133,7 @@ with sync_playwright() as p:
     assert order[:3] == ["1", "3", "2"], "move did not keep the numbers with the TOPs"
 
     # requirement 9: highlight terms via settings
-    page.get_by_role("button", name="⚙ Einstellungen").click()
+    page.get_by_role("button", name="Einstellungen", exact=True).click()
     page.get_by_label("Hervorhebungsbegriffe").fill("Haushalt\nAusschuss")
     page.wait_for_timeout(1500)
     page.screenshot(path=f"{OUT}/07-settings.png")
@@ -152,12 +152,12 @@ with sync_playwright() as p:
     page.screenshot(path=f"{OUT}/08-resized.png")
 
     # protocol: missing summaries are generated and streamed
-    page.get_by_role("button", name="Weiter zum Protokoll →").click()
+    page.get_by_role("button", name="Weiter zum Protokoll").click()
     expect(page.get_by_text("Originaltranskript")).to_be_visible()
     page.get_by_role("button", name="5. Bürgernahe").first.click()
     page.wait_for_timeout(1500)
     page.screenshot(path=f"{OUT}/09-protocol-streaming.png")
-    expect(page.get_by_role("button", name="↻ Neu generieren")).to_be_visible(timeout=180000)
+    expect(page.get_by_role("button", name="Neu generieren", exact=True)).to_be_visible(timeout=180000)
     page.screenshot(path=f"{OUT}/10-protocol-done.png")
     first_text = page.locator(".whitespace-pre-wrap").first.inner_text()
     step(f"summary TOP 5: {len(first_text)} chars")
@@ -168,15 +168,15 @@ with sync_playwright() as p:
     page.get_by_role("button", name="5. Bürgernahe").first.click()
     expect(page.get_by_text("Prompt seit Erstellung geändert")).to_be_visible(timeout=10000)
     step("stale hint shown after prompt change")
-    page.get_by_role("button", name="↻ Neu generieren").click()
+    page.get_by_role("button", name="Neu generieren", exact=True).click()
     page.wait_for_timeout(400)
     page.screenshot(path=f"{OUT}/11-regenerating.png")
     status_visible = page.get_by_role("status").count()
-    expect(page.get_by_role("button", name="↶ Vorherige Version")).to_be_visible(timeout=180000)
+    expect(page.get_by_role("button", name="Vorherige Version", exact=True)).to_be_visible(timeout=180000)
     new_text = page.locator(".whitespace-pre-wrap").first.inner_text()
     step(f"regenerated with new prompt: starts with {new_text[:40]!r}, status visible during run={status_visible}")
     page.screenshot(path=f"{OUT}/12-regenerated.png")
-    page.get_by_role("button", name="↶ Vorherige Version").click()
+    page.get_by_role("button", name="Vorherige Version", exact=True).click()
     page.wait_for_timeout(800)
     restored = page.locator(".whitespace-pre-wrap").first.inner_text()
     step(f"restore previous: same as first = {restored == first_text}")
@@ -184,11 +184,11 @@ with sync_playwright() as p:
 
     # requirement 11: audio per TOP
     with page.expect_download(timeout=120000) as dl:
-        page.get_by_role("link", name="⬇ MP3").first.click()
+        page.get_by_role("link", name="MP3", exact=True).first.click()
     path = dl.value.path()
     step(f"downloaded {dl.value.suggested_filename} ({os.path.getsize(path)} bytes)")
     with page.expect_download(timeout=120000) as dl2:
-        page.get_by_role("link", name="📄 Word (.docx)").click()
+        page.get_by_role("link", name="Word (.docx)", exact=True).click()
     step(f"downloaded {dl2.value.suggested_filename}")
     page.screenshot(path=f"{OUT}/13-export.png", full_page=True)
 

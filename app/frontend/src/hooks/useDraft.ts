@@ -41,6 +41,6 @@ export function useDraft(serverValue: string, save: (v: string) => Promise<unkno
 export const STATUS_TEXT: Record<SaveState, string> = {
   idle: '',
   pending: 'wird gespeichert …',
-  saved: '✓ gespeichert',
+  saved: 'gespeichert', // DraftStatus puts the check icon in front
   error: 'Speichern fehlgeschlagen',
 };

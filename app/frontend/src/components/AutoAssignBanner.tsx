@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { AppliedAutoAssign, Job, Top } from '../types';
-import { SparklesIcon, WarningIcon } from './Icons';
+import { ChevronDownIcon, ChevronUpIcon, SparklesIcon, WarningIcon } from './Icons';
 
 interface AutoAssignBannerProps {
   auto: AppliedAutoAssign | null | undefined;
@@ -66,10 +66,10 @@ export default function AutoAssignBanner({ auto, job, tops, readOnly, onJump, on
             {cursor >= 0 && marks[cursor] ? ` · ${cursor + 1}/${marks.length}: ${title(marks[cursor]!.top_id)}` : ''}
           </span>
           <button onClick={() => go(-1)} className="px-1 hover:text-indigo-600" aria-label="Vorherige Grenze">
-            ▲
+            <ChevronUpIcon />
           </button>
           <button onClick={() => go(1)} className="px-1 hover:text-indigo-600" aria-label="Nächste Grenze">
-            ▼
+            <ChevronDownIcon />
           </button>
         </span>
       )}

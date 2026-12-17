@@ -14,6 +14,7 @@ import { pickMime, recordingSupport } from '../lib/recorder';
 import { formatDuration } from '../lib/transcript';
 import { megabytes, remainingText, type UploadState } from '../lib/upload';
 import type { Group, Session, SettingsView } from '../types';
+import { ForwardIcon, MicrophoneIcon, PdfIcon, RecordIcon, UploadIcon } from './Icons';
 
 interface StartPageProps {
   backendAvailable: boolean | null;
@@ -28,11 +29,11 @@ const DICTATION_TYPE = 'diktat';
 /** a recording without a chunk for this long is shown as interrupted */
 const RECORDING_STALE_SECONDS = 30;
 
-function statusText(s: Session): { text: string; tone: 'ok' | 'busy' | 'error' } {
+function statusText(s: Session): { text: string; tone: 'ok' | 'busy' | 'error'; recording?: boolean } {
   const rec = s.recording;
   if (rec?.state === 'recording') {
     const live = !!s.lock && !!rec.last_chunk_at && Date.now() / 1000 - rec.last_chunk_at < RECORDING_STALE_SECONDS;
-    return live ? { text: '● Aufnahme läuft', tone: 'busy' } : { text: 'Aufnahme unterbrochen', tone: 'error' };
+    return live ? { text: 'Aufnahme läuft', tone: 'busy', recording: true } : { text: 'Aufnahme unterbrochen', tone: 'error' };
   }
   const t = s.transcription;
   if (!t) return { text: 'unbekannt', tone: 'error' };
@@ -223,18 +224,18 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
           <div className="flex rounded-lg border border-gray-300 overflow-hidden text-sm" role="tablist" aria-label="Quelle">
             {(
               [
-                ['upload', '📁 Datei hochladen'],
-                ['record', '🎙 Live aufnehmen'],
+                ['upload', 'Datei hochladen', <UploadIcon key="i" />],
+                ['record', 'Live aufnehmen', <MicrophoneIcon key="i" />],
               ] as const
-            ).map(([key, label]) => (
+            ).map(([key, label, icon]) => (
               <button
                 key={key}
                 role="tab"
                 aria-selected={source === key}
                 onClick={() => setSource(key)}
-                className={`px-3 py-1.5 ${source === key ? 'bg-primary-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 ${source === key ? 'bg-primary-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
               >
-                {label}
+                {icon} {label}
               </button>
             ))}
           </div>
@@ -277,7 +278,7 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
                 drag === 'audio' ? 'border-primary-500 bg-primary-50' : audio ? 'border-green-400 bg-green-50' : 'border-gray-300 hover:border-gray-400'
               }`}
             >
-              <div className="text-3xl mb-2">🎙️</div>
+              <MicrophoneIcon className="w-10 h-10 mb-2 text-gray-500" />
               <div className="text-sm font-medium text-gray-800">{audio ? audio.name : 'Aufnahme auswählen oder hierher ziehen'}</div>
               {upload ? (
                 <UploadStatus upload={upload} onCancel={() => cancelUpload.current?.abort()} />
@@ -307,7 +308,7 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
               drag === 'pdf' ? 'border-primary-500 bg-primary-50' : invitation ? 'border-green-400 bg-green-50' : 'border-gray-300 hover:border-gray-400'
             }`}
           >
-            <div className="text-3xl mb-2">📄</div>
+            <PdfIcon className="w-10 h-10 mb-2 text-gray-500" />
             <div className="text-sm font-medium text-gray-800">{invitation ? invitation.name : 'Einladung (PDF) auswählen oder hierher ziehen'}</div>
             <div className="text-xs text-gray-500 mt-1">
               optional – die Tagesordnung wird {source === 'record' ? 'während der Aufnahme' : 'während der Transkription'} ausgelesen;
@@ -395,17 +396,29 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
             <button
               onClick={start}
               disabled={!audio || uploading || backendAvailable === false || !chosenGroup}
-              className="px-5 py-2 text-sm rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:bg-gray-200 disabled:text-gray-400"
+              className="inline-flex items-center gap-1.5 px-5 py-2 text-sm rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:bg-gray-200 disabled:text-gray-400"
             >
-              {uploading ? 'Wird hochgeladen …' : 'Hochladen und transkribieren →'}
+              {uploading ? (
+                'Wird hochgeladen …'
+              ) : (
+                <>
+                  Hochladen und transkribieren <ForwardIcon />
+                </>
+              )}
             </button>
           ) : (
             <button
               onClick={start}
               disabled={support !== 'ok' || uploading || backendAvailable === false || !chosenGroup}
-              className="px-5 py-2 text-sm rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:bg-gray-200 disabled:text-gray-400"
+              className="inline-flex items-center gap-1.5 px-5 py-2 text-sm rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:bg-gray-200 disabled:text-gray-400"
             >
-              {uploading ? 'Wird angelegt …' : 'Weiter zur Aufnahme →'}
+              {uploading ? (
+                'Wird angelegt …'
+              ) : (
+                <>
+                  Weiter zur Aufnahme <ForwardIcon />
+                </>
+              )}
             </button>
           )}
         </div>
@@ -506,10 +519,11 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
                       {changedText(changed)}
                     </span>
                     <span
-                      className={`justify-self-start text-xs px-2 py-0.5 rounded-full whitespace-nowrap ${
+                      className={`justify-self-start inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full whitespace-nowrap ${
                         st.tone === 'ok' ? 'bg-gray-100 text-gray-600' : st.tone === 'busy' ? 'bg-primary-100 text-primary-700' : 'bg-red-100 text-red-700'
                       }`}
                     >
+                      {st.recording && <RecordIcon className="text-red-600" />}
                       {st.text}
                     </span>
                     <div className="flex items-center gap-2">

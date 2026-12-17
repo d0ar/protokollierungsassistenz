@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError, changePassword, signIn } from '../api';
 import { authStore, passwordRules, type AuthStatus, type PasswordChange } from '../lib/auth';
+import { CheckIcon, OpenIcon } from './Icons';
 
 const inputClass =
   'w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500';
@@ -175,11 +176,13 @@ export function ChangePasswordForm({ reason, onDone, onCancel }: ChangePasswordF
       </label>
       <ul className="text-xs space-y-0.5" aria-label="Anforderungen an das Passwort">
         {rules.map((r) => (
-          <li key={r.label} className={r.ok ? 'text-green-700' : 'text-gray-500'}>
-            {r.ok ? '✓' : '○'} {r.label}
+          <li key={r.label} className={`flex items-center gap-1.5 ${r.ok ? 'text-green-700' : 'text-gray-500'}`}>
+            {r.ok ? <CheckIcon /> : <OpenIcon />} <span>{r.label}</span>
           </li>
         ))}
-        <li className="text-gray-500">○ kein häufig verwendetes Passwort, nicht das bisherige</li>
+        <li className="flex items-center gap-1.5 text-gray-500">
+          <OpenIcon /> <span>kein häufig verwendetes Passwort, nicht das bisherige</span>
+        </li>
       </ul>
       <label className="block">
         <span className="block text-sm font-medium text-gray-700 mb-1">Neues Passwort wiederholen</span>

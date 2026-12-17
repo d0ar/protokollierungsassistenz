@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { CloseIcon } from './Icons';
 
 export interface ToastMessage {
   text: string;
@@ -40,7 +41,7 @@ export function useToast() {
         </button>
       )}
       <button onClick={() => setToast(null)} className="text-gray-400 hover:text-white" aria-label="Schließen">
-        ✕
+        <CloseIcon className="w-4 h-4" />
       </button>
     </div>
   ) : null;

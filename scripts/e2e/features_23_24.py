@@ -67,7 +67,7 @@ with sync_playwright() as p:
     page.screenshot(path=f"{OUT}/d1-start.png", full_page=True)
 
     # ----- 24: create a protocol type in the settings -----
-    page.get_by_role("button", name="⚙ Einstellungen").click()
+    page.get_by_role("button", name="Einstellungen", exact=True).click()
     settings_group = page.get_by_label("Gruppe der Einstellungen")
     if settings_group.count():
         settings_group.select_option(value=group_id())
@@ -77,7 +77,7 @@ with sync_playwright() as p:
     expect(page.get_by_role("tab", name=TYPE_NAME)).to_have_attribute("aria-selected", "true")
     prompt = page.get_by_label("Prompt pro TOP")
     prompt.fill("Fasse den Tagesordnungspunkt in genau einem Satz zusammen. Beginne mit 'ERGEBNIS:'.")
-    expect(page.get_by_text("✓ gespeichert").first).to_be_visible(timeout=10_000)
+    expect(page.get_by_text("gespeichert", exact=True).first).to_be_visible(timeout=10_000)
     page.get_by_label("Beschreibung (erscheint bei der Auswahl)").fill("Nur ein Satz je TOP")
     prompt.click()  # blur saves the description
     page.wait_for_timeout(800)
@@ -100,7 +100,7 @@ with sync_playwright() as p:
     step("session transcribed and assigned automatically")
 
     # protocol page: summaries with the default type "Standard"
-    page.get_by_role("button", name="Weiter zum Protokoll →").click()
+    page.get_by_role("button", name="Weiter zum Protokoll").click()
     type_select = page.get_by_label("Protokolltyp")
     expect(type_select).to_have_value("standard")
     # TOP with the most sentences in half1 (the button name starts with its status, so no ^)
@@ -116,8 +116,8 @@ with sync_playwright() as p:
     expect(page.get_by_text(re.compile("Protokolltyp der Sitzung geändert"))).to_be_visible()
     stale = page.get_by_role("button", name=re.compile(r"Alle veralteten neu generieren \(\d+\)")).inner_text()
     step(f"after switching the type: {stale}")
-    page.get_by_role("button", name="↻ Neu generieren").click()
-    expect(page.get_by_role("button", name="↶ Vorherige Version")).to_be_visible(timeout=300_000)
+    page.get_by_role("button", name="Neu generieren", exact=True).click()
+    expect(page.get_by_role("button", name="Vorherige Version", exact=True)).to_be_visible(timeout=300_000)
     new_text = page.locator(".whitespace-pre-wrap").first.inner_text()
     step(f"regenerated as {TYPE_NAME}: {new_text[:90]!r}")
     assert new_text.startswith("ERGEBNIS:")
@@ -125,7 +125,7 @@ with sync_playwright() as p:
 
     # Word export in the design of the active theme.json
     with page.expect_download(timeout=120_000) as dl:
-        page.get_by_role("link", name="📄 Word (.docx)").click()
+        page.get_by_role("link", name="Word (.docx)", exact=True).click()
     data = open(dl.value.path(), "rb").read()
     z = zipfile.ZipFile(io.BytesIO(data))
     doc = z.read("word/document.xml").decode()

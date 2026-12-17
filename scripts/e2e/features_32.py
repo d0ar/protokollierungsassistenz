@@ -134,11 +134,11 @@ with sync_playwright() as p:
 
         # ----- start page: live recording, several speakers -----
         page.goto(BASE)
-        page.get_by_role("tab", name="🎙 Live aufnehmen").click()
+        page.get_by_role("tab", name="Live aufnehmen").click()
         page.get_by_label("Titel").fill(TITLE)
         page.get_by_label("Gruppe der neuen Sitzung").select_option(group)
         page.get_by_role("checkbox", name=re.compile("Nur eine Person spricht")).uncheck()
-        page.get_by_role("button", name="Weiter zur Aufnahme →").click()
+        page.get_by_role("button", name="Weiter zur Aufnahme").click()
         page.wait_for_url(re.compile(r"\?s="))
         mic_opened = time.time()  # the fake microphone starts its file when the view opens it
         sid = re.search(r"s=([0-9a-f]+)", page.url).group(1)
@@ -146,7 +146,7 @@ with sync_playwright() as p:
 
         # ----- choose the computer's sound -----
         page.get_by_role("radio", name="Mikrofon + Computer-Ton").check()
-        expect(page.get_by_role("button", name="● Start")).to_be_disabled()
+        expect(page.get_by_role("button", name="Start", exact=True)).to_be_disabled()
         expect(page.get_by_text("Kopfhörer verwenden")).to_be_visible()
         page.evaluate(f"() => {{ window.__clip = '{CLIPS}a.mp3'; }}")
         page.get_by_role("button", name=re.compile("Computer-Ton auswählen")).click()
@@ -162,15 +162,15 @@ with sync_playwright() as p:
         page.screenshot(path=f"{OUT}/c1-chosen.png")
 
         # ----- record; sharing ends midway; chosen again -----
-        page.get_by_role("button", name="● Start").click()
-        expect(page.get_by_text("● Aufnahme läuft")).to_be_visible()
+        page.get_by_role("button", name="Start", exact=True).click()
+        expect(page.get_by_text("Aufnahme läuft", exact=True)).to_be_visible()
         page.wait_for_timeout(max(0, mic_opened + 13 - time.time()) * 1000)  # microphone has spoken
         page.evaluate("() => { const a = window.__sharing.audio; a.currentTime = 0; return a.play(); }")
         page.wait_for_timeout(20_000)
         page.evaluate("() => window.__endSharing()")
         alert = page.get_by_role("alert")
         expect(alert).to_contain_text("nur noch das Mikrofon", timeout=10_000)
-        expect(page.get_by_text("● Aufnahme läuft")).to_be_visible()
+        expect(page.get_by_text("Aufnahme läuft", exact=True)).to_be_visible()
         page.screenshot(path=f"{OUT}/c2-sharing-ended.png")
         step("sharing ended: recording goes on with the microphone")
         page.wait_for_timeout(4_000)
@@ -182,7 +182,7 @@ with sync_playwright() as p:
         parts = api.get(f"{BASE}/api/sessions/{sid}").json()["recording"]["parts"]
         assert len(parts) == 1, parts
         step(f"chosen again within the same part ({parts[0]['bytes']} bytes so far)")
-        page.get_by_role("button", name="■ Stopp und transkribieren").click()
+        page.get_by_role("button", name="Stopp und transkribieren").click()
 
         # ----- transcript contains microphone and both computer sources -----
         wait_transcribed(api, sid)
