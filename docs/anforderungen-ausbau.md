@@ -716,5 +716,7 @@ Längenprüfung), `summaries.py` (`prompt_addition` je Fassung); Frontend `lib/p
 
 | Nachweis | |
 |---|---|
-| pytest | 4 neu und 1 erweitert (Ergänzung erreicht das LLM und steht in der Fassung, auch nach „Vorherige Version“; leer zählt als keine; 2000-Zeichen-Grenze; Platz in der Nutzernachricht, Systemprompt unverändert) |
+| pytest | 150/150 im GPU-Image, davon 4 neu und 1 erweitert (Ergänzung erreicht das LLM und steht in der Fassung, auch nach „Vorherige Version“; leer zählt als keine; 2000-Zeichen-Grenze; Platz in der Nutzernachricht, Systemprompt unverändert) |
 | Vitest | 131/131, davon 11 neu (Speichern und Entfernen, Bausteine einmalig und gegensätzlich; Hinweis ohne „veraltet“, gleiche Ergänzung ohne Hinweis, alte Fassungen ohne Feld; Feld auf- und zugeklappt, Bausteine, Grundprompt, Hinweis, Herkunft übernehmen, Lesemodus) |
+| Browser (Testhost, Chromium, `scripts/e2e/feature_41.py`) | an Kopien einer Sitzung mit 11 TOPs und eines Diktats in „Smoke-Test“: Feld zugeklappt, „Kürzer“ zweimal geklickt → Satz einmal, Hinweis „noch nicht angewendet“, TOP bleibt „fertig“ mit „· mit Ergänzung“, Grundprompt aufklappbar; „Neu generieren“ → Fassung mit `prompt_addition`, Herkunftszeile; nach Neuladen „aktiv“ und in `state.json`; „Vorherige Version“ tauscht nur den Text; geleertes Feld per „Diese Ergänzung übernehmen“ wieder gefüllt; Diktat mit Ergänzung („Überschrift Kurzvermerk“) befolgt; keine Seitenfehler |
+| Wirkung (qwen3.8-flash-next, längster TOP, 400 Sätze) | ohne Ergänzung 1735–2173 Zeichen (Mittel ≈ 1970, 5 Läufe), mit „Kürzer“ 405–1668 (Mittel ≈ 1170, 5 Läufe), also rund 40 % kürzer bei großer Streuung; die Ergänzung zusätzlich in den Systemprompt zu setzen brachte nichts |
