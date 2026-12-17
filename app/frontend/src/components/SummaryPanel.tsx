@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { MAX_PROMPT_ADDITION, PRESETS, applyPreset, normalizeAddition, type PresetKey } from '../lib/promptAddition';
 import { formatTime } from '../lib/transcript';
 import type { TopSummaryInfo } from '../hooks/useSummaries';
 import type { Job, Top } from '../types';
@@ -13,6 +14,11 @@ interface SummaryPanelProps {
   onCancel: () => void;
   onSave: (text: string) => Promise<void>;
   readOnly?: boolean;
+  /** requirement 41: the TOP's prompt addition (raw text from the working state) */
+  addition?: string;
+  onAdditionChange?: (text: string) => void;
+  /** the protocol type's prompt the addition extends, shown read-only */
+  basePrompt?: string | null;
 }
 
 function useElapsed(running: boolean, since: number | null): number {
@@ -26,7 +32,9 @@ function useElapsed(running: boolean, since: number | null): number {
 }
 
 /** Summary of the selected TOP with live generation status (requirement 3). */
-export default function SummaryPanel({ top, info, liveText, job, onRegenerate, onRestore, onCancel, onSave, readOnly }: SummaryPanelProps) {
+export default function SummaryPanel(props: SummaryPanelProps) {
+  const { top, info, liveText, job, onRegenerate, onRestore, onCancel, onSave, readOnly } = props;
+  const addition = props.addition ?? '';
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [copied, setCopied] = useState(false);
@@ -46,6 +54,8 @@ export default function SummaryPanel({ top, info, liveText, job, onRegenerate, o
 
   const title = `${top.number ? `TOP ${top.number}: ` : ''}${top.title}`;
   const queued = job?.status === 'queued';
+  const additionPending = info.additionPending && !!summary?.text && !generating;
+  const usedAddition = normalizeAddition(summary?.prompt_addition);
 
   const actions = editing ? (
     <>
@@ -85,7 +95,13 @@ export default function SummaryPanel({ top, info, liveText, job, onRegenerate, o
       {generating ? (
         <Btn onClick={onCancel} disabled={readOnly}>Abbrechen</Btn>
       ) : (
-        <Btn primary disabled={readOnly || info.lineCount === 0} onClick={onRegenerate} title="Mit dem aktuellen Prompt neu erzeugen">
+        <Btn
+          primary
+          highlight={additionPending}
+          disabled={readOnly || info.lineCount === 0}
+          onClick={onRegenerate}
+          title={normalizeAddition(addition) ? 'Mit dem aktuellen Prompt und der Prompt-Ergänzung neu erzeugen' : 'Mit dem aktuellen Prompt neu erzeugen'}
+        >
           ↻ Neu generieren
         </Btn>
       )}
@@ -99,6 +115,12 @@ export default function SummaryPanel({ top, info, liveText, job, onRegenerate, o
 
   return (
     <Frame title={title} actions={actions}>
+      <AdditionSection
+        key={top.id}
+        addition={addition}
+        onChange={readOnly ? undefined : props.onAdditionChange}
+        basePrompt={props.basePrompt ?? null}
+      />
       <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
         {generating && (
           <div className="flex items-center gap-2 text-sm text-primary-700 bg-primary-50 border border-primary-200 rounded-lg px-3 py-2" role="status">
@@ -127,6 +149,11 @@ export default function SummaryPanel({ top, info, liveText, job, onRegenerate, o
             {info.promptChanged && <Hint>Prompt seit Erstellung geändert</Hint>}
             {info.inputChanged && <Hint>Zuordnung oder Sprechernamen geändert</Hint>}
             {summary.truncated && <Hint>Text abgeschnitten (Token-Budget erschöpft)</Hint>}
+            {additionPending && (
+              <span className="px-2 py-0.5 rounded bg-primary-50 text-primary-700 border border-primary-200">
+                Prompt-Ergänzung geändert – noch nicht angewendet
+              </span>
+            )}
             {summary.edited && <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-600">von Hand bearbeitet</span>}
           </div>
         )}
@@ -143,7 +170,19 @@ export default function SummaryPanel({ top, info, liveText, job, onRegenerate, o
             <span className="inline-block w-2 h-4 bg-primary-500 align-text-bottom animate-pulse ml-0.5" />
           </div>
         ) : summary?.text ? (
-          <div className="text-gray-800 whitespace-pre-wrap leading-relaxed">{summary.text}</div>
+          <>
+            <div className="text-gray-800 whitespace-pre-wrap leading-relaxed">{summary.text}</div>
+            {usedAddition && (
+              <p className="text-xs text-gray-500 border-t border-gray-100 pt-2">
+                Erzeugt mit Prompt-Ergänzung: <span className="whitespace-pre-wrap italic">„{usedAddition}“</span>
+                {usedAddition !== normalizeAddition(addition) && !readOnly && props.onAdditionChange && (
+                  <button onClick={() => props.onAdditionChange?.(usedAddition)} className="ml-2 underline text-primary-700">
+                    Diese Ergänzung übernehmen
+                  </button>
+                )}
+              </p>
+            )}
+          </>
         ) : (
           <p className="text-sm text-gray-400">
             {info.lineCount === 0
@@ -170,7 +209,86 @@ function Frame({ title, actions, children }: { title: string; actions?: React.Re
   );
 }
 
-function Btn(props: { onClick: () => void; children: React.ReactNode; primary?: boolean; disabled?: boolean; title?: string }) {
+/**
+ * Prompt addition of the selected TOP (requirement 41): collapsible, open when the TOP
+ * has one. Changes are saved with the working state; "Neu generieren" applies them.
+ */
+function AdditionSection({ addition, onChange, basePrompt }: { addition: string; onChange?: (text: string) => void; basePrompt: string | null }) {
+  const active = !!normalizeAddition(addition);
+  const [open, setOpen] = useState(active);
+  const [showBase, setShowBase] = useState(false);
+  return (
+    <div className="border-b border-gray-200 text-sm">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50"
+      >
+        <span>Prompt-Ergänzung für diesen TOP</span>
+        {active && <span className="px-1.5 rounded bg-primary-100 text-primary-700">aktiv</span>}
+        <span className="ml-auto">{open ? '▲' : '▼'}</span>
+      </button>
+      {open && (
+        <div className="px-3 pb-3 space-y-2">
+          {onChange && (
+            <div className="flex items-center gap-1 flex-wrap">
+              <span className="text-xs text-gray-500 mr-1">Einfügen:</span>
+              {(Object.keys(PRESETS) as PresetKey[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => onChange(applyPreset(addition, key))}
+                  className="px-2 py-0.5 text-xs rounded border border-gray-300 bg-white hover:bg-gray-100 text-gray-700"
+                  title={PRESETS[key].text}
+                >
+                  {PRESETS[key].label}
+                </button>
+              ))}
+            </div>
+          )}
+          <textarea
+            value={addition}
+            onChange={(e) => onChange?.(e.target.value)}
+            readOnly={!onChange}
+            maxLength={MAX_PROMPT_ADDITION}
+            rows={3}
+            placeholder={onChange ? 'z. B. „Nenne die Beschlussempfehlung wörtlich.“ – gilt nur für diesen TOP' : 'Keine Ergänzung'}
+            className="w-full p-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none read-only:bg-gray-50"
+            aria-label="Prompt-Ergänzung für diesen TOP"
+          />
+          <div className="flex items-center gap-2 text-xs text-gray-500">
+            <span>{onChange ? '„Neu generieren“ wendet die Ergänzung an.' : 'Nur lesbar.'}</span>
+            <span className="ml-auto tabular-nums">
+              {addition.length}/{MAX_PROMPT_ADDITION}
+            </span>
+          </div>
+          {basePrompt && (
+            <div>
+              <button type="button" onClick={() => setShowBase(!showBase)} aria-expanded={showBase} className="text-xs text-primary-700 underline">
+                {showBase ? 'Prompt des Protokolltyps ausblenden' : 'Prompt des Protokolltyps anzeigen'}
+              </button>
+              {showBase && (
+                <pre className="mt-1 max-h-48 overflow-y-auto p-2 text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded whitespace-pre-wrap font-sans">
+                  {basePrompt}
+                </pre>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Btn(props: {
+  onClick: () => void;
+  children: React.ReactNode;
+  primary?: boolean;
+  highlight?: boolean;
+  disabled?: boolean;
+  title?: string;
+}) {
   return (
     <button
       onClick={props.onClick}
@@ -178,7 +296,7 @@ function Btn(props: { onClick: () => void; children: React.ReactNode; primary?: 
       title={props.title}
       className={`px-2 py-1 text-xs rounded border disabled:opacity-40 ${
         props.primary ? 'bg-primary-600 text-white border-primary-600 hover:bg-primary-700' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
-      }`}
+      } ${props.highlight ? 'ring-2 ring-offset-1 ring-primary-400' : ''}`}
     >
       {props.children}
     </button>

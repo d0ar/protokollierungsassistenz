@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { generateSummary, listSummaries } from '../api';
 import { inputFingerprint, summaryInput } from '../lib/fingerprint';
+import { additionFor, normalizeAddition } from '../lib/promptAddition';
 import { sentencesForTop } from '../lib/transcript';
 import type { Job, Sentence, SettingsView, Summary, Top, WorkState } from '../types';
 
@@ -13,6 +14,9 @@ export interface TopSummaryInfo {
   /** created with another protocol type than the session's current one */
   typeChanged: boolean;
   inputChanged: boolean;
+  /** the TOP's prompt addition differs from the one the shown version was made with
+   *  (requirement 41); a hint only, not "stale" */
+  additionPending: boolean;
   lineCount: number;
 }
 
@@ -68,6 +72,7 @@ export function useSummaries(sessionId: string, jobs: Record<string, Job>) {
         ...input,
         input_fingerprint: inputFingerprint(input),
         protocol_type_id: state.protocolTypeId,
+        prompt_addition: additionFor(state, top.id) || undefined,
       });
       setSummaries((prev) => ({ ...prev, [top.id]: entry }));
       return entry;
@@ -91,7 +96,14 @@ export function topSummaryInfo(
 ): TopSummaryInfo {
   const mode = state.mode ?? 'top';
   const lines = sentencesForTop(sentences, state.assignments, top.id);
-  const base = { summary, lineCount: lines.length, promptChanged: false, inputChanged: false, typeChanged: false };
+  const base = {
+    summary,
+    lineCount: lines.length,
+    promptChanged: false,
+    inputChanged: false,
+    typeChanged: false,
+    additionPending: false,
+  };
   if (summary?.status === 'generating') return { ...base, status: 'generating' };
   if (summary?.status === 'failed' && !summary.text) return { ...base, status: 'failed' };
   if (!summary || !summary.text) return { ...base, status: lines.length ? 'empty' : 'no-lines' };
@@ -103,11 +115,13 @@ export function topSummaryInfo(
   const inputChanged =
     !!summary.input_fingerprint &&
     summary.input_fingerprint !== inputFingerprint(summaryInput(mode, top, lines, state.speakerNames));
+  const additionPending = additionFor(state, top.id) !== normalizeAddition(summary.prompt_addition);
   return {
     ...base,
     promptChanged,
     inputChanged,
     typeChanged,
+    additionPending,
     status: promptChanged || inputChanged || typeChanged ? 'stale' : 'done',
   };
 }

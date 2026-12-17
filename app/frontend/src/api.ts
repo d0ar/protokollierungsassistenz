@@ -400,6 +400,8 @@ export interface GenerateRequest {
   top_title: string;
   lines: { speaker: string; text: string }[];
   input_fingerprint: string;
+  /** requirement 41: hints for this TOP only */
+  prompt_addition?: string;
 }
 
 export const generateSummary = (id: string, topId: string, body: GenerateRequest) =>

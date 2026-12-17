@@ -19,8 +19,9 @@ def fake_llm(monkeypatch):
     calls = []
     gate = {"event": None, "fail": None, "text": "Die Niederschrift wurde genehmigt."}
 
-    def fake_stream(system_prompt, label, lines, on_text, on_thinking=None):
-        calls.append({"system_prompt": system_prompt, "label": label, "lines": list(lines)})
+    def fake_stream(system_prompt, label, lines, on_text, on_thinking=None, addition=None):
+        calls.append({"system_prompt": system_prompt, "label": label, "lines": list(lines),
+                      "addition": addition})
         if on_thinking:
             on_thinking(120)
         if gate["event"] is not None:
@@ -85,6 +86,48 @@ def test_generate_uses_current_prompt_and_keeps_previous(client, sid, fake_llm):
     assert restored["previous"]["text"] == "Zweite Fassung."  # restore can be undone
 
 
+def test_prompt_addition_is_passed_and_kept_per_version(client, sid, fake_llm):
+    """Requirement 41: the addition reaches the LLM call and is stored with the version."""
+    calls, gate = fake_llm
+    generate(client, sid)
+    first = wait_status(client, sid, "done")
+    assert calls[0]["addition"] is None
+    assert first["prompt_addition"] is None
+    prompt_hash_before = first["prompt_hash"]
+
+    gate["text"] = "Kurz."
+    generate(client, sid, prompt_addition="  Fasse kürzer zusammen.  ")
+    second = wait_status(client, sid, "done")
+    assert calls[-1]["addition"] == "Fasse kürzer zusammen."
+    assert second["prompt_addition"] == "Fasse kürzer zusammen."
+    assert second["prompt_hash"] == prompt_hash_before  # the type's prompt is unchanged
+    assert second["previous"]["prompt_addition"] is None
+
+    restored = client.post(f"/api/sessions/{sid}/summaries/t1/restore").json()
+    assert restored["prompt_addition"] is None
+    assert restored["previous"]["prompt_addition"] == "Fasse kürzer zusammen."
+
+
+def test_blank_prompt_addition_counts_as_none(client, sid, fake_llm):
+    calls, _ = fake_llm
+    generate(client, sid, prompt_addition="   \n ")
+    done = wait_status(client, sid, "done")
+    assert calls[0]["addition"] is None
+    assert done["prompt_addition"] is None
+
+
+def test_prompt_addition_length_is_limited(client, sid, fake_llm):
+    calls, _ = fake_llm
+    body = {"mode": "top", "top_number": "1", "top_title": "X", "lines": LINES,
+            "prompt_addition": "x" * 2001}
+    r = client.post(f"/api/sessions/{sid}/summaries/t1/generate", json=body)
+    assert r.status_code == 422
+    assert "2000 Zeichen" in r.json()["detail"]
+    assert summary(client, sid) is None and calls == []
+    generate(client, sid, prompt_addition="x" * 2000)  # exactly at the limit is fine
+    assert wait_status(client, sid, "done")["prompt_addition"] == "x" * 2000
+
+
 def test_generic_mode_uses_generic_prompt(client, sid, fake_llm):
     calls, _ = fake_llm
     client.put(gurl("/settings"), json={"prompt_generic": "Gesamt-Prompt."})
@@ -139,3 +182,18 @@ def test_generate_requires_lines(client, sid, fake_llm):
     r = client.post(f"/api/sessions/{sid}/summaries/t1/generate",
                     json={"mode": "top", "top_title": "x", "lines": []})
     assert r.status_code == 400
+
+
+def test_build_messages_puts_addition_before_the_answer_cue():
+    from summarize import ADDITION_HEADING, build_messages
+
+    plain = build_messages("System.", "TOP 1: X", "A: Hallo")
+    assert plain[0] == {"role": "system", "content": "System."}
+    assert ADDITION_HEADING not in plain[1]["content"]
+    assert plain[1]["content"].endswith("A: Hallo\n\nZusammenfassung:")
+
+    with_hint = build_messages("System.", "TOP 1: X", "A: Hallo", "  Nur Beschlüsse.\n")
+    assert with_hint[0]["content"] == "System."  # the type's system prompt stays untouched
+    assert with_hint[1]["content"].endswith(
+        f"A: Hallo\n\n{ADDITION_HEADING}\nNur Beschlüsse.\n\nZusammenfassung:")
+    assert build_messages("S", "L", "T", "  ")[1]["content"] == build_messages("S", "L", "T")[1]["content"]

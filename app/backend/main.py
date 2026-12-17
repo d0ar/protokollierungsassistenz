@@ -289,7 +289,7 @@ def make_summary_handler(app: FastAPI):
         try:
             result = stream_summary(
                 p["system_prompt"], top_label(p.get("top_number"), p["top_title"]), p["lines"],
-                on_text=on_text, on_thinking=on_thinking,
+                on_text=on_text, on_thinking=on_thinking, addition=p.get("prompt_addition"),
             )
             ctx.check_cancelled()
             if not result.summary:
@@ -720,6 +720,10 @@ class GenerateSummaryRequest(BaseModel):
     top_title: str
     lines: List[SummaryLine]
     input_fingerprint: Optional[str] = None
+    prompt_addition: Optional[str] = None  # requirement 41: hints for this TOP only
+
+
+MAX_PROMPT_ADDITION = 2000
 
 
 class EditSummaryRequest(BaseModel):
@@ -1507,6 +1511,10 @@ def generate_top_summary(session_id: str, top_id: str, request: GenerateSummaryR
         raise HTTPException(status_code=422, detail="mode muss 'top' oder 'generic' sein")
     if not request.lines:
         raise HTTPException(status_code=400, detail="Diesem TOP sind keine Sätze zugeordnet")
+    addition = (request.prompt_addition or "").strip() or None
+    if addition and len(addition) > MAX_PROMPT_ADDITION:
+        raise HTTPException(status_code=422,
+                            detail=f"Die Prompt-Ergänzung darf höchstens {MAX_PROMPT_ADDITION} Zeichen lang sein")
     protocol_type = _types(_session_group(session_id)).get(request.protocol_type_id)
     system_prompt = protocol_type["prompt_top" if request.mode == "top" else "prompt_generic"]
 
@@ -1520,10 +1528,12 @@ def generate_top_summary(session_id: str, top_id: str, request: GenerateSummaryR
         "top_title": request.top_title,
         "lines": [l.model_dump() for l in request.lines],
         "system_prompt": system_prompt,
+        "prompt_addition": addition,
     })
     entry = _summaries().start_generation(session_id, top_id, job.id, {
         "mode": request.mode,
         "prompt_hash": prompt_hash(system_prompt),
+        "prompt_addition": addition,
         "protocol_type_id": protocol_type["id"],
         "protocol_type_name": protocol_type["name"],
         "input_fingerprint": request.input_fingerprint,

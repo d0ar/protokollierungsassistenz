@@ -28,9 +28,14 @@ für das Backend undurchsichtig.
     ],
     "s00040": [ { "id": "s00040", "text": "…", "deleted": true } ]        // gelöscht (wiederherstellbar)
   },
+  "promptAdditions": {                       // Prompt-Ergänzung pro TOP (Anf. 41); fehlt = keine
+    "t-…": "Fasse diesen TOP deutlich kürzer zusammen …"   // leere Einträge werden entfernt
+  },
   "ui": { "speakerOverlaySeen": true }
 }
 ```
 
 Zusammenfassungen liegen **nicht** im Arbeitsstand, sondern in `summaries.json` und
 werden über `/api/sessions/{id}/summaries` gelesen und geändert (siehe `summaries.py`).
+Jede Fassung dort hält in `prompt_addition` fest, mit welcher Prompt-Ergänzung sie erzeugt wurde; die
+aktuelle Ergänzung steht in `promptAdditions` oben.

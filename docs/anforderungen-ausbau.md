@@ -672,3 +672,49 @@ Nur Frontend (`StepIndicator`).
 |---|---|
 | Vitest | 120/120, davon 2 neu (aktueller Schritt markiert, andere anklickbar; gesperrter Schritt erklärt) |
 | Browser (Testhost, Chromium) | während der Transkription, in der Zuordnung, beim Überfahren und auf der Protokollseite angesehen; Wechsel Zuordnen → Protokoll → Zuordnen über die Schritte. Von drei Läufen blieb einer beim letzten Klick auf „Zuordnen“ hängen (Schaltfläche gesperrt), die beiden folgenden liefen durch; die Freigabe der Schritte hat sich nicht geändert. |
+
+## Erweiterung (2026-12-17): Anforderung 41
+
+### 41. Prompt-Ergänzung pro TOP
+Manche Zusammenfassungen passen nicht ganz (zu lang, zu kurz, ein Hinweis fehlt). Auf der Protokollseite kann man
+deshalb pro TOP eine eigene Ergänzung zum Prompt eintragen und den TOP damit neu generieren lassen.
+- **Ort:** In der Spalte „Zusammenfassung“ steht zwischen Werkzeugleiste und Text ein aufklappbares Feld
+  „Prompt-Ergänzung für diesen TOP“ (offen, wenn der TOP eine hat; Kennzeichen „aktiv“). Links in der
+  Tagesordnung steht bei solchen TOPs „· mit Ergänzung“. In einer gesperrten Sitzung ist das Feld nur lesbar.
+- **Bausteine:** „Kürzer“ und „Ausführlicher“ fügen einen vorformulierten, danach frei bearbeitbaren Satz in einer
+  neuen Zeile ein: „Fasse diesen TOP deutlich kürzer zusammen (etwa halb so lang) und beschränke dich auf
+  Ergebnisse, Beschlüsse und Aufträge.“ bzw. „Fasse diesen TOP ausführlicher zusammen und gib die wesentlichen
+  Argumente der Wortmeldungen wieder.“ Steht der Satz schon da, passiert nichts; der gegenteilige wird ersetzt.
+- **Grundprompt:** „Prompt des Protokolltyps anzeigen“ klappt den Prompt des aktuellen Protokolltyps nur lesbar
+  auf (bearbeitet wird er weiter in den Einstellungen).
+- **Prompt:** Die Ergänzung steht in der Nutzernachricht nach dem Transkript, direkt vor „Zusammenfassung:“, unter
+  „Zusätzliche Hinweise für diesen TOP (haben Vorrang vor den allgemeinen Vorgaben):“. Der Systemprompt bleibt
+  der des Protokolltyps; „Prompt seit Erstellung geändert“ meldet weiter nur Änderungen am Protokolltyp.
+- **Speichern:** Die Ergänzung wird beim Tippen mit dem Arbeitsstand gespeichert (`promptAdditions` in
+  `state.json`, nicht im Rückgängig-Verlauf). Leer oder nur Leerzeichen heißt „keine Ergänzung“. Höchstens 2000
+  Zeichen (das Backend lehnt längere ab).
+- **Anwenden:** „Neu generieren“ verwendet die Ergänzung; sie bleibt am TOP und gilt auch für alle späteren
+  Erzeugungen („Fehlende erzeugen“, „Alle veralteten neu generieren“), bis man sie leert. Eine geänderte, noch
+  nicht angewendete Ergänzung macht die Zusammenfassung **nicht** veraltet: Es erscheint der Hinweis
+  „Prompt-Ergänzung geändert – noch nicht angewendet“, und „Neu generieren“ wird hervorgehoben.
+- **Herkunft:** Jede Fassung speichert die verwendete Ergänzung (`prompt_addition` in `summaries.json`). Unter dem
+  Text steht „Erzeugt mit Prompt-Ergänzung: „…““. „Vorherige Version“ tauscht nur den Text, das Feld bleibt;
+  weicht die Ergänzung der gezeigten Fassung ab, übernimmt „Diese Ergänzung übernehmen“ sie ins Feld.
+- **Diktat / Gesamtgespräch:** gleiches Feld, gleiche Logik für den einen Abschnitt.
+- **TOPs:** Die Ergänzung hängt an der TOP-ID. Sie geht mit in den Papierkorb und kommt mit dem TOP zurück; beim
+  erneuten Extrahieren bleibt sie bei TOPs, die ihre ID behalten (ADR-0003). Einen endgültigen Löschweg aus dem
+  Papierkorb gibt es nicht, die Ergänzung verschwindet mit der Sitzung.
+- **Bestehende Daten:** Sitzungen und Zusammenfassungen ohne die neuen Felder gelten als „ohne Ergänzung“; keine
+  Migration.
+
+### Stand der Umsetzung 41 (2026-12-17)
+
+Backend `summarize.py` (`build_messages` mit Ergänzung), `main.py` (`prompt_addition` im Erzeugungsauftrag,
+Längenprüfung), `summaries.py` (`prompt_addition` je Fassung); Frontend `lib/promptAddition.ts`, `SummaryPanel`
+(Feld, Bausteine, Hinweis, Herkunft), `ProtocolPage` (Kennzeichen in der Tagesordnung), `useSummaries`
+(`additionPending`, Ergänzung im Auftrag).
+
+| Nachweis | |
+|---|---|
+| pytest | 4 neu und 1 erweitert (Ergänzung erreicht das LLM und steht in der Fassung, auch nach „Vorherige Version“; leer zählt als keine; 2000-Zeichen-Grenze; Platz in der Nutzernachricht, Systemprompt unverändert) |
+| Vitest | 131/131, davon 11 neu (Speichern und Entfernen, Bausteine einmalig und gegensätzlich; Hinweis ohne „veraltet“, gleiche Ergänzung ohne Hinweis, alte Fassungen ohne Feld; Feld auf- und zugeklappt, Bausteine, Grundprompt, Hinweis, Herkunft übernehmen, Lesemodus) |

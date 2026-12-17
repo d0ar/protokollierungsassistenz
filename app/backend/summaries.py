@@ -13,6 +13,8 @@ Entry fields:
     prompt_hash       hash of the system prompt used (stale if the prompt changed)
     input_fingerprint computed by the frontend from TOP number/title + sentences +
                       speaker names (stale if the assignment changed)
+    prompt_addition   the TOP's prompt addition this version was generated with (requirement
+                      41), None if there was none; older entries lack the field (= none)
     top_number, top_title, model, duration_seconds, truncated, generated_at, error
     previous          the prior version (same fields, without "previous"), or None
 """
@@ -28,7 +30,7 @@ from storage import read_json, write_json_atomic
 
 _SNAPSHOT_KEYS = (
     "text", "edited", "mode", "prompt_hash", "input_fingerprint", "top_number", "top_title",
-    "model", "duration_seconds", "truncated", "generated_at",
+    "model", "duration_seconds", "truncated", "generated_at", "prompt_addition",
 )
 
 

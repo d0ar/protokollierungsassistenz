@@ -31,3 +31,21 @@ describe('summary status with protocol types (requirement 24)', () => {
     expect([info.status, info.promptChanged, info.typeChanged]).toEqual(['stale', true, false]);
   });
 });
+
+describe('prompt addition hint (requirement 41)', () => {
+  it('flags a changed addition without making the summary stale', () => {
+    const withAddition = { ...state, promptAdditions: { t: 'Kürzer.' } };
+    const info = topSummaryInfo(top, summary({}), withAddition, sentences, settings);
+    expect([info.status, info.additionPending]).toEqual(['done', true]);
+  });
+
+  it('no hint once the version was generated with the same addition (whitespace ignored)', () => {
+    const withAddition = { ...state, promptAdditions: { t: ' Kürzer.\n' } };
+    const info = topSummaryInfo(top, summary({ prompt_addition: 'Kürzer.' }), withAddition, sentences, settings);
+    expect(info.additionPending).toBe(false);
+  });
+
+  it('older summaries without the field count as generated without addition', () => {
+    expect(topSummaryInfo(top, summary({}), state, sentences, settings).additionPending).toBe(false);
+  });
+});

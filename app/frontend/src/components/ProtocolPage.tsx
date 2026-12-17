@@ -3,6 +3,7 @@ import { cancelSummary, editSummary, exportUrls, restoreSummary } from '../api';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { topSummaryInfo, type TopStatus, type useSummaries } from '../hooks/useSummaries';
 import { longerText, newerJob } from '../lib/jobs';
+import { additionFor, setAddition } from '../lib/promptAddition';
 import { sentencesForTop, topColor } from '../lib/transcript';
 import type { EditOp } from '../lib/edits';
 import type { Job, Sentence, Session, SettingsView, WorkState } from '../types';
@@ -144,6 +145,11 @@ export default function ProtocolPage(props: ProtocolPageProps) {
                   <div className="text-xs text-gray-500">
                     {i.lineCount} Sätze · {STATUS_LABEL[i.status]}
                     {i.summary?.edited ? ' · bearbeitet' : ''}
+                    {additionFor(state, t.id) && (
+                      <span className="text-primary-700" title={`Prompt-Ergänzung: ${additionFor(state, t.id)}`}>
+                        {' · mit Ergänzung'}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -227,6 +233,9 @@ export default function ProtocolPage(props: ProtocolPageProps) {
                   liveText={liveText}
                   job={job}
                   onRegenerate={() => top && void regenerate(top.id)}
+                  addition={top ? (state.promptAdditions?.[top.id] ?? '') : ''}
+                  onAdditionChange={(text) => top && setState((prev) => setAddition(prev, top.id, text))}
+                  basePrompt={currentType ? currentType[(state.mode ?? 'top') === 'generic' ? 'prompt_generic' : 'prompt_top'] : null}
                   onRestore={async () => {
                     if (!top) return;
                     try {

@@ -151,6 +151,8 @@ export interface SummarySnapshot {
   top_number: string | null;
   top_title: string | null;
   generated_at: number | null;
+  /** prompt addition this version was generated with (requirement 41); missing/null: none */
+  prompt_addition?: string | null;
 }
 
 export interface Summary extends SummarySnapshot {
@@ -264,6 +266,8 @@ export interface WorkState {
   protocolTypeId?: string;
   /** corrections of the transcript: original sentence id -> its parts (requirements 25/29) */
   transcriptEdits?: Record<string, SentencePart[]>;
+  /** prompt addition per TOP: TOP id -> extra hints for its summary (requirement 41) */
+  promptAdditions?: Record<string, string>;
   ui: { speakerOverlaySeen?: boolean };
 }
 

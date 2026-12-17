@@ -3,7 +3,9 @@ Summaries per TOP via the external LLM (llm_client).
 
 The prompt shape: system prompt from the settings, user message with the TOP label
 ("TOP <number>: <title>") and the transcript as "Name: utterance" lines, consecutive
-utterances of one speaker merged.
+utterances of one speaker merged. A prompt addition of the TOP (requirement 41) goes
+at the end of the user message, right before "Zusammenfassung:", where local models
+follow it most reliably; the system prompt stays the protocol type's.
 """
 
 import time
@@ -35,7 +37,13 @@ def render_transcript(lines: Iterable[dict]) -> str:
     return "\n".join(f"{spk}: {txt}" if spk else txt for spk, txt in merged)
 
 
-def build_messages(system_prompt: str, top_label: str, transcript_text: str) -> list[dict]:
+ADDITION_HEADING = "Zusätzliche Hinweise für diesen TOP (haben Vorrang vor den allgemeinen Vorgaben):"
+
+
+def build_messages(system_prompt: str, top_label: str, transcript_text: str,
+                   addition: Optional[str] = None) -> list[dict]:
+    addition = (addition or "").strip()
+    hints = f"{ADDITION_HEADING}\n{addition}\n\n" if addition else ""
     user_prompt = f"""Erstelle eine Zusammenfassung für folgenden Tagesordnungspunkt:
 
 {top_label}
@@ -43,7 +51,7 @@ def build_messages(system_prompt: str, top_label: str, transcript_text: str) -> 
 Transkript:
 {transcript_text}
 
-Zusammenfassung:"""
+{hints}Zusammenfassung:"""
     return [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
@@ -60,10 +68,11 @@ def stream_summary(
     lines: Iterable[dict],
     on_text: Callable[[str], None],
     on_thinking: Optional[Callable[[int], None]] = None,
+    addition: Optional[str] = None,
 ) -> SummarizationResult:
     start = time.time()
     text, finish_reason = stream_chat(
-        build_messages(system_prompt, label, render_transcript(lines)),
+        build_messages(system_prompt, label, render_transcript(lines), addition),
         on_text=on_text,
         on_thinking=on_thinking,
     )
