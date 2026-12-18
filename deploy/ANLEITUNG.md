@@ -15,7 +15,7 @@ Inhalt: `docker-compose.yml`, `.env.example`, `branding/`, diese Anleitung, `VER
 | Treiber | NVIDIA-Treiber **≥ 570** (`nvidia-smi` zeigt die Version) |
 | Docker | Docker Engine mit **NVIDIA Container Toolkit**, Docker Compose **≥ 2.24** (`docker compose version`) |
 | Speicher | ca. 30 GB für die Images, dazu Platz für Aufnahmen in `./data` (eine 3-h-Sitzung ≈ 100–200 MB) |
-| Sprachmodell | ein OpenAI-kompatibler Endpunkt (Ollama, vLLM, Strata …) im Netz |
+| Sprachmodell | ein OpenAI-kompatibler Endpunkt (Strata, vLLM, Ollama …) im Netz; empfohlen: **qwen3.8-flash-next** mit abgeschaltetem Denkmodus (siehe `.env.example`), braucht rund 20 GB Grafikspeicher bei 128 k Kontext |
 | https | ein Reverse-Proxy mit Zertifikat (meist von der IT), siehe Schritt 6 |
 
 GPU in Docker prüfen:
@@ -73,7 +73,7 @@ docker compose exec backend python -m auth admin <windows-anmeldename> --name "V
 Der Befehl gibt ein **Einmalpasswort** aus (7 Tage gültig). Bei der ersten Anmeldung wird ein eigenes Passwort
 gesetzt. Derselbe Befehl ist der Notfallzugang, falls alle Administratoren ihr Passwort vergessen haben.
 
-Danach im Browser unter „👤 Name ▾ → Verwaltung“: Gruppen anlegen, Konten anlegen, Mitglieder eintragen. Ohne
+Danach im Browser unter „Verwaltung“ (Benutzermenü oben rechts): Gruppen anlegen, Konten anlegen, Mitglieder eintragen. Ohne
 Gruppe kann niemand Sitzungen anlegen.
 
 ## 6. https und `TRUSTED_PROXY`

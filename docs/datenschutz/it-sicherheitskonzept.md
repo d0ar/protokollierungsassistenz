@@ -30,7 +30,7 @@ Zugehörige Unterlagen: [Berechtigungskonzept](berechtigungskonzept.md),
 | Backend-Container | Python (FastAPI), WhisperX, pyannote | Anwendungsserver mit NVIDIA-GPU | Anmeldung, Rechteprüfung, Speicherung, Transkription, Jobs |
 | Datenablage | `./data`: Datenbank `protokoll.db` (SQLite) mit täglichen Kopien in `backups/`, Ton und Einladungen als Dateien (MP3, PDF) | Anwendungsserver | alle Inhalte, Konten, Änderungsprotokoll |
 | LLM-Endpunkt | OpenAI-kompatibler Server (vLLM, Ollama, …) | `[eigener Server / Dienstleister]` | Tagesordnung auslesen, Zuordnung vorschlagen, Zusammenfassen |
-| Image-Registry | `[interne Registry]` | `[Server]` | fertige Images für die Installation (README, „Release“) |
+| Image-Registry | `[interne Registry]` | `[Server]` | fertige Images für die Installation ([Installation → Release](../installation.md#release-images-für-andere-rechner)) |
 
 ### 1.2 Netz und Kommunikationsbeziehungen
 
@@ -143,7 +143,7 @@ eintragen), **offen** (Änderung an der Anwendung empfohlen).
 
 | Nr. | Maßnahme | Stand |
 |---|---|---|
-| B1 | Sicherheitsupdates für Betriebssystem, Docker, NVIDIA-Treiber `[monatlich]`; neue Images der Anwendung über das Release-Verfahren (README) | Betreiber |
+| B1 | Sicherheitsupdates für Betriebssystem, Docker, NVIDIA-Treiber `[monatlich]`; neue Images der Anwendung über das Release-Verfahren ([Installation](../installation.md#release-images-für-andere-rechner)) | Betreiber |
 | B2 | Beide Container laufen ohne root: das Backend als Nutzer des Hosts (`PUID`/`PGID`), das Frontend als Nutzer `nginx` (Image `nginx-unprivileged`). Das Branding ist nur lesend eingebunden. | umgesetzt |
 | B3 | Sicherheits-Header im nginx (`app/frontend/security-headers.conf`) für alle Antworten: `Content-Security-Policy` nur mit eigenen Quellen und ohne Inline-Skripte oder -Styles (Schriften des Corporate Designs über die FontFace-API), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` und `frame-ancestors 'none'`, `Referrer-Policy: same-origin`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy` (Mikrofon und Bildschirmfreigabe nur für die eigene Seite), `server_tokens off`. `Strict-Transport-Security` setzt der Reverse-Proxy. | umgesetzt / Betreiber (HSTS) |
 | B4 | Härtung beider Container in beiden Compose-Dateien: Dateisystem nur lesbar (`read_only`), alle Linux-Capabilities entzogen (`cap_drop: ALL`), keine Rechteausweitung (`no-new-privileges`). Beschreibbar sind nur `./data` und kleine tmpfs-Bereiche (Backend `/tmp`, Frontend die beim Start erzeugte nginx-Konfiguration und `/tmp`). Temporäre Dateien mit Inhalten (Uploads während der Übertragung, Exporte, PDFs) liegen in `data/tmp` auf dem verschlüsselten Datenträger statt in der Container-Schicht unter `/var/lib/docker`; der Ordner wird bei jedem Start geleert. | umgesetzt |
