@@ -10,4 +10,6 @@ pdfplumber
 numpy
 python-docx
 argon2-cffi
+sqlalchemy
+alembic
 pytest

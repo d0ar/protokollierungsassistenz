@@ -6,13 +6,13 @@ from pathlib import Path
 import pytest
 
 import sessions
-from conftest import wait_for
+from conftest import a_group, wait_for
 from settings_store import DICTATION_TYPE_ID, ProtocolTypes, SettingsStore, shipped_types
 from test_api import wait_transcribed
 
 
 def test_dictation_type_is_shipped_once_and_resettable(tmp_path):
-    settings = SettingsStore(tmp_path)
+    settings = SettingsStore(tmp_path, a_group(tmp_path))
     types = ProtocolTypes(settings)
     types.seed()
     diktat = types.get(DICTATION_TYPE_ID)

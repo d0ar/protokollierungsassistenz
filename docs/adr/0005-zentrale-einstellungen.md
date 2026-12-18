@@ -11,7 +11,8 @@ einer Person genutzt.
 ## Entscheidung
 
 - Prompts (pro TOP, Gesamtgespräch) und Hervorhebungsbegriffe liegen in
-  `./data/settings.json`, gelesen und geschrieben über `GET/PUT /api/settings`.
+  `./data/settings.json`, gelesen und geschrieben über `GET/PUT /api/settings`. *Heute:* je Gruppe
+  (ADR-0010) in der Tabelle `group_settings` (ADR-0013).
 - Standardwerte kommen aus den Prompt-Dateien im Image; „Standard wiederherstellen“
   setzt darauf zurück.
 - Ein im `localStorage` vorhandener, geänderter Prompt wird beim ersten Start einmalig

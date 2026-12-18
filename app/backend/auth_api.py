@@ -450,5 +450,5 @@ def signin_purge_loop_step(app_state) -> None:
     app_state.signins.purge_expired()
     removed = app_state.audit.purge()
     if removed:
-        app_state.audit.record("audit_purged", actor="system", files=sorted(removed))
+        app_state.audit.record("audit_purged", actor="system", entries=removed)
 

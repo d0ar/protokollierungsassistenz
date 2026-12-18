@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from conftest import add_account, add_group, gurl, new_client, sign_in
+from conftest import add_account, add_group, clear_audit, gurl, new_client, sign_in
 from test_api import wait_transcribed
 from test_summaries import fake_llm, generate, wait_status  # noqa: F401 (fake_llm is a fixture)
 
@@ -241,8 +241,7 @@ def test_deleting_an_account_removes_its_memberships(client, two_groups):
     import main
 
     client.patch("/api/admin/accounts/hmeier", json={"disabled": True})
-    for path in main.app.state.audit.dir.glob("*.jsonl"):
-        path.unlink()
+    clear_audit()
     assert client.delete("/api/admin/accounts/hmeier").status_code == 200
     assert main.app.state.groups.get(two_groups["bau"])["members"] == ["tester"]
 
@@ -361,27 +360,15 @@ def test_dissolving_a_group_deletes_its_settings_and_profiles(client, two_groups
     wait_transcribed(kschulz, sid)
     kschulz.post(f"/api/sessions/{sid}/speakers/SPEAKER_00/profile", json={"name": "Jugendamtsleiterin"})
     kschulz.put(gurl("/settings", "Jugendamt"), json={"highlight_terms": ["Kindeswohl"]})
-    folder = main.app.state.group_data.dir(two_groups["jugend"])
-    assert (folder / "settings.json").exists() and (folder / "speakers" / "profiles.json").exists()
+
+    def rows():
+        with main.app.state.db.read() as conn:
+            return {table: conn.exec_driver_sql(f"SELECT COUNT(*) FROM {table}").scalar()
+                    for table in ("group_settings", "speaker_profiles", "speaker_samples")}
+
+    before = rows()
+    assert before["speaker_profiles"] == 1 and before["speaker_samples"] == 1
     client.post(f"/api/admin/groups/{two_groups['jugend']}/delete", json={"confirm_name": "Jugendamt"})
-    assert not folder.exists()
-
-
-def test_central_settings_and_profiles_move_to_allgemein(data_dir):
-    import json
-
-    from fastapi.testclient import TestClient
-
-    import main
-
-    (data_dir / "settings.json").write_text(json.dumps({"highlight_terms": ["Haushalt"]}))
-    (data_dir / "speakers").mkdir()
-    (data_dir / "speakers" / "profiles.json").write_text(json.dumps({"p1": {
-        "id": "p1", "name": "Landrat", "samples": [], "created_at": 1, "updated_at": 1}}))
-    with TestClient(main.app, base_url="https://testserver"):
-        group = main.app.state.groups.by_name("Allgemein")
-        assert group is not None
-        assert main.app.state.group_data.settings(group["id"]).get()["highlight_terms"] == ["Haushalt"]
-        assert [p["name"] for p in main.app.state.group_data.profiles(group["id"]).list()] == ["Landrat"]
-        assert not (data_dir / "settings.json").exists() and not (data_dir / "speakers").exists()
-        assert main.app.state.audit.entries()[0]["event"] == "settings_migrated"
+    after = rows()
+    assert after["group_settings"] == before["group_settings"] - 1
+    assert after["speaker_profiles"] == 0 and after["speaker_samples"] == 0

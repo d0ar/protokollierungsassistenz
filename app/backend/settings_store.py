@@ -1,15 +1,20 @@
 """
-Central settings (ADR-0005): the two editable prompts and the highlight terms,
-stored in <data>/settings.json and edited at runtime via GET/PUT /api/settings.
+Settings of a group (ADR-0005, ADR-0010): the two editable prompts, the highlight terms
+and the protocol types, stored per group in the table group_settings (ADR-0013) and
+edited at runtime via the group's settings endpoints.
 """
 
 import threading
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
+from sqlalchemy import select
+from sqlalchemy.dialects.sqlite import insert
+
+from db import database, group_settings
 from llm_config import load_prompt
-from storage import read_json, write_json_atomic
 
 PROMPT_TOP_FILE = "prompt_llama.txt"
 PROMPT_GENERIC_FILE = "prompt_generic.txt"
@@ -54,19 +59,42 @@ def normalize_terms(terms: Any) -> list[str]:
 
 
 class SettingsStore:
-    def __init__(self, root: Path):
-        self.path = root / "settings.json"
-        self._lock = threading.Lock()
+    def __init__(self, root: Path, group_id: str):
+        self.db = database(root)
+        self.group_id = group_id
+        self._mutex = threading.RLock()
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Read-modify-write of the stored settings."""
+        with self._mutex, self.db.write():
+            yield
+
+    def stored(self) -> dict[str, Any]:
+        """The stored values only (without defaults)."""
+        with self.db.read() as conn:
+            row = conn.execute(select(group_settings.c.data).where(group_settings.c.group_id == self.group_id)).first()
+        return dict(row[0]) if row else {}
+
+    def write(self, stored: dict[str, Any]) -> None:
+        with self.db.write() as conn:
+            self.put(conn, self.group_id, stored)
+
+    @staticmethod
+    def put(conn, group_id: str, stored: dict[str, Any]) -> None:
+        """Store a group's settings (also used when taking over settings.json)."""
+        stmt = insert(group_settings).values(group_id=group_id, data=stored)
+        conn.execute(stmt.on_conflict_do_update(index_elements=["group_id"], set_={"data": stmt.excluded.data}))
 
     def get(self) -> dict[str, Any]:
         """Stored settings merged over the defaults (new keys get their default)."""
-        stored = read_json(self.path, {}) or {}
+        stored = self.stored()
         merged = default_settings()
         merged.update({k: v for k, v in stored.items() if k in merged})
         return merged
 
     def is_customized(self) -> dict[str, bool]:
-        stored = read_json(self.path, {}) or {}
+        stored = self.stored()
         defaults = default_settings()
         return {k: k in stored and stored[k] != defaults[k] for k in defaults}
 
@@ -85,19 +113,19 @@ class SettingsStore:
                 clean[key] = value
         if "highlight_terms" in changes:
             clean["highlight_terms"] = normalize_terms(changes["highlight_terms"])
-        with self._lock:
-            stored = read_json(self.path, {}) or {}
+        with self.transaction():
+            stored = self.stored()
             stored.update(clean)
-            write_json_atomic(self.path, stored)
+            self.write(stored)
         return self.get()
 
     def reset(self, keys: list[str]) -> dict[str, Any]:
         """Back to the shipped defaults for the given keys."""
-        with self._lock:
-            stored = read_json(self.path, {}) or {}
+        with self.transaction():
+            stored = self.stored()
             for key in keys:
                 stored.pop(key, None)
-            write_json_atomic(self.path, stored)
+            self.write(stored)
         return self.get()
 
 
@@ -106,7 +134,7 @@ class SettingsStore:
 # A protocol type is a named pair of prompts (per TOP, whole conversation). "standard"
 # always exists: its prompts are the settings' prompt_top / prompt_generic (so existing
 # customisations carry over) and it cannot be deleted. Custom types are stored in
-# settings.json under "protocol_types"; "default_type_id" is preselected for new sessions.
+# the group's settings under "protocol_types"; "default_type_id" is preselected for new sessions.
 
 STANDARD_TYPE_ID = "standard"
 DICTATION_TYPE_ID = "diktat"
@@ -115,7 +143,7 @@ DICTATION_TYPE_ID = "diktat"
 def shipped_types() -> dict[str, dict[str, Any]]:
     """
     Types delivered with the application besides "standard" (requirement 30). They are
-    written into settings.json once (seed) and then behave like own types: editable,
+    written into the group's settings once (seed) and then behave like own types: editable,
     deletable (stays deleted) and resettable to the shipped prompts.
     """
     dictation = load_prompt(PROMPT_DICTATION_FILE)
@@ -145,10 +173,10 @@ class ProtocolTypes:
         self.settings = settings
 
     def _stored(self) -> dict[str, Any]:
-        return read_json(self.settings.path, {}) or {}
+        return self.settings.stored()
 
     def _write(self, stored: dict[str, Any]) -> None:
-        write_json_atomic(self.settings.path, stored)
+        self.settings.write(stored)
 
     def list(self) -> list[dict[str, Any]]:
         current = self.settings.get()
@@ -172,7 +200,7 @@ class ProtocolTypes:
 
     def seed(self) -> None:
         """Add shipped types that were never added before (a deleted one stays deleted)."""
-        with self.settings._lock:
+        with self.settings.transaction():
             stored = self._stored()
             seeded = stored.setdefault("seeded_types", [])
             types = stored.setdefault("protocol_types", [])
@@ -210,7 +238,7 @@ class ProtocolTypes:
 
     def create(self, name: str, description: str = "", copy_from: Optional[str] = None) -> dict[str, Any]:
         source = self.get(copy_from or STANDARD_TYPE_ID)
-        with self.settings._lock:
+        with self.settings.transaction():
             entry = {
                 "id": f"pt-{uuid.uuid4().hex[:10]}",
                 "name": self._check_name(name),
@@ -235,7 +263,7 @@ class ProtocolTypes:
             if prompts:
                 self.settings.update(prompts)
             return
-        with self.settings._lock:
+        with self.settings.transaction():
             stored = self._stored()
             entry = next((t for t in stored.get("protocol_types", []) if t["id"] == type_id), None)
             if entry is None:
@@ -252,7 +280,7 @@ class ProtocolTypes:
     def delete(self, type_id: str) -> None:
         if type_id == STANDARD_TYPE_ID:
             raise SettingsError("„Standard“ kann nicht gelöscht werden")
-        with self.settings._lock:
+        with self.settings.transaction():
             stored = self._stored()
             types = stored.get("protocol_types", [])
             if not any(t["id"] == type_id for t in types):
@@ -270,7 +298,7 @@ class ProtocolTypes:
         original = shipped_types().get(type_id)
         if original is None:
             raise SettingsError("Nur mitgelieferte Protokolltypen lassen sich zurücksetzen")
-        with self.settings._lock:
+        with self.settings.transaction():
             stored = self._stored()
             entry = next((t for t in stored.get("protocol_types", []) if t["id"] == type_id), None)
             if entry is None:
@@ -285,7 +313,7 @@ class ProtocolTypes:
     def set_default(self, type_id: str) -> None:
         if type_id not in {t["id"] for t in self.list()}:
             raise KeyError(type_id)
-        with self.settings._lock:
+        with self.settings.transaction():
             stored = self._stored()
             stored["default_type_id"] = type_id
             self._write(stored)

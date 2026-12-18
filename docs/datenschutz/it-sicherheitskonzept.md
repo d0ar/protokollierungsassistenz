@@ -28,7 +28,7 @@ Zugehörige Unterlagen: [Berechtigungskonzept](berechtigungskonzept.md),
 | Reverse-Proxy | `[Produkt]`, von der IT betrieben | `[Server]` | https, Zertifikat, Weiterleitung an Port 3000 |
 | Frontend-Container | nginx ohne root (`nginx-unprivileged`, Port 8080 im Container) mit der gebauten Oberfläche | Anwendungsserver | statische Dateien, Sicherheits-Header, leitet `/api/` an das Backend weiter; prüft selbst nichts |
 | Backend-Container | Python (FastAPI), WhisperX, pyannote | Anwendungsserver mit NVIDIA-GPU | Anmeldung, Rechteprüfung, Speicherung, Transkription, Jobs |
-| Datenablage | Dateien unter `./data` (JSON, MP3, PDF) | Anwendungsserver | alle Inhalte, Konten, Änderungsprotokoll |
+| Datenablage | `./data`: Datenbank `protokoll.db` (SQLite) mit täglichen Kopien in `backups/`, Ton und Einladungen als Dateien (MP3, PDF) | Anwendungsserver | alle Inhalte, Konten, Änderungsprotokoll |
 | LLM-Endpunkt | OpenAI-kompatibler Server (vLLM, Ollama, …) | `[eigener Server / Dienstleister]` | Tagesordnung auslesen, Zuordnung vorschlagen, Zusammenfassen |
 | Image-Registry | `[interne Registry]` | `[Server]` | fertige Images für die Installation (README, „Release“) |
 

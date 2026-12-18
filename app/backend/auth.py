@@ -1,7 +1,7 @@
 """
 Konten, Passwörter und Anmeldungen (ADR-0010).
 
-- Accounts live in DATA_DIR/auth/accounts.json. The user name is the Windows logon name,
+- Accounts live in the table accounts (ADR-0013). The user name is the Windows logon name,
   so that the password check can later move to the Active Directory (LDAP) without
   touching accounts, memberships or the audit log: only `PasswordChecker` changes.
 - Passwords: IT rule (8+ characters, upper and lower case, digit), a block list of common
@@ -34,7 +34,9 @@ from typing import Any, Optional
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
-from storage import read_json, write_json_atomic
+from sqlalchemy import delete, insert, select, update
+
+from db import accounts as accounts_table, database, signins as signins_table
 
 ROLE_ADMIN = "admin"
 ROLE_USER = "user"
@@ -189,7 +191,7 @@ def generate_one_time_password(length: int = 12) -> str:
 
 
 class PasswordChecker:
-    """Where the password is checked. Today: the hash in accounts.json. Later: LDAP bind against the AD."""
+    """Where the password is checked. Today: the hash in the accounts table. Later: LDAP bind against the AD."""
 
     def verify(self, account: Optional[dict[str, Any]], password: str) -> bool:
         return verify_hash(account.get("password_hash") if account else None, password)
@@ -231,56 +233,58 @@ def public_account(account: dict[str, Any], now: Optional[float] = None) -> dict
     }
 
 
+ACCOUNT_FIELDS = tuple(c.name for c in accounts_table.columns)
+
+
 class AccountStore:
-    """accounts.json, re-read when it changes on disk (the command line writes it, too)."""
+    """The table accounts (the command line python -m auth writes it, too)."""
 
     def __init__(self, root: Path, checker: Optional[PasswordChecker] = None):
-        self.path = root / "auth" / "accounts.json"
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = database(root)
         self.checker = checker or PasswordChecker()
         self._mutex = threading.RLock()
-        self._cache: dict[str, dict[str, Any]] = {}
-        self._mtime: Optional[float] = None
         # failed attempts for user names without an account: same behaviour as for real ones
         self._unknown: dict[str, dict[str, float]] = {}
 
-    # -- file --
+    # -- table --
 
-    def _load(self) -> dict[str, dict[str, Any]]:
-        try:
-            mtime = self.path.stat().st_mtime_ns
-        except FileNotFoundError:
-            self._cache, self._mtime = {}, None
-            return self._cache
-        if mtime != self._mtime:
-            self._cache = (read_json(self.path, {}) or {}).get("accounts", {})
-            self._mtime = mtime
-        return self._cache
+    @staticmethod
+    def _row(row) -> dict[str, Any]:
+        account = dict(row._mapping)
+        account["disabled"] = bool(account["disabled"])
+        account["must_change"] = bool(account["must_change"])
+        return account
 
-    def _save(self, accounts: dict[str, dict[str, Any]]) -> None:
-        write_json_atomic(self.path, {"accounts": accounts})
-        self._cache = accounts
-        self._mtime = self.path.stat().st_mtime_ns
+    def _load_one(self, username: str) -> Optional[dict[str, Any]]:
+        with self.db.read() as conn:
+            row = conn.execute(select(accounts_table).where(accounts_table.c.username == username)).first()
+            return self._row(row) if row else None
+
+    @staticmethod
+    def insert(conn, account: dict[str, Any]) -> None:
+        """Store a complete account (also used when taking over accounts.json)."""
+        conn.execute(insert(accounts_table).values(**{k: account.get(k) for k in ACCOUNT_FIELDS}))
 
     # -- reading --
 
     def list(self) -> list[dict[str, Any]]:
-        with self._mutex:
-            return sorted((dict(a) for a in self._load().values()), key=lambda a: a["username"])
+        with self.db.read() as conn:
+            rows = conn.execute(select(accounts_table).order_by(accounts_table.c.username)).all()
+        return [self._row(r) for r in rows]
 
     def get(self, username: str) -> Optional[dict[str, Any]]:
-        with self._mutex:
-            account = self._load().get(normalize_username(username))
-            return dict(account) if account else None
+        return self._load_one(normalize_username(username))
 
     def is_empty(self) -> bool:
-        with self._mutex:
-            return not self._load()
+        with self.db.read() as conn:
+            return conn.execute(select(accounts_table.c.username).limit(1)).first() is None
 
     def active_admins(self) -> list[str]:
-        with self._mutex:
-            return [a["username"] for a in self._load().values()
-                    if a.get("role") == ROLE_ADMIN and not a.get("disabled")]
+        with self.db.read() as conn:
+            return [r[0] for r in conn.execute(
+                select(accounts_table.c.username)
+                .where(accounts_table.c.role == ROLE_ADMIN, accounts_table.c.disabled == False)  # noqa: E712
+                .order_by(accounts_table.c.username))]
 
     # -- administration --
 
@@ -291,12 +295,11 @@ class AccountStore:
         username = validate_username(username)
         if role not in ROLES:
             raise AccountError("Unbekannte Rolle")
-        with self._mutex:
-            accounts = dict(self._load())
-            if username in accounts:
+        with self._mutex, self.db.write() as conn:
+            if self._load_one(username) is not None:
                 raise AccountError("Ein Konto mit diesem Benutzernamen gibt es bereits")
             one_time = generate_one_time_password()
-            accounts[username] = {
+            account = {
                 "username": username,
                 "display_name": (display_name or "").strip()[:120] or username,
                 "role": role,
@@ -309,9 +312,10 @@ class AccountStore:
                 "signins_valid_after": now,
                 "failures": 0,
                 "wait_until": 0,
+                "last_sign_in_at": None,
             }
-            self._save(accounts)
-            return dict(accounts[username]), one_time
+            self.insert(conn, account)
+            return dict(account), one_time
 
     def reset_password(self, username: str, now: Optional[float] = None) -> str:
         """New one-time password; ends all sign-ins of the account."""
@@ -348,25 +352,23 @@ class AccountStore:
 
     def delete(self, username: str) -> None:
         username = normalize_username(username)
-        with self._mutex:
-            accounts = dict(self._load())
-            if username not in accounts:
+        with self._mutex, self.db.write() as conn:
+            if self._load_one(username) is None:
                 raise AccountNotFound()
             if self.active_admins() == [username]:
                 raise AccountError("Das letzte aktive Administratorkonto kann nicht gelöscht werden")
-            del accounts[username]
-            self._save(accounts)
+            # sign-ins and group memberships go with it (foreign keys)
+            conn.execute(delete(accounts_table).where(accounts_table.c.username == username))
 
     def _modify(self, username: str, fn) -> dict[str, Any]:
         username = normalize_username(username)
-        with self._mutex:
-            accounts = dict(self._load())
-            if username not in accounts:
+        with self._mutex, self.db.write() as conn:
+            account = self._load_one(username)
+            if account is None:
                 raise AccountNotFound()
-            account = dict(accounts[username])
             fn(account)
-            accounts[username] = account
-            self._save(accounts)
+            conn.execute(update(accounts_table).where(accounts_table.c.username == username)
+                         .values(**{k: account.get(k) for k in ACCOUNT_FIELDS if k != "username"}))
             return dict(account)
 
     # -- signing in --
@@ -376,7 +378,7 @@ class AccountStore:
         now = now if now is not None else time.time()
         username = normalize_username(username)
         with self._mutex:
-            account = self._load().get(username)
+            account = self._load_one(username)
             counter = account if account is not None else self._unknown.setdefault(username, {"failures": 0, "wait_until": 0})
             if (counter.get("wait_until") or 0) > now:
                 raise Throttled(counter["wait_until"] - now)
@@ -403,7 +405,7 @@ class AccountStore:
         now = now if now is not None else time.time()
         username = normalize_username(username)
         with self._mutex:
-            account = self._load().get(username)
+            account = self._load_one(username)
             if account is None:
                 raise AccountNotFound()
             if (account.get("wait_until") or 0) > now:
@@ -437,21 +439,25 @@ def remember_days() -> float:
     return max(0.0, min(days, REMEMBER_MAX_DAYS))
 
 
+SIGNIN_FIELDS = tuple(c.name for c in signins_table.columns if c.name != "token_key")
+
+
 class SignInStore:
-    """Server-side sign-ins. Only the SHA-256 of the cookie value is stored."""
+    """Server-side sign-ins (table signins). Only the SHA-256 of the cookie value is stored."""
 
     def __init__(self, root: Path):
-        self.path = root / "auth" / "signins.json"
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._mutex = threading.Lock()
-        self._signins: dict[str, dict[str, Any]] = (read_json(self.path, {}) or {}).get("signins", {})
-        self._saved_at = time.time()
-        self._dirty = False
+        self.db = database(root)
 
-    def _save(self) -> None:
-        write_json_atomic(self.path, {"signins": self._signins})
-        self._saved_at = time.time()
-        self._dirty = False
+    @staticmethod
+    def _row(row) -> dict[str, Any]:
+        signin = {k: getattr(row, k) for k in SIGNIN_FIELDS}
+        signin["remember"] = bool(signin["remember"])
+        return signin
+
+    @staticmethod
+    def insert(conn, token_key: str, signin: dict[str, Any]) -> None:
+        """Store a sign-in (also used when taking over signins.json)."""
+        conn.execute(insert(signins_table).values(token_key=token_key, **{k: signin.get(k) for k in SIGNIN_FIELDS}))
 
     @staticmethod
     def expired(signin: dict[str, Any], now: float) -> bool:
@@ -474,72 +480,72 @@ class SignInStore:
             "device": device,
             "ip": ip,
         }
-        with self._mutex:
-            self._signins[_token_key(token)] = signin
-            self._save()
+        with self.db.write() as conn:
+            self.insert(conn, _token_key(token), signin)
         return token, dict(signin)
 
     def resolve(self, token: Optional[str], now: Optional[float] = None, touch: bool = True) -> Optional[dict[str, Any]]:
-        """The sign-in for a cookie value, or None if unknown / expired. Records the request."""
+        """
+        The sign-in for a cookie value, or None if unknown / expired. Records the request
+        (last_seen is written at most every TOUCH_SAVE_SECONDS).
+        """
         if not token:
             return None
         now = now if now is not None else time.time()
         key = _token_key(token)
-        with self._mutex:
-            signin = self._signins.get(key)
-            if signin is None:
-                return None
-            if self.expired(signin, now):
-                del self._signins[key]
-                self._save()
-                return None
-            if touch:
-                signin["last_seen"] = now
-                self._dirty = True
-                if now - self._saved_at > TOUCH_SAVE_SECONDS:
-                    self._save()
-            return dict(signin)
+        with self.db.read() as conn:
+            row = conn.execute(select(signins_table).where(signins_table.c.token_key == key)).first()
+        if row is None:
+            return None
+        signin = self._row(row)
+        if self.expired(signin, now):
+            with self.db.write() as conn:
+                conn.execute(delete(signins_table).where(signins_table.c.token_key == key))
+            return None
+        if touch:
+            if now - signin["last_seen"] > TOUCH_SAVE_SECONDS:
+                with self.db.write() as conn:
+                    conn.execute(update(signins_table).where(signins_table.c.token_key == key).values(last_seen=now))
+            signin["last_seen"] = now
+        return signin
 
     def list_for(self, username: str, now: Optional[float] = None) -> list[dict[str, Any]]:
         now = now if now is not None else time.time()
-        with self._mutex:
-            return sorted((dict(s) for s in self._signins.values()
-                           if s["username"] == username and not self.expired(s, now)),
-                          key=lambda s: -s["last_seen"])
+        with self.db.read() as conn:
+            rows = conn.execute(select(signins_table).where(signins_table.c.username == username)).all()
+        return sorted((s for s in map(self._row, rows) if not self.expired(s, now)), key=lambda s: -s["last_seen"])
+
+    def all(self) -> dict[str, dict[str, Any]]:
+        """token key -> sign-in (migration check)."""
+        with self.db.read() as conn:
+            return {row.token_key: self._row(row) for row in conn.execute(select(signins_table))}
 
     def revoke(self, signin_id: str, username: Optional[str] = None) -> bool:
         """End one sign-in (only the owner's if username is given)."""
-        with self._mutex:
-            for key, s in list(self._signins.items()):
-                if s["id"] == signin_id and (username is None or s["username"] == username):
-                    del self._signins[key]
-                    self._save()
-                    return True
-        return False
+        query = delete(signins_table).where(signins_table.c.id == signin_id)
+        if username is not None:
+            query = query.where(signins_table.c.username == username)
+        with self.db.write() as conn:
+            return conn.execute(query).rowcount > 0
 
     def revoke_all(self, username: str, keep_id: Optional[str] = None) -> int:
-        with self._mutex:
-            keys = [k for k, s in self._signins.items() if s["username"] == username and s["id"] != keep_id]
-            for k in keys:
-                del self._signins[k]
-            if keys:
-                self._save()
-            return len(keys)
+        query = delete(signins_table).where(signins_table.c.username == username)
+        if keep_id is not None:
+            query = query.where(signins_table.c.id != keep_id)
+        with self.db.write() as conn:
+            return conn.execute(query).rowcount
 
     def purge_expired(self, now: Optional[float] = None) -> int:
         now = now if now is not None else time.time()
-        with self._mutex:
-            keys = [k for k, s in self._signins.items() if self.expired(s, now)]
-            for k in keys:
-                del self._signins[k]
-            if keys or self._dirty:
-                self._save()
+        with self.db.write() as conn:
+            rows = conn.execute(select(signins_table)).all()
+            keys = [row.token_key for row in rows if self.expired(self._row(row), now)]
+            if keys:
+                conn.execute(delete(signins_table).where(signins_table.c.token_key.in_(keys)))
             return len(keys)
 
     def flush(self) -> None:
-        with self._mutex:
-            if self._dirty:
-                self._save()
+        """Nothing to do: every change is written at once (kept for the shutdown path)."""
 
 
 def signin_valid_for(signin: dict[str, Any], account: Optional[dict[str, Any]]) -> bool:

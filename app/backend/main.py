@@ -63,6 +63,8 @@ from settings_store import STANDARD_TYPE_ID, ProtocolTypes, SettingsError, Setti
 from speakers import ProfileNotFound, ProfileStore
 from summaries import SummaryStore, prompt_hash
 from storage import data_dir
+from backup import daily_backup
+from db import JsonNotMigrated, backups_dir, database
 from summarize import stream_summary, top_label
 from voices import EDITED_EMBEDDINGS, current_fingerprints, pending_speakers
 
@@ -299,7 +301,8 @@ def make_summary_handler(app: FastAPI):
             summaries.fail(session_id, top_id, job_id, "Abgebrochen" if ctx.is_cancelled() else str(e))
             raise
         truncated = result.finish_reason == "length"
-        summaries.complete(
+        # stored in the same transaction as the job's "completed" (requirement 43, Q8)
+        ctx.on_success = lambda: summaries.complete(
             session_id, top_id, job_id, result.summary,
             duration_seconds=round(result.duration_seconds, 1), truncated=truncated,
         )
@@ -345,6 +348,10 @@ def _retention_loop(app: FastAPI, stop: threading.Event) -> None:
             signin_purge_loop_step(app.state)  # expired sign-ins, audit entries older than 12 months
         except Exception as e:  # noqa: BLE001
             logger.warning(f"Sign-in/audit housekeeping failed: {e}")
+        try:
+            daily_backup(app.state.db, backups_dir(data_dir()))  # requirement 43, Q14
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"Daily database copy failed: {e}")
         if stop.wait(RETENTION_CHECK_SECONDS):
             return
 
@@ -367,9 +374,16 @@ def _use_private_tempdir(root: Path) -> Path:
 async def lifespan(app: FastAPI):
     root = data_dir()
     logger.info(f"Data directory: {root}")
+    try:
+        # refuses JSON data that was not taken over yet; brings the schema up to date (ADR-0013)
+        app.state.db = database(root)
+    except JsonNotMigrated as e:
+        logger.error(str(e))
+        raise
     previous_tempdir = tempfile.tempdir
     _use_private_tempdir(root)
     app.state.sessions = SessionStore(root)
+    app.state.sessions.remove_orphan_folders()  # after an interrupted deletion (Q15)
     # settings (protocol types, highlight terms) and speaker profiles per group (ADR-0010)
     app.state.group_data = GroupData(root)
     app.state.summaries = SummaryStore(app.state.sessions)
@@ -407,6 +421,7 @@ async def lifespan(app: FastAPI):
 
     jobs = JobManager(root, {"gpu": 1, "llm": LLM_CONCURRENCY})
     jobs.session_exists = app.state.sessions.exists
+    jobs.commit_lock = lambda job: app.state.sessions.lock(job.session_id)
     jobs.register("transcribe", "gpu", make_transcription_handler(app))
     jobs.register("summarize", "llm", make_summary_handler(app))
     jobs.register("extract_agenda", "llm", make_extraction_handler(app))
@@ -481,17 +496,7 @@ def _may_access(account: dict[str, Any], meta: dict[str, Any]) -> bool:
 
 
 def _migrate_to_groups(app: FastAPI) -> None:
-    """
-    Data from before the groups goes to the start group "Allgemein" (ADR-0010): sessions
-    without a group, the central settings.json and the speaker profiles.
-    """
-    data: GroupData = app.state.group_data
-    if data.has_legacy():
-        group = app.state.groups.ensure_default()
-        moved = data.adopt_legacy(group["id"])
-        if moved:
-            app.state.audit.record("settings_migrated", actor="system", group=group["id"], files=moved)
-            logger.info(f"Central {', '.join(moved)} moved to group '{group['name']}'")
+    """Sessions without a group go to the start group "Allgemein" (ADR-0010)."""
     store: SessionStore = app.state.sessions
     orphans = [m for m in store.list() if not m.get("group_id")]
     if not orphans:
@@ -614,9 +619,15 @@ def _job_view(job) -> Optional[dict[str, Any]]:
 
 def _session_view(meta: dict[str, Any]) -> dict[str, Any]:
     jobs = _jobs()
-    group = _groups().get(meta.get("group_id"))
     transcription = jobs.get(meta["transcription_job_id"]) if meta.get("transcription_job_id") else None
     active = [j for j in jobs.list(meta["id"]) if j.status in ACTIVE_STATES]
+    # A job stores its results before it reports "completed": metadata read after the job
+    # states is at least as new as they are (no "completed" with the counts of before).
+    try:
+        meta = _store().get(meta["id"])
+    except SessionNotFound:
+        pass
+    group = _groups().get(meta.get("group_id"))
     return {
         **{k: v for k, v in meta.items() if k not in ("audio_file", "invitation_file")},
         "has_invitation": bool(meta.get("invitation_file")),

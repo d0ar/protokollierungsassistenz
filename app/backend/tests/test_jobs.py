@@ -2,11 +2,17 @@ import threading
 import time
 
 from conftest import wait_for
+from db import database
 from jobs import CANCELLED, COMPLETED, FAILED, QUEUED, RUNNING, Job, JobManager
-from storage import read_json, write_json_atomic
+from sessions import SessionStore
 
 
 def make_manager(tmp_path, **concurrency):
+    # jobs belong to sessions (foreign key): minimal sessions s1..s3
+    with database(tmp_path).write() as conn:
+        for sid in ("s1", "s2", "s3"):
+            if conn.exec_driver_sql("SELECT 1 FROM sessions WHERE id = ?", (sid,)).first() is None:
+                SessionStore.insert(conn, {"id": sid, "title": sid, "created_at": 1.0, "updated_at": 1.0})
     return JobManager(tmp_path, concurrency or {"gpu": 1, "llm": 2})
 
 
@@ -26,8 +32,8 @@ def test_job_runs_and_persists_result(tmp_path):
         wait_for(lambda: jm.get(job.id).status == COMPLETED)
         assert job.result == {"answer": 42}
         assert job.text == "Hallo Welt"
-        persisted = read_json(tmp_path / "jobs" / f"{job.id}.json")
-        assert persisted["status"] == COMPLETED
+        # memory first, then the database (written outside the manager's lock)
+        persisted = wait_for(lambda: (d := jm.stored()[job.id])["status"] == COMPLETED and d)
         assert persisted["result"] == {"answer": 42}
         assert "text" not in persisted  # streamed text is memory-only
     finally:
@@ -94,12 +100,13 @@ def test_queue_position(tmp_path):
 
 
 def test_interrupted_jobs_are_requeued_in_order_after_restart(tmp_path):
-    jobs_dir = tmp_path / "jobs"
+    make_manager(tmp_path)  # sessions
     old_running = Job(id="a", session_id="s1", kind="demo", params={}, status=RUNNING, created_at=1.0, progress=40)
     old_queued = Job(id="b", session_id="s1", kind="demo", params={}, status=QUEUED, created_at=2.0)
     done = Job(id="c", session_id="s1", kind="demo", params={}, status=COMPLETED, created_at=0.5)
-    for job in (old_running, old_queued, done):
-        write_json_atomic(jobs_dir / f"{job.id}.json", job.public())
+    with database(tmp_path).write() as conn:
+        for job in (old_running, old_queued, done):
+            JobManager.put(conn, job.public())
 
     order = []
     jm = make_manager(tmp_path, llm=1)
@@ -150,7 +157,44 @@ def test_jobs_of_deleted_sessions_are_dropped_when_they_end(tmp_path):
         jm.forget_session("s1")
         release.set()
         wait_for(lambda: jm.get(job.id) is None)
-        assert not (tmp_path / "jobs" / f"{job.id}.json").exists()
+        assert job.id not in jm.stored()
     finally:
         release.set()
+        jm.stop()
+
+
+def test_final_write_and_completion_form_one_transaction(tmp_path):
+    """ctx.on_success runs in the transaction that marks the job completed (requirement 43)."""
+    jm = make_manager(tmp_path)
+    db = database(tmp_path)
+
+    def handler(ctx):
+        def final():
+            with db.write() as conn:  # joins the manager's transaction
+                conn.exec_driver_sql("UPDATE sessions SET title = 'fertig' WHERE id = 's1'")
+
+        ctx.on_success = final
+        return {"ok": True}
+
+    def failing(ctx):
+        def final():
+            with db.write() as conn:
+                conn.exec_driver_sql("UPDATE sessions SET title = 'halb' WHERE id = 's2'")
+            raise RuntimeError("Abbruch beim Speichern")
+
+        ctx.on_success = final
+
+    jm.register("demo", "llm", handler)
+    jm.register("broken", "llm", failing)
+    jm.start()
+    try:
+        ok = jm.submit("s1", "demo")
+        bad = jm.submit("s2", "broken")
+        wait_for(lambda: jm.stored()[ok.id]["status"] == COMPLETED and bad.status == FAILED)
+        with db.read() as conn:
+            titles = dict(conn.exec_driver_sql("SELECT id, title FROM sessions").all())
+        assert titles["s1"] == "fertig"
+        assert titles["s2"] == "s2"  # rolled back together with the completion
+        wait_for(lambda: jm.stored()[bad.id]["status"] == FAILED)
+    finally:
         jm.stop()

@@ -152,10 +152,13 @@ def test_live_text_and_status_while_generating(client, sid, fake_llm):
     _, gate = fake_llm
     gate["event"] = threading.Event()
     generate(client, sid)
-    running = wait_for(lambda: (s := summary(client, sid)) and s["job"] and s["job"]["status"] == "running" and s)
-    assert running["status"] == "generating"
-    assert "überlegt" in running["job"]["message"]
-    gate["event"].set()
+    try:
+        # the job reports "Wartet auf das Sprachmodell" first, then the model's thinking
+        running = wait_for(lambda: (s := summary(client, sid)) and s["job"] and s["job"]["status"] == "running"
+                           and "überlegt" in s["job"]["message"] and s)
+        assert running["status"] == "generating"
+    finally:
+        gate["event"].set()
     wait_status(client, sid, "done")
 
 

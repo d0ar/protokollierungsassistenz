@@ -38,3 +38,6 @@ verwenden diese Begriffe.
 | **Anmeldung** | Technische Login-Session eines Kontos auf einem Gerät (Cookie, serverseitig gespeichert, einzeln beendbar). | Sitzung, Session |
 | **Einmalpasswort** | Vom Administrator erzeugtes Passwort für die erste Anmeldung oder nach dem Zurücksetzen; muss sofort ersetzt werden. | Startpasswort |
 | **Änderungsprotokoll** | Liste der Sicherheitsereignisse (Anmeldungen, Konten, Gruppen, Löschungen auch durch Fristablauf, Zugriffe von Administratoren auf fremde Gruppen); nur für Administratoren, 12 Monate. | Audit-Log (im UI), Logbuch |
+| **Datenbank** | Die SQLite-Datei `data/protokoll.db` mit allen strukturierten Daten (Konten, Gruppen, Sitzungen, Arbeitsstände, Zusammenfassungen, Jobs, Einstellungen, Sprecherprofile, Änderungsprotokoll). Ton und Einladungen liegen daneben als Dateien. | JSON-Ablage (seit Anforderung 43) |
+| **Datenbank-Kopie** | In sich stimmige Kopie der Datenbank unter `data/backups/`: täglich (die letzten 7), von Hand (`python -m backup`) oder vor einem Schema-Update. | Backup (für die Datensicherung von `./data` insgesamt) |
+| **Übernahme** | Einmaliges, geprüftes Überführen der JSON-Dateien einer älteren Installation in die Datenbank (`python -m migrate_json`). Ein **Fund** ist eine Unstimmigkeit, die die Übernahme stoppt. | Migration (im UI) |

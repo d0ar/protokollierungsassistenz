@@ -1,5 +1,5 @@
 """
-Summaries per TOP, owned by the backend (<session>/summaries.json).
+Summaries per TOP, owned by the backend (table summaries, one row per TOP; ADR-0013).
 
 Each TOP-ID maps to its current summary plus the previous version, so a regeneration
 can be undone ("Vorherige Version wiederherstellen"). The frontend state never holds
@@ -25,8 +25,11 @@ import hashlib
 import time
 from typing import Any, Optional
 
+from sqlalchemy import select
+from sqlalchemy.dialects.sqlite import insert
+
+from db import summaries as summaries_table
 from sessions import SessionNotFound, SessionStore
-from storage import read_json, write_json_atomic
 
 _SNAPSHOT_KEYS = (
     "text", "edited", "mode", "prompt_hash", "input_fingerprint", "top_number", "top_title",
@@ -42,18 +45,28 @@ class SummaryStore:
     def __init__(self, sessions: SessionStore):
         self.sessions = sessions
 
-    def _path(self, session_id: str):
-        return self.sessions.dir(session_id) / "summaries.json"
-
     def _load(self, session_id: str) -> dict[str, Any]:
-        self.sessions.get(session_id)
-        return read_json(self._path(session_id), {}) or {}
+        with self.sessions.db.read() as conn:
+            self.sessions.get(session_id)
+            rows = conn.execute(select(summaries_table.c.top_id, summaries_table.c.entry)
+                                .where(summaries_table.c.session_id == session_id)).all()
+        return {top_id: entry for top_id, entry in rows}
 
-    def _save(self, session_id: str, data: dict[str, Any]) -> None:
-        if not self.sessions.exists(session_id):
-            raise SessionNotFound(session_id)
-        write_json_atomic(self._path(session_id), data)
-        self.sessions.touch(session_id)
+    @staticmethod
+    def put(conn, session_id: str, top_id: str, entry: dict[str, Any]) -> None:
+        """Store one TOP's entry (also used when taking over summaries.json)."""
+        stmt = insert(summaries_table).values(session_id=session_id, top_id=top_id, status=entry.get("status"),
+                                              job_id=entry.get("job_id"), entry=entry)
+        conn.execute(stmt.on_conflict_do_update(
+            index_elements=["session_id", "top_id"],
+            set_={"status": stmt.excluded.status, "job_id": stmt.excluded.job_id, "entry": stmt.excluded.entry}))
+
+    def _save(self, session_id: str, top_id: str, entry: dict[str, Any]) -> None:
+        with self.sessions.db.write() as conn:
+            if not self.sessions.exists(session_id):
+                raise SessionNotFound(session_id)
+            self.put(conn, session_id, top_id, entry)
+            self.sessions.touch(session_id)
 
     def all(self, session_id: str) -> dict[str, Any]:
         return self._load(session_id)
@@ -63,9 +76,8 @@ class SummaryStore:
 
     def start_generation(self, session_id: str, top_id: str, job_id: str, info: dict[str, Any]) -> dict[str, Any]:
         """The old text moves to `previous` (if there was one) and the entry is emptied."""
-        with self.sessions.lock(session_id):
-            data = self._load(session_id)
-            current = data.get(top_id)
+        with self.sessions.lock(session_id), self.sessions.db.write():
+            current = self._load(session_id).get(top_id)
             previous = None
             if current:
                 if current.get("text"):
@@ -77,21 +89,19 @@ class SummaryStore:
                 "error": None, "truncated": False, "generated_at": None, "duration_seconds": None,
                 "previous": previous, **info,
             }
-            data[top_id] = entry
-            self._save(session_id, data)
+            self._save(session_id, top_id, entry)
             return entry
 
     def _finish(self, session_id: str, top_id: str, job_id: str, **fields: Any) -> Optional[dict[str, Any]]:
-        with self.sessions.lock(session_id):
+        with self.sessions.lock(session_id), self.sessions.db.write():
             try:
-                data = self._load(session_id)
+                entry = self._load(session_id).get(top_id)
             except SessionNotFound:
                 return None
-            entry = data.get(top_id)
             if not entry or entry.get("job_id") != job_id:
                 return None  # superseded by a newer generation
             entry.update(fields)
-            self._save(session_id, data)
+            self._save(session_id, top_id, entry)
             return entry
 
     def complete(self, session_id: str, top_id: str, job_id: str, text: str, **info: Any):
@@ -102,29 +112,25 @@ class SummaryStore:
         return self._finish(session_id, top_id, job_id, status="failed", error=error)
 
     def edit(self, session_id: str, top_id: str, text: str) -> dict[str, Any]:
-        with self.sessions.lock(session_id):
-            data = self._load(session_id)
-            entry = data.get(top_id)
+        with self.sessions.lock(session_id), self.sessions.db.write():
+            entry = self._load(session_id).get(top_id)
             if entry is None:
                 entry = {"status": "done", "mode": "top", "job_id": None, "previous": None,
                          "prompt_hash": None, "input_fingerprint": None, "generated_at": time.time()}
-                data[top_id] = entry
             if entry.get("status") == "generating":
                 raise ValueError("Die Zusammenfassung wird gerade erzeugt")
             entry.update(text=text, edited=True, status="done", error=None)
-            self._save(session_id, data)
+            self._save(session_id, top_id, entry)
             return entry
 
     def restore_previous(self, session_id: str, top_id: str) -> dict[str, Any]:
         """Swap current and previous version (so a restore can be undone, too)."""
-        with self.sessions.lock(session_id):
-            data = self._load(session_id)
-            entry = data.get(top_id)
+        with self.sessions.lock(session_id), self.sessions.db.write():
+            entry = self._load(session_id).get(top_id)
             if not entry or not entry.get("previous"):
                 raise KeyError(top_id)
             previous = entry["previous"]
             current = {k: entry.get(k) for k in _SNAPSHOT_KEYS} if entry.get("text") else None
             restored = {**previous, "status": "done", "job_id": None, "error": None, "previous": current}
-            data[top_id] = restored
-            self._save(session_id, data)
+            self._save(session_id, top_id, restored)
             return restored

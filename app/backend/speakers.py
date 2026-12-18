@@ -1,5 +1,6 @@
 """
-Persistent speaker profiles (ADR-0004).
+Persistent speaker profiles (ADR-0004), per group (ADR-0010), in the tables
+speaker_profiles and speaker_samples (ADR-0013).
 
 A profile is a name plus up to MAX_SAMPLES voice embeddings (from the PyAnnote
 diarization of earlier sessions). Profiles are only created explicitly. Embeddings
@@ -22,7 +23,9 @@ from typing import Any, Optional
 
 import numpy as np
 
-from storage import read_json, write_json_atomic
+from sqlalchemy import delete, insert, select
+
+from db import database, speaker_profiles, speaker_samples
 
 MAX_SAMPLES = 10
 
@@ -48,16 +51,51 @@ class ProfileNotFound(Exception):
     pass
 
 
+_PROFILE_FIELDS = ("id", "name", "created_at", "updated_at", "last_used_at")
+
+
 class ProfileStore:
-    def __init__(self, root: Path):
-        self.path = root / "speakers" / "profiles.json"
+    def __init__(self, root: Path, group_id: str):
+        self.db = database(root)
+        self.group_id = group_id
         self._lock = threading.RLock()
 
     def _load(self) -> dict[str, dict[str, Any]]:
-        return read_json(self.path, {}) or {}
+        """profile id -> profile with its samples (oldest first)."""
+        with self.db.read() as conn:
+            profiles = {
+                row.id: {**{k: getattr(row, k) for k in _PROFILE_FIELDS}, "samples": []}
+                for row in conn.execute(select(speaker_profiles).where(speaker_profiles.c.group_id == self.group_id))
+            }
+            if profiles:
+                rows = conn.execute(select(speaker_samples)
+                                    .where(speaker_samples.c.profile_id.in_(list(profiles)))
+                                    .order_by(speaker_samples.c.profile_id, speaker_samples.c.position))
+                for row in rows:
+                    profiles[row.profile_id]["samples"].append({
+                        "embedding": row.embedding, "session_id": row.session_id,
+                        "speaker": row.speaker, "added_at": row.added_at})
+        return profiles
 
     def _save(self, data: dict[str, dict[str, Any]]) -> None:
-        write_json_atomic(self.path, data)
+        """Replace the group's profiles (a handful, at most MAX_SAMPLES samples each)."""
+        with self.db.write() as conn:
+            conn.execute(delete(speaker_profiles).where(speaker_profiles.c.group_id == self.group_id))
+            for profile in data.values():
+                self.insert(conn, self.group_id, profile)
+
+    @staticmethod
+    def insert(conn, group_id: str, profile: dict[str, Any]) -> None:
+        """Store a profile with its samples (also used when taking over profiles.json)."""
+        conn.execute(insert(speaker_profiles).values(group_id=group_id, **{k: profile.get(k) for k in _PROFILE_FIELDS}))
+        for position, sample in enumerate(profile.get("samples", [])):
+            conn.execute(insert(speaker_samples).values(
+                profile_id=profile["id"], position=position, session_id=sample["session_id"],
+                speaker=sample["speaker"], added_at=sample.get("added_at"), embedding=sample["embedding"]))
+
+    def all(self) -> dict[str, dict[str, Any]]:
+        """Complete profiles including the embeddings (migration check; never for the API)."""
+        return self._load()
 
     @staticmethod
     def public(profile: dict[str, Any]) -> dict[str, Any]:
@@ -90,7 +128,7 @@ class ProfileStore:
         now = time.time()
         sample = {"embedding": [float(x) for x in embedding], "session_id": session_id,
                   "speaker": speaker, "added_at": now}
-        with self._lock:
+        with self._lock, self.db.write():
             data = self._load()
             # a session speaker belongs to at most one profile
             for other in data.values():
@@ -112,7 +150,7 @@ class ProfileStore:
             return self.public(profile)
 
     def remove_session_sample(self, session_id: str, speaker: str) -> None:
-        with self._lock:
+        with self._lock, self.db.write():
             data = self._load()
             for profile in data.values():
                 profile["samples"] = [s for s in profile["samples"]
@@ -122,7 +160,7 @@ class ProfileStore:
     def rename(self, profile_id: str, name: str) -> dict[str, Any]:
         if not name.strip():
             raise ValueError("Name fehlt")
-        with self._lock:
+        with self._lock, self.db.write():
             data = self._load()
             if profile_id not in data:
                 raise ProfileNotFound(profile_id)
@@ -132,7 +170,7 @@ class ProfileStore:
             return self.public(data[profile_id])
 
     def delete(self, profile_id: str) -> None:
-        with self._lock:
+        with self._lock, self.db.write():
             data = self._load()
             if data.pop(profile_id, None) is None:
                 raise ProfileNotFound(profile_id)
@@ -140,7 +178,7 @@ class ProfileStore:
 
     def merge(self, target_id: str, source_id: str) -> dict[str, Any]:
         """Move all samples of source into target (newest MAX_SAMPLES kept), delete source."""
-        with self._lock:
+        with self._lock, self.db.write():
             data = self._load()
             if target_id not in data or source_id not in data or target_id == source_id:
                 raise ProfileNotFound(source_id)

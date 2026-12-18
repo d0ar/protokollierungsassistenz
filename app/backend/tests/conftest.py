@@ -58,6 +58,15 @@ def fake_llm_complete(messages):
     return "s00000 | 1\ns00002 | 2\n", "stop"
 
 
+@pytest.fixture(autouse=True)
+def _close_databases():
+    """Each test has its own DATA_DIR and so its own database file: close them afterwards."""
+    yield
+    import db
+
+    db.reset_registry()
+
+
 @pytest.fixture
 def data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
@@ -85,6 +94,23 @@ def add_group(name, members=()):
     group = groups.create(name)
     groups.set_members(group["id"], list(members))
     return group["id"]
+
+
+def a_group(root):
+    """A group in the database under root (settings and speaker profiles belong to one)."""
+    from groups import GroupStore
+
+    store = GroupStore(root)
+    existing = store.by_name("Testgruppe")
+    return existing["id"] if existing else store.create("Testgruppe")["id"]
+
+
+def clear_audit():
+    """Empty the audit log (as if its entries had expired)."""
+    import main
+
+    with main.app.state.db.write() as conn:
+        conn.exec_driver_sql("DELETE FROM audit_log")
 
 
 def gurl(path, group="Bauamt"):

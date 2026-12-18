@@ -1,6 +1,6 @@
 # ADR-0002: Persistente Sitzungen und Backend-Jobs
 
-Status: angenommen (2026-12-02)
+Status: angenommen (2026-12-02) · Speicherung teilweise abgelöst durch ADR-0013 (SQLite statt JSON-Dateien)
 
 ## Kontext
 
@@ -24,6 +24,8 @@ die Erzeugung.
 - Aufbewahrung standardmäßig 7 Tage, konfigurierbar.
 - Keine Datenbank: JSON-Dateien mit atomarem Schreiben (temp + rename) reichen für eine
   Instanz mit einem Nutzer.
+  *Abgelöst durch ADR-0013:* strukturierte Daten in SQLite (`data/protokoll.db`), Ton und Einladungen
+  bleiben Dateien.
 
 ## Folgen
 

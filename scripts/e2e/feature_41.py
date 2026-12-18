@@ -93,7 +93,7 @@ with sync_playwright() as p:
     expect(page.get_by_text("aktiv", exact=True)).to_be_visible()
     stored = api(f"/api/sessions/{SID}/state")["state"]["promptAdditions"]
     assert stored[top["id"]].startswith(SHORTER)
-    step("after reload: field open with the addition, marked „aktiv“, stored in state.json")
+    step("after reload: field open with the addition, marked „aktiv“, stored in the working state")
 
     # ----- previous version: text swapped, field unchanged -----
     page.get_by_role("button", name="Vorherige Version", exact=True).click()

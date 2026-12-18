@@ -1,7 +1,9 @@
-# Arbeitsstand einer Sitzung (`state.json`)
+# Arbeitsstand einer Sitzung
 
 Der Arbeitsstand gehört dem Frontend. Es speichert ihn verzögert über
 `PUT /api/sessions/{id}/state` mit Revisionszähler (409 bei veralteter Revision).
+Das Backend legt ihn als JSON-Dokument in der Tabelle `session_states` ab (ADR-0013;
+bis Anforderung 43 die Datei `state.json` im Sitzungsordner).
 Das Backend liest daraus nur die unten markierten Felder (Exporte); alles andere ist
 für das Backend undurchsichtig.
 
@@ -35,7 +37,7 @@ für das Backend undurchsichtig.
 }
 ```
 
-Zusammenfassungen liegen **nicht** im Arbeitsstand, sondern in `summaries.json` und
+Zusammenfassungen liegen **nicht** im Arbeitsstand, sondern in der Tabelle `summaries` (eine Zeile je TOP) und
 werden über `/api/sessions/{id}/summaries` gelesen und geändert (siehe `summaries.py`).
 Jede Fassung dort hält in `prompt_addition` fest, mit welcher Prompt-Ergänzung sie erzeugt wurde; die
 aktuelle Ergänzung steht in `promptAdditions` oben.

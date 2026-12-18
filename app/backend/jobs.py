@@ -1,14 +1,16 @@
 """
 Persistent background jobs with per-resource queues (ADR-0002).
 
-Every job is a JSON file under <data>/jobs/. Two queues exist: "gpu" (transcription,
+Every job is a row in the table jobs (ADR-0013). Two queues exist: "gpu" (transcription,
 one at a time because the VRAM is shared with other services) and "llm" (summaries,
 configurable parallelism). After a restart, jobs that were queued or running are
 re-queued automatically in their original order.
 
 Handlers run in worker threads and talk to the manager through a JobContext
 (progress, streamed text, cancellation). Streamed text lives in memory only; the final
-result is persisted with the job.
+result is persisted with the job. A handler can hand its final write to the manager
+(ctx.on_success): it then happens in the same transaction as the job's "completed", so
+e.g. a summary is never stored without its job being done, or the other way round.
 """
 
 from __future__ import annotations
@@ -18,11 +20,16 @@ import queue
 import threading
 import time
 import uuid
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, ContextManager, Optional
 
-from storage import read_json, write_json_atomic
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.exc import IntegrityError
+
+from db import database, jobs as jobs_table
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +79,8 @@ class JobContext:
     def __init__(self, manager: "JobManager", job: Job):
         self._manager = manager
         self.job = job
+        # final write of the handler, run together with the job's completion
+        self.on_success: Optional[Callable[[], None]] = None
 
     @property
     def session_id(self) -> str:
@@ -102,8 +111,7 @@ Handler = Callable[[JobContext], Optional[dict[str, Any]]]
 
 class JobManager:
     def __init__(self, root: Path, concurrency: dict[str, int]):
-        self.dir = root / "jobs"
-        self.dir.mkdir(parents=True, exist_ok=True)
+        self.db = database(root)
         self._concurrency = concurrency
         self._queues: dict[str, queue.Queue] = {name: queue.Queue() for name in concurrency}
         self._handlers: dict[str, tuple[str, Handler]] = {}
@@ -113,6 +121,9 @@ class JobManager:
         self._started = False
         # Set by the app: jobs of sessions that no longer exist are dropped when they end.
         self.session_exists: Callable[[str], bool] = lambda session_id: True
+        # Set by the app: lock held while a job's final write and completion are stored
+        # (the session lock, taken before the database's write lock like everywhere else).
+        self.commit_lock: Callable[[Job], ContextManager[Any]] = lambda job: nullcontext()
 
     # ----- setup -----
 
@@ -124,10 +135,9 @@ class JobManager:
     def start(self) -> None:
         """Load persisted jobs, re-queue interrupted ones and start the workers."""
         loaded = []
-        for path in self.dir.glob("*.json"):
-            data = read_json(path)
-            if not data:
-                continue
+        with self.db.read() as conn:
+            rows = conn.execute(select(jobs_table.c.data)).all()
+        for (data,) in rows:
             job = Job(**data)
             self._jobs[job.id] = job
             loaded.append(job)
@@ -172,7 +182,7 @@ class JobManager:
         job = Job(id=uuid.uuid4().hex, session_id=session_id, kind=kind, params=params or {})
         with self._lock:
             self._jobs[job.id] = job
-            self._persist(job)
+        self._persist(job)
         self._enqueue(job)
         return job
 
@@ -189,11 +199,15 @@ class JobManager:
         job = self.get(job_id)
         if job is None:
             return None
+        persist = False
         with self._lock:
             if job.status == QUEUED:
-                self._update(job, status=CANCELLED, message="Abgebrochen", finished_at=time.time())
+                self._set(job, status=CANCELLED, message="Abgebrochen", finished_at=time.time())
+                persist = job.id in self._jobs
             elif job.status == RUNNING:
                 job.cancel_requested = True
+        if persist:
+            self._persist(job)
         return job
 
     def cancel_session(self, session_id: str) -> None:
@@ -205,10 +219,11 @@ class JobManager:
         """Cancel and delete all jobs of a deleted session."""
         self.cancel_session(session_id)
         with self._lock:
-            for job in [j for j in self._jobs.values() if j.session_id == session_id]:
-                if job.status != RUNNING:
-                    self._jobs.pop(job.id, None)
-                    (self.dir / f"{job.id}.json").unlink(missing_ok=True)
+            gone = [j for j in self._jobs.values() if j.session_id == session_id and j.status != RUNNING]
+            for job in gone:
+                self._jobs.pop(job.id, None)
+        for job in gone:
+            self._remove(job)
 
     def queue_position(self, job: Job) -> Optional[int]:
         """1-based position among queued jobs of the same queue, None if not queued."""
@@ -229,16 +244,44 @@ class JobManager:
         queue_name, _ = self._handlers[job.kind]
         self._queues[queue_name].put(job.id)
 
-    def _persist(self, job: Job) -> None:
-        write_json_atomic(self.dir / f"{job.id}.json", job.public())
+    @staticmethod
+    def put(conn, data: dict[str, Any]) -> None:
+        """Store a job's public view (also used when taking over the former job files)."""
+        stmt = insert(jobs_table).values(id=data["id"], session_id=data["session_id"], kind=data["kind"],
+                                         status=data["status"], created_at=data["created_at"], data=data)
+        conn.execute(stmt.on_conflict_do_update(index_elements=["id"], set_={
+            "status": stmt.excluded.status, "data": stmt.excluded.data}))
 
-    def _update(self, job: Job, **fields: Any) -> None:
+    def stored(self) -> dict[str, dict[str, Any]]:
+        """job id -> stored view (migration check)."""
+        with self.db.read() as conn:
+            return {data["id"]: data for (data,) in conn.execute(select(jobs_table.c.data))}
+
+    def _persist(self, job: Job) -> None:
+        try:
+            with self.db.write() as conn:
+                self.put(conn, job.public())
+        except IntegrityError:
+            # the session was deleted meanwhile (its jobs went with it): nothing to keep
+            logger.info(f"Job {job.id}: session {job.session_id} no longer exists, not stored")
+
+    def _remove(self, job: Job) -> None:
+        with self.db.write() as conn:
+            conn.execute(delete(jobs_table).where(jobs_table.c.id == job.id))
+
+    def _set(self, job: Job, **fields: Any) -> None:
         with self._lock:
             for key, value in fields.items():
                 setattr(job, key, value)
             job.version += 1
-            if job.id in self._jobs:
-                self._persist(job)
+
+    def _update(self, job: Job, **fields: Any) -> None:
+        # the database is written outside the manager's lock: no thread ever waits for the
+        # database's write lock while holding it (the worker's final write holds the
+        # write lock and needs the manager's lock)
+        self._set(job, **fields)
+        if job.id in self._jobs:
+            self._persist(job)
 
     def _append_text(self, job: Job, delta: str) -> None:
         with self._lock:
@@ -261,12 +304,16 @@ class JobManager:
             )
             with self._lock:
                 job.text = ""
+            ctx = JobContext(self, job)
             try:
-                result = handler(JobContext(self, job))
+                result = handler(ctx)
                 if job.cancel_requested:
                     raise JobCancelled()
-                self._update(job, status=COMPLETED, progress=100, message="Fertig",
-                             result=result, finished_at=time.time())
+                with self.commit_lock(job), self.db.write():
+                    if ctx.on_success is not None:
+                        ctx.on_success()
+                    self._update(job, status=COMPLETED, progress=100, message="Fertig",
+                                 result=result, finished_at=time.time())
             except JobCancelled:
                 self._update(job, status=CANCELLED, message="Abgebrochen", finished_at=time.time())
             except Exception as e:  # noqa: BLE001 - every failure must end up on the job
@@ -276,4 +323,4 @@ class JobManager:
             if not self.session_exists(job.session_id):
                 with self._lock:
                     self._jobs.pop(job.id, None)
-                    (self.dir / f"{job.id}.json").unlink(missing_ok=True)
+                self._remove(job)

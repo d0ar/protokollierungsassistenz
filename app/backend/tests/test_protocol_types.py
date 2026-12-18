@@ -8,7 +8,7 @@ from docx import Document
 from docx.shared import Pt
 
 import exports
-from conftest import wait_for
+from conftest import a_group, wait_for
 from settings_store import ProtocolTypes, SettingsError, SettingsStore
 from test_api import create_session, wait_transcribed
 from test_summaries import fake_llm, generate, summary, wait_status  # noqa: F401 (fixture)
@@ -16,7 +16,7 @@ from conftest import gurl
 
 
 def test_store_standard_custom_default(tmp_path):
-    types = ProtocolTypes(SettingsStore(tmp_path))
+    types = ProtocolTypes(SettingsStore(tmp_path, a_group(tmp_path)))
     standard = types.list()[0]
     assert (standard["id"], standard["name"], standard["builtin"]) == ("standard", "Standard", True)
 
@@ -40,7 +40,7 @@ def test_store_standard_custom_default(tmp_path):
 
 
 def test_existing_prompts_become_standard(tmp_path):
-    settings = SettingsStore(tmp_path)
+    settings = SettingsStore(tmp_path, a_group(tmp_path))
     settings.update({"prompt_top": "Mein alter Prompt."})
     assert ProtocolTypes(settings).get("standard")["prompt_top"] == "Mein alter Prompt."
     ProtocolTypes(settings).reset_standard()

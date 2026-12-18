@@ -1,19 +1,27 @@
 """
-Persistent sessions (ADR-0002).
+Persistent sessions (ADR-0002, ADR-0013).
 
-Layout under <data>/sessions/<id>/:
-    session.json             metadata (title, files, counts, timestamps)
-    audio.<ext>              uploaded recording
-    invitation.pdf           optional invitation (Einladung)
-    transcript.json          {"sentences": [...], ...}  - written by the transcription job
-    speaker_embeddings.json  {speaker: [float, ...]}    - biometric, never sent to the browser
-    speaker_embeddings_edited.json  recomputed after corrections (voices.py), biometric too
-    state.json               {"revision": n, "state": {...}} - the frontend's working state,
+Database (db.py):
+    sessions                 metadata (group, title, timestamps; files, counts, options in meta)
+    session_states           {"revision": n, "state": {...}} - the frontend's working state,
                              incl. the transcript corrections (transcriptEdits, ADR-0008)
+    session_documents        transcript            {"sentences": [...], ...} - transcription job
+                             speaker_embeddings    {speaker: [float, ...]} - biometric, never
+                                                   sent to the browser
+                             speaker_embeddings_edited  recomputed after corrections (voices.py)
+                             agenda_extraction, auto_assignment
+Files under <data>/sessions/<id>/:
+    audio.<ext>              uploaded recording (recording-<n>.<ext> while recording live)
+    invitation.pdf           optional invitation (Einladung)
+
+Deleting removes the rows first (one transaction, dependent rows by foreign key) and then
+the folder: an interruption can leave a folder without a session, never a session without
+its audio. remove_orphan_folders() clears such folders at start (requirement 43, Q15).
 """
 
 from __future__ import annotations
 
+import logging
 import re
 import shutil
 import subprocess
@@ -24,8 +32,13 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, Optional, Union
 
-from storage import read_json, write_json_atomic
+from sqlalchemy import delete, select, update
+from sqlalchemy.dialects.sqlite import insert
+
+from db import database, session_documents, session_states, sessions as sessions_table
 from transcript import apply_edits
+
+logger = logging.getLogger(__name__)
 
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
 AUDIO_EXTENSIONS = (".mp3", ".wav", ".m4a", ".webm", ".ogg", ".opus")
@@ -87,8 +100,23 @@ def probe_duration(path: Path) -> Optional[float]:
         return None
 
 
+_COLUMNS = ("id", "group_id", "title", "created_at", "updated_at")
+
+
+def _split(meta: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Columns of the sessions table and the remaining fields (meta JSON)."""
+    columns = {k: meta.get(k) for k in _COLUMNS}
+    rest = {k: v for k, v in meta.items() if k not in _COLUMNS}
+    return columns, rest
+
+
+def _merge(row) -> dict[str, Any]:
+    return {**row.meta, **{k: getattr(row, k) for k in _COLUMNS}}
+
+
 class SessionStore:
     def __init__(self, root: Path):
+        self.db = database(root)
         self.root = root / "sessions"
         self.root.mkdir(parents=True, exist_ok=True)
         self._locks: dict[str, threading.RLock] = defaultdict(threading.RLock)
@@ -105,14 +133,11 @@ class SessionStore:
             raise SessionNotFound(session_id)
         return self.root / session_id
 
-    def _meta_path(self, session_id: str) -> Path:
-        return self.dir(session_id) / "session.json"
-
     def exists(self, session_id: str) -> bool:
-        try:
-            return self._meta_path(session_id).exists()
-        except SessionNotFound:
+        if not _ID_RE.match(session_id or ""):
             return False
+        with self.db.read() as conn:
+            return conn.execute(select(sessions_table.c.id).where(sessions_table.c.id == session_id)).first() is not None
 
     def audio_path(self, session_id: str) -> Path:
         meta = self.get(session_id)
@@ -168,8 +193,18 @@ class SessionStore:
             audio_bytes=(directory / audio_file).stat().st_size,
             duration_seconds=probe_duration(directory / audio_file),
         )
-        write_json_atomic(directory / "session.json", meta)
+        self._insert(meta)
         return meta
+
+    def _insert(self, meta: dict[str, Any]) -> None:
+        with self.db.write() as conn:
+            self.insert(conn, meta)
+
+    @staticmethod
+    def insert(conn, meta: dict[str, Any]) -> None:
+        """Store complete session metadata (also used when taking over session.json)."""
+        columns, rest = _split(meta)
+        conn.execute(insert(sessions_table).values(**columns, meta=rest))
 
     # ----- live recordings (requirement 30) -----
 
@@ -179,7 +214,7 @@ class SessionStore:
         directory, meta = self._new(title, options, group_id=group_id, recording={
             "state": "recording", "started_at": time.time(), "last_chunk_at": None, "parts": [],
         })
-        write_json_atomic(directory / "session.json", meta)
+        self._insert(meta)
         self.new_recording_part(meta["id"], mime)
         return self.get(meta["id"])
 
@@ -247,39 +282,65 @@ class SessionStore:
             )
 
     def get(self, session_id: str) -> dict[str, Any]:
-        meta = read_json(self._meta_path(session_id))
-        if meta is None:
+        self.dir(session_id)  # validates the id
+        with self.db.read() as conn:
+            row = conn.execute(select(sessions_table).where(sessions_table.c.id == session_id)).first()
+        if row is None:
             raise SessionNotFound(session_id)
-        return meta
+        return _merge(row)
 
     def update(self, session_id: str, keep_updated_at: bool = False, **fields: Any) -> dict[str, Any]:
         """keep_updated_at: administrative changes (group) must not restart the retention period."""
-        with self.lock(session_id):
+        with self.lock(session_id), self.db.write() as conn:
             meta = self.get(session_id)
             meta.update(fields)
             if not keep_updated_at:
                 meta["updated_at"] = time.time()
-            write_json_atomic(self._meta_path(session_id), meta)
+            columns, rest = _split(meta)
+            columns.pop("id")
+            conn.execute(update(sessions_table).where(sessions_table.c.id == session_id).values(**columns, meta=rest))
             return meta
 
     def touch(self, session_id: str) -> None:
         self.update(session_id)
 
     def list(self) -> list[dict[str, Any]]:
-        sessions = []
-        for directory in self.root.iterdir():
-            meta = read_json(directory / "session.json")
-            if meta:
-                sessions.append(meta)
-        sessions.sort(key=lambda m: m.get("updated_at", 0), reverse=True)
-        return sessions
+        with self.db.read() as conn:
+            rows = conn.execute(select(sessions_table).order_by(sessions_table.c.updated_at.desc())).all()
+        return [_merge(row) for row in rows]
 
     def delete(self, session_id: str) -> None:
+        """Rows first (with state, documents, summaries and jobs), then the folder (Q15)."""
         with self.lock(session_id):
             directory = self.dir(session_id)
-            if not directory.exists():
+            with self.db.write() as conn:
+                removed = conn.execute(delete(sessions_table).where(sessions_table.c.id == session_id)).rowcount
+            if not removed:
                 raise SessionNotFound(session_id)
-            shutil.rmtree(directory)
+            shutil.rmtree(directory, ignore_errors=True)
+
+    def remove_orphan_folders(self) -> list[str]:
+        """
+        Folders without a session (an interrupted deletion). Called at start, before
+        requests arrive. Refuses to act when most folders look orphaned (e.g. an empty or
+        wrong database): then it only warns, so audio is never removed by mistake.
+        """
+        folders = [d for d in self.root.iterdir() if d.is_dir() and _ID_RE.match(d.name)]
+        if not folders:
+            return []
+        with self.db.read() as conn:
+            known = {r[0] for r in conn.execute(select(sessions_table.c.id))}
+        orphans = [d for d in folders if d.name not in known]
+        if not orphans:
+            return []
+        if len(orphans) > 3 and len(orphans) * 2 > len(folders):
+            logger.warning(f"{len(orphans)} of {len(folders)} session folders have no session in the database - "
+                           "not removed, please check DATA_DIR and the database")
+            return []
+        for directory in orphans:
+            shutil.rmtree(directory, ignore_errors=True)
+            logger.info(f"Session folder without a session removed: {directory.name}")
+        return [d.name for d in orphans]
 
     def purge_expired(self, max_age_seconds: Union[float, Callable[[dict[str, Any]], float]],
                       now: Optional[float] = None,
@@ -314,25 +375,41 @@ class SessionStore:
             tmp.replace(directory / "invitation.pdf")
             return self.update(session_id, invitation_filename=filename, invitation_file="invitation.pdf")
 
-    def write_transcript(self, session_id: str, transcript: dict[str, Any]) -> None:
-        with self.lock(session_id):
+    def _put(self, session_id: str, name: str, data: Any) -> None:
+        with self.lock(session_id), self.db.write() as conn:
             if not self.exists(session_id):
                 raise SessionNotFound(session_id)
-            write_json_atomic(self.dir(session_id) / "transcript.json", transcript)
+            self.put_document(conn, session_id, name, data)
+
+    @staticmethod
+    def put_document(conn, session_id: str, name: str, data: Any) -> None:
+        stmt = insert(session_documents).values(session_id=session_id, name=name, data=data)
+        conn.execute(stmt.on_conflict_do_update(index_elements=["session_id", "name"], set_={"data": stmt.excluded.data}))
+
+    def _document(self, session_id: str, name: str, default: Any = None) -> Any:
+        with self.db.read() as conn:
+            self.get(session_id)
+            row = conn.execute(select(session_documents.c.data).where(
+                session_documents.c.session_id == session_id, session_documents.c.name == name)).first()
+        return default if row is None else row[0]
+
+    def documents(self, session_id: str) -> dict[str, Any]:
+        """All documents of a session by name (migration check)."""
+        with self.db.read() as conn:
+            return {r.name: r.data for r in conn.execute(
+                select(session_documents).where(session_documents.c.session_id == session_id))}
+
+    def write_transcript(self, session_id: str, transcript: dict[str, Any]) -> None:
+        self._put(session_id, "transcript", transcript)
 
     def read_transcript(self, session_id: str) -> Optional[dict[str, Any]]:
-        self.get(session_id)
-        return read_json(self.dir(session_id) / "transcript.json")
+        return self._document(session_id, "transcript")
 
     def write_speaker_embeddings(self, session_id: str, embeddings: dict[str, list[float]]) -> None:
-        with self.lock(session_id):
-            if not self.exists(session_id):
-                raise SessionNotFound(session_id)
-            write_json_atomic(self.dir(session_id) / "speaker_embeddings.json", embeddings)
+        self._put(session_id, "speaker_embeddings", embeddings)
 
     def read_speaker_embeddings(self, session_id: str) -> dict[str, list[float]]:
-        self.get(session_id)
-        return read_json(self.dir(session_id) / "speaker_embeddings.json", {}) or {}
+        return self._document(session_id, "speaker_embeddings", {}) or {}
 
     def effective_sentences(self, session_id: str, keep_deleted: bool = False) -> list[dict[str, Any]]:
         """The transcript with the corrections of the working state (requirements 25/29)."""
@@ -341,35 +418,41 @@ class SessionStore:
         edits = state.get("transcriptEdits") if isinstance(state, dict) else None
         return apply_edits(sentences, edits, keep_deleted)
 
-    # ----- additional JSON files (agenda extraction, automatic assignment) -----
+    # ----- additional documents (agenda extraction, automatic assignment, edited embeddings) -----
 
     def write_extra(self, session_id: str, name: str, data: Any) -> None:
-        with self.lock(session_id):
-            if not self.exists(session_id):
-                raise SessionNotFound(session_id)
-            write_json_atomic(self.dir(session_id) / f"{name}.json", data)
+        self._put(session_id, name, data)
 
     def read_extra(self, session_id: str, name: str) -> Optional[Any]:
-        self.get(session_id)
-        return read_json(self.dir(session_id) / f"{name}.json")
+        return self._document(session_id, name)
 
     # ----- frontend working state (optimistic concurrency) -----
 
     def read_state(self, session_id: str) -> dict[str, Any]:
-        self.get(session_id)
-        return read_json(self.dir(session_id) / "state.json", {"revision": 0, "state": None})
+        with self.db.read() as conn:
+            self.get(session_id)
+            row = conn.execute(select(session_states).where(session_states.c.session_id == session_id)).first()
+        if row is None:
+            return {"revision": 0, "state": None}
+        return {"revision": row.revision, "state": row.state}
+
+    @staticmethod
+    def put_state(conn, session_id: str, revision: int, state: Any) -> None:
+        stmt = insert(session_states).values(session_id=session_id, revision=revision, state=state)
+        conn.execute(stmt.on_conflict_do_update(index_elements=["session_id"],
+                                                set_={"revision": stmt.excluded.revision, "state": stmt.excluded.state}))
 
     def write_state(self, session_id: str, state: Any, base_revision: int) -> int:
         """
         Store the frontend state if base_revision matches the stored one.
         Returns the new revision; raises StateConflict otherwise (e.g. a second tab).
         """
-        with self.lock(session_id):
+        with self.lock(session_id), self.db.write() as conn:
             current = self.read_state(session_id)
             if current["revision"] != base_revision:
                 raise StateConflict(current["revision"])
             revision = current["revision"] + 1
-            write_json_atomic(self.dir(session_id) / "state.json", {"revision": revision, "state": state})
+            self.put_state(conn, session_id, revision, state)
             top_count = 0
             if isinstance(state, dict) and isinstance(state.get("tops"), list):
                 top_count = len(state["tops"])

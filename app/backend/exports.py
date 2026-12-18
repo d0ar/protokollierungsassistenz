@@ -1,7 +1,7 @@
 """
 Exports: audio per TOP (MP3) and the protocol (Markdown, Word, text).
 
-Reads the frontend working state (state.json). The fields used here form a contract
+Reads the frontend working state (session_states, formerly state.json). The fields used here form a contract
 with the frontend (see docs/state-schema.md):
     tops:        [{"id", "number", "title"}]   active agenda, in protocol order
     assignments: {sentence_id: top_id}

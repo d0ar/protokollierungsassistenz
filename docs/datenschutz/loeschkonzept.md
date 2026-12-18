@@ -1,6 +1,10 @@
 # Löschkonzept
 
-Stand: 2026-12-12 · Entwurf auf Grundlage der Anwendung bis Anforderung 36
+Stand: 2026-12-18 · Entwurf auf Grundlage der Anwendung bis Anforderung 43 (Datenbank)
+
+Strukturierte Daten liegen seit Anforderung 43 in der Datenbank `data/protokoll.db` (SQLite, ADR-0013); Ton und
+Einladungen bleiben Dateien unter `data/sessions/<id>/`. Die Datenbank überschreibt gelöschte Einträge
+(`secure_delete`), sie bleiben also nicht als freie Seiten in der Datei lesbar.
 
 Das Löschkonzept legt fest, welche Daten die Protokollierungsassistenz wie lange aufbewahrt, wodurch die Löschung
 ausgelöst wird, wer verantwortlich ist und wie die Löschung nachgewiesen wird (Art. 5 Abs. 1 lit. e, Art. 17
@@ -23,19 +27,22 @@ Zugehörige Unterlagen: [Berechtigungskonzept](berechtigungskonzept.md),
 
 | Nr. | Datenart (Löschobjekt) | Ablage | Frist / Auslöser | Löschung | Nachweis |
 |---|---|---|---|---|---|
-| D1 | **Sitzung**: Ton (`audio.mp3`), Einladung (PDF), Transkript, Arbeitsstand (Tagesordnung, Zuordnungen, Korrekturen, Sprechernamen), Zusammenfassungen samt Vorversion, Stimm-Fingerabdrücke der Sitzung, Jobs | `data/sessions/<id>/`, `data/jobs/` | Frist der Gruppe nach der **letzten Änderung** (Standard `SESSION_RETENTION_DAYS` = 7 Tage, höchstens `SESSION_RETENTION_DAYS_MAX`). Ansehen allein verlängert die Frist nicht; Verschieben in eine andere Gruppe auch nicht. | automatisch, stündliche Prüfung; vorher von Hand („Löschen“) durch jedes Mitglied | `session_expired` (Akteur „system“) bzw. `session_deleted` |
+| D1 | **Sitzung**: Ton (`audio.mp3`), Einladung (PDF), Transkript, Arbeitsstand (Tagesordnung, Zuordnungen, Korrekturen, Sprechernamen), Zusammenfassungen samt Vorversion, Stimm-Fingerabdrücke der Sitzung, Jobs | Datenbank (Sitzung und alle abhängigen Einträge in einem Schritt), Ton und Einladung in `data/sessions/<id>/` | Frist der Gruppe nach der **letzten Änderung** (Standard `SESSION_RETENTION_DAYS` = 7 Tage, höchstens `SESSION_RETENTION_DAYS_MAX`). Ansehen allein verlängert die Frist nicht; Verschieben in eine andere Gruppe auch nicht. | automatisch, stündliche Prüfung; vorher von Hand („Löschen“) durch jedes Mitglied | `session_expired` (Akteur „system“) bzw. `session_deleted` |
 | D2 | Abschnittsdateien einer Live-Aufnahme | `data/sessions/<id>/` | beim Abschließen der Aufnahme (zu `audio.mp3` zusammengefügt) | automatisch | – (Teil von D1) |
 | D3 | Exporte (Word, Markdown, Ton je TOP, ZIP), Uploads während der Übertragung, ausgelesene Einladungen | temporär in `data/tmp` | nach dem Download | automatisch | – |
-| D4 | **Sprecherprofile** (Name, bis zu 10 Stimm-Fingerabdrücke) | `data/groups/<id>/speakers/` | Widerruf der Einwilligung, Ausscheiden aus dem Gremium, Ende der Wahlperiode `[oder]` 12 Monate ohne Verwendung; **jährliche Überprüfung** durch die Gruppe | von Hand (Einstellungen → Sprecherprofile → Löschen) durch ein Mitglied, unverzüglich nach Auslöser; automatisch beim Auflösen der Gruppe | `speaker_profile_deleted` bzw. `group_deleted` |
-| D5 | Gruppeneinstellungen (Protokolltypen, Hervorhebungsbegriffe) | `data/groups/<id>/settings.json` | Auflösen der Gruppe | automatisch mit der Gruppe | `group_deleted` |
-| D6 | Gruppe mit allen Sitzungen, Profilen, Einstellungen | `data/auth/groups.json`, `data/groups/<id>/`, D1 | Wegfall der Aufgabe | von Hand durch einen Administrator (Bestätigung durch Eintippen des Namens) | `group_deleted` mit Zahl der Sitzungen |
-| D7 | **Konten** | `data/auth/accounts.json` | Austritt: **sperren** am letzten Arbeitstag; endgültig löschen, sobald das Änderungsprotokoll nicht mehr auf das Konto verweist (frühestens 12 Monate nach dem letzten Ereignis) | von Hand durch einen Administrator; die Anwendung lässt das Löschen vorher nicht zu | `account_updated` (gesperrt), `account_deleted` |
+| D4 | **Sprecherprofile** (Name, bis zu 10 Stimm-Fingerabdrücke) | Datenbank (Tabellen der Sprecherprofile) | Widerruf der Einwilligung, Ausscheiden aus dem Gremium, Ende der Wahlperiode `[oder]` 12 Monate ohne Verwendung; **jährliche Überprüfung** durch die Gruppe | von Hand (Einstellungen → Sprecherprofile → Löschen) durch ein Mitglied, unverzüglich nach Auslöser; automatisch beim Auflösen der Gruppe | `speaker_profile_deleted` bzw. `group_deleted` |
+| D5 | Gruppeneinstellungen (Protokolltypen, Hervorhebungsbegriffe) | Datenbank | Auflösen der Gruppe | automatisch mit der Gruppe | `group_deleted` |
+| D6 | Gruppe mit allen Sitzungen, Profilen, Einstellungen | Datenbank, D1 | Wegfall der Aufgabe | von Hand durch einen Administrator (Bestätigung durch Eintippen des Namens) | `group_deleted` mit Zahl der Sitzungen |
+| D7 | **Konten** | Datenbank | Austritt: **sperren** am letzten Arbeitstag; endgültig löschen, sobald das Änderungsprotokoll nicht mehr auf das Konto verweist (frühestens 12 Monate nach dem letzten Ereignis) | von Hand durch einen Administrator; die Anwendung lässt das Löschen vorher nicht zu | `account_updated` (gesperrt), `account_deleted` |
 | D8 | Einmalpasswörter | nur als Hash im Konto | 7 Tage bzw. beim ersten Passwortwechsel | automatisch ungültig, mit dem neuen Passwort überschrieben | `password_changed` |
-| D9 | Anmeldungen (Gerät, IP, Zeiten) | `data/auth/signins.json` | Ablauf (Browser geschlossen bzw. 12 h ohne Nutzung; „Angemeldet bleiben“ höchstens 30 Tage), Abmelden, Beenden, Sperren, Passwortwechsel | automatisch, stündliche Bereinigung | `logout`, `signin_revoked` |
-| D10 | **Änderungsprotokoll** | `data/audit/JJJJ-MM.jsonl` | 12 Monate nach Ende des Monats (`AUDIT_RETENTION_DAYS` = 365) | automatisch, ganze Monatsdateien | `audit_purged` (Akteur „system“) |
+| D9 | Anmeldungen (Gerät, IP, Zeiten) | Datenbank | Ablauf (Browser geschlossen bzw. 12 h ohne Nutzung; „Angemeldet bleiben“ höchstens 30 Tage), Abmelden, Beenden, Sperren, Passwortwechsel | automatisch, stündliche Bereinigung | `logout`, `signin_revoked` |
+| D10 | **Änderungsprotokoll** | Datenbank | 12 Monate nach dem Eintrag (`AUDIT_RETENTION_DAYS` = 365) | automatisch, stündlich je Eintrag | `audit_purged` mit Zahl der Einträge (Akteur „system“) |
 | D11 | Sitzungssperre (Gerät, Name) | nur im Arbeitsspeicher | 60 s ohne Herzschlag, Neustart | automatisch | – |
 | D12 | Container-Logs (Sitzungs-IDs, Dateinamen, Fehlermeldungen) | Docker bzw. zentrales Log-System | nach Größe: je Container höchstens `LOG_MAX_FILE` × `LOG_MAX_SIZE` (3 × 10 MB), älteres wird überschrieben; im zentralen Log-System `[30 Tage]` | automatisch (IT-Sicherheitskonzept S3) | Konfiguration |
 | D13 | Backups von `./data` | `[Backup-System]` | Rotation `[14 Tage]` | automatisch durch das Backup-System | Backup-Protokoll |
+| D13a | Tägliche Kopien der Datenbank | `data/backups/protokoll-JJJJ-MM-TT.db` | die letzten `DB_BACKUP_KEEP` (7) Tage | automatisch durch die Anwendung | Log des Backends |
+| D13b | Kopien von Hand und vor Schema-Updates | `data/backups/protokoll-manuell-….db`, `protokoll-vor-schema-….db` | `[nach erfolgreichem Update / spätestens 14 Tage]` | von Hand durch den Betreiber | – |
+| D17 | JSON-Dateien aus der Zeit vor der Datenbank | `data/auth/`, `data/groups/`, `data/jobs/`, `data/audit/`, JSON-Dateien in `data/sessions/<id>/` | nach der geprüften Übernahme (Anforderung 43) und Freigabe durch den Betreiber; Sitzungsordner verschwinden ohnehin mit der Sitzung | von Hand: `python -m migrate_json --remove-json --yes` | Ausgabe des Befehls |
 | D14 | Anfragen an den LLM-Endpunkt (Texte) | LLM-Server | dürfen dort nicht gespeichert werden; nur flüchtig im Arbeitsspeicher | Konfiguration des LLM-Servers (Request-Logging aus), vertraglich bei Dienstleistern | Bestätigung des Betreibers des Endpunkts |
 | D15 | Browserdaten am Arbeitsplatz | lokaler Speicher des Browsers | Darstellungsvorlieben und gewählte Gruppe, eine zufällige Browser-ID; keine Inhalte. API-Antworten (Ton, Transkripte) werden nicht zwischengespeichert (`no-store`). | entfällt (keine personenbezogenen Inhalte) | – |
 | D16 | Heruntergeladene Exporte beim Nutzer | Dienst-PC, Netzlaufwerk | nach Übernahme in das führende System | von Hand durch den Nutzer; Dienstanweisung | – |
@@ -52,6 +59,8 @@ Zugehörige Unterlagen: [Berechtigungskonzept](berechtigungskonzept.md),
 - **D13:** Backups sollen gelöschte Sitzungen nicht wesentlich länger halten als die Anwendung selbst. Bei
   Standardfrist 7 Tage und Rotation 14 Tage liegt eine Sitzung höchstens etwa 3 Wochen nach der letzten Änderung
   noch in einem Backup.
+- **D13a (7 Tage):** Eine gelöschte Sitzung steht bis zu 7 Tage lang noch in den täglichen Kopien der Datenbank
+  (Transkript, Arbeitsstand, Zusammenfassungen; der Ton nicht). Das liegt innerhalb der Rotation von D13.
 
 ## 3. Verantwortlichkeiten
 

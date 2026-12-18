@@ -387,6 +387,45 @@ löschen, wenn wirklich alle Daten weg sollen.
 
 ---
 
+## Daten und Datensicherung
+
+Alle strukturierten Daten liegen in der Datenbank `./data/protokoll.db` (SQLite, siehe
+[ADR-0013](docs/adr/0013-strukturierte-daten-in-sqlite.md)): Konten, Gruppen, Anmeldungen, Sitzungen mit Transkript,
+Arbeitsstand und Zusammenfassungen, Einstellungen, Sprecherprofile, Jobs und das Änderungsprotokoll. Aufnahmen und
+Einladungen bleiben Dateien unter `./data/sessions/<id>/`.
+
+- **Tägliche Kopie:** Das Backend legt einmal am Tag eine in sich stimmige Kopie der Datenbank unter
+  `./data/backups/protokoll-JJJJ-MM-TT.db` an und behält die letzten `DB_BACKUP_KEEP` (7). Eine Kopie auf Knopfdruck:
+  `docker compose exec backend python -m backup` (`protokoll-manuell-….db`, wird nicht automatisch gelöscht).
+  Vor jeder Änderung des Datenbankschemas beim Start entsteht `protokoll-vor-schema-….db`.
+- **Auf einen anderen Rechner kopieren:** Die Kopien liegen auf demselben Datenträger wie die Daten. `./data/backups/`
+  und für die Aufnahmen `./data/sessions/` gehören zusätzlich in die normale Datensicherung.
+- **Zurückspielen:** Anwendung stoppen, `./data/protokoll.db` durch die gewünschte Kopie ersetzen (die Dateien
+  `protokoll.db-wal` und `protokoll.db-shm` daneben löschen), starten. Sitzungen, die nach der Kopie angelegt wurden,
+  fehlen dann in der Datenbank; ihre Ordner räumt der Start auf.
+- Datenbank und Kopien sind nur für den Benutzer des Backends lesbar (`0600`, Ordner `0700`). Gelöschte Einträge
+  werden in der Datenbank überschrieben; in den Kopien bleiben sie bis zu deren Löschung (Löschkonzept).
+
+### Update von einer Version vor der Datenbank (Anforderung 43)
+
+Ältere Versionen speicherten alles in JSON-Dateien unter `./data`. Die neue Version startet erst, wenn diese Daten
+übernommen sind (das Log nennt dann den Befehl):
+
+```bash
+docker compose stop backend frontend
+tar czf ~/pa-daten-vor-datenbank.tgz -C . data          # Sicherung
+docker compose run --rm --no-deps backend python -m migrate_json --check   # Probelauf, installiert nichts
+docker compose run --rm --no-deps backend python -m migrate_json           # Übernahme mit Prüfung
+docker compose up -d
+```
+
+Die Übernahme liest jede JSON-Datei, bricht bei Unstimmigkeiten (z. B. ein Job einer gelöschten Sitzung) ab, ohne
+etwas zu schreiben, und vergleicht danach jeden Datensatz in der Datenbank Feld für Feld mit dem Original. Die
+JSON-Dateien bleiben liegen; zurück geht es mit der alten Version. Sind die Daten in der neuen Version geprüft:
+`python -m migrate_json --remove-json` zeigt, was gelöscht würde, `--remove-json --yes` löscht.
+
+---
+
 ## Anmeldung
 
 Jede Person meldet sich mit einem eigenen Konto an; Benutzername ist der **Windows-Anmeldename**
@@ -421,7 +460,7 @@ gesetzt. `setup.sh` und `setup.ps1` bieten den Schritt beim ersten Start an.
 - Läuft die Anmeldung ab, erscheint ein Anmeldefenster über der Seite; die Arbeit (auch eine laufende Aufnahme)
   geht nicht verloren.
 - Wichtige Ereignisse (Anmeldungen, Fehlversuche, Konten, angelegte und gelöschte Sitzungen, Sprecherprofile,
-  Protokolltypen) stehen im Änderungsprotokoll unter `./data/audit/` (12 Monate). Vor dem Einsatz den Personalrat
+  Protokolltypen) stehen im Änderungsprotokoll in der Datenbank (12 Monate). Vor dem Einsatz den Personalrat
   beteiligen.
 
 **Anmelden geht nur über https.** Den Reverse-Proxy (siehe unten) in `.env` als vertrauenswürdig eintragen, damit
@@ -741,8 +780,8 @@ bleibt auf dem Server und wird nie an den Browser geschickt.
 
 ### API-Endpunkte
 
-Sitzungen, Jobs und Einstellungen liegen unter `DATA_DIR` (`./data`, siehe `docs/adr/0002`, `0005` und `0010`);
-Einstellungen und Sprecherprofile einer Gruppe unter `./data/groups/<id>/`. Mitglieder (und Administratoren)
+Sitzungen, Jobs und Einstellungen liegen in der Datenbank `DATA_DIR/protokoll.db`, Aufnahmen und Einladungen unter
+`DATA_DIR/sessions/<id>/` (siehe `docs/adr/0002`, `0005`, `0010` und `0013`). Mitglieder (und Administratoren)
 erreichen `/api/groups/{g}/…`; alle anderen Gruppen antworten mit 404.
 
 | Endpunkt                                   | Methode    | Beschreibung                                             |
@@ -794,7 +833,9 @@ erreichen `/api/groups/{g}/…`; alle anderen Gruppen antworten mit 404.
 
 | Variable                 | Beschreibung                                     | Standard |
 | ------------------------ | ------------------------------------------------ | -------- |
-| `DATA_DIR`               | Sitzungen, Jobs, Einstellungen                   | `data`   |
+| `DATA_DIR`               | Datenbank, Aufnahmen, Einladungen, Kopien der Datenbank | `data`   |
+| `DB_BACKUP_KEEP`         | So viele tägliche Kopien der Datenbank behalten  | `7`      |
+| `DB_BACKUP_DIR`          | Ordner der Datenbank-Kopien                      | `DATA_DIR/backups` |
 | `SESSION_RETENTION_DAYS` | Sitzungen so lange nach der letzten Änderung löschen (Standard für Gruppen) | `7` |
 | `SESSION_RETENTION_DAYS_MAX` | Längste Aufbewahrung, die eine Gruppe bekommen kann | = Standard |
 | `LLM_CONCURRENCY`        | Parallele LLM-Jobs                               | `2`      |
@@ -832,7 +873,7 @@ erreichen `/api/groups/{g}/…`; alle anderen Gruppen antworten mit 404.
 - PyAnnote 3 (Sprechertrennung und Stimm-Embeddings)
 - Externes OpenAI-kompatibles Sprachmodell (Tagesordnung lesen, Zusammenfassungen)
 - ffmpeg (Audio-Export), python-docx (Word-Export)
-- Speicherung: JSON-Dateien unter `DATA_DIR` (keine Datenbank)
+- Speicherung: SQLite (`DATA_DIR/protokoll.db`) über SQLAlchemy Core, Schema-Versionen mit Alembic; Aufnahmen als Dateien
 
 </details>
 

@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from conftest import TEST_PASSWORD, add_account, new_client, sign_in
+from conftest import TEST_PASSWORD, add_account, clear_audit, new_client, sign_in
 from conftest import gurl
 
 
@@ -337,8 +337,7 @@ def test_accounts_are_deleted_only_when_locked_and_out_of_the_log(client):
     assert client.delete("/api/admin/accounts/hmeier").status_code == 409  # not locked
     client.patch("/api/admin/accounts/hmeier", json={"disabled": True})
     assert client.delete("/api/admin/accounts/hmeier").status_code == 409  # still in the audit log
-    for path in main.app.state.audit.dir.glob("*.jsonl"):
-        path.unlink()
+    clear_audit()
     assert client.delete("/api/admin/accounts/hmeier").status_code == 200
     assert main.app.state.accounts.get("hmeier") is None
     deleted = main.app.state.audit.entries(event="account_deleted")
@@ -357,15 +356,15 @@ def test_audit_log(client, audio_bytes):
     assert client.get("/api/admin/audit", params={"event": "login"}).json()["entries"][0]["actor"] == "tester"
 
 
-def test_audit_months_older_than_a_year_are_deleted(tmp_path):
+def test_audit_entries_older_than_a_year_are_deleted(tmp_path):
     from audit import AuditLog
 
     log = AuditLog(tmp_path)
-    (log.dir / "2025-10.jsonl").write_text('{"ts": 1, "event": "login"}\n')
-    (log.dir / "2026-11.jsonl").write_text('{"ts": 2, "event": "login"}\n')
     now = time.mktime((2026, 12, 8, 12, 0, 0, 0, 0, -1))
-    assert log.purge(365, now=now) == ["2025-10.jsonl"]
-    assert [p.name for p in log.dir.glob("*.jsonl")] == ["2026-11.jsonl"]
+    log.add({"ts": now - 366 * 86400, "event": "login", "actor": "alt"})
+    log.add({"ts": now - 364 * 86400, "event": "login", "actor": "neu"})
+    assert log.purge(365, now=now) == 1
+    assert [e["actor"] for e in log.entries()] == ["neu"]
 
 
 def test_purging_the_audit_log_is_itself_recorded(data_dir, monkeypatch):
@@ -376,11 +375,11 @@ def test_purging_the_audit_log_is_itself_recorded(data_dir, monkeypatch):
     from auth import SignInStore
 
     log = AuditLog(data_dir)
-    (log.dir / "2020-01.jsonl").write_text('{"ts": 1, "event": "login"}\n')
+    log.add({"ts": 1, "event": "login"})
     state = SimpleNamespace(audit=log, signins=SignInStore(data_dir))
     auth_api.signin_purge_loop_step(state)
     purged = log.entries(event="audit_purged")
-    assert len(purged) == 1 and purged[0]["files"] == ["2020-01.jsonl"] and purged[0]["actor"] == "system"
+    assert len(purged) == 1 and purged[0]["entries"] == 1 and purged[0]["actor"] == "system"
     auth_api.signin_purge_loop_step(state)  # nothing left to delete: no new entry
     assert len(log.entries(event="audit_purged")) == 1
 

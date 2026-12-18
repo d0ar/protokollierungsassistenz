@@ -43,5 +43,7 @@ describe('Änderungsprotokoll texts', () => {
     );
     expect(describeDetails(entry('account_deleted', { account: 'hmeier' }), names)).toBe('hmeier');
     expect(describeDetails(entry('audit_purged', { files: ['2025-11.jsonl'] }), names)).toBe('2025-11');
+    expect(describeDetails(entry('audit_purged', { entries: 12 }), names)).toBe('12 Einträge');
+    expect(describeDetails(entry('audit_purged', { entries: 1 }), names)).toBe('1 Eintrag');
   });
 });

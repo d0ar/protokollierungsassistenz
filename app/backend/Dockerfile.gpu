@@ -84,6 +84,7 @@ ENV HF_HUB_OFFLINE=1 \
 # Application code and prompts last, so edits do not invalidate the dependency and
 # model layers.
 COPY *.py *.txt ./
+COPY migrations ./migrations
 
 EXPOSE 8010
 

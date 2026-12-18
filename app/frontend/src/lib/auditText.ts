@@ -154,7 +154,9 @@ export function describeDetails(e: AuditEntry, names: Names): string {
       parts.push(who ?? '');
       break;
     case 'audit_purged':
-      parts.push(Array.isArray(e.files) ? (e.files as string[]).map((f) => f.replace('.jsonl', '')).join(', ') : '');
+      // until requirement 43 whole month files were deleted, since then single entries
+      if (typeof e.entries === 'number') parts.push(`${e.entries} ${e.entries === 1 ? 'Eintrag' : 'Einträge'}`);
+      else parts.push(Array.isArray(e.files) ? (e.files as string[]).map((f) => f.replace('.jsonl', '')).join(', ') : '');
       break;
     case 'sessions_migrated':
       parts.push(`${String(e.sessions)} Sitzung(en) nach „${group ?? 'Allgemein'}“`);

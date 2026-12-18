@@ -35,7 +35,9 @@ def test_session_lifecycle(client, audio_bytes, data_dir):
     assert transcript["sentences"] == FAKE_SENTENCES
 
     # embeddings are stored but not exposed by any endpoint
-    assert (data_dir / "sessions" / sid / "speaker_embeddings.json").exists()
+    import main
+
+    assert set(main.app.state.sessions.read_speaker_embeddings(sid)) == {"SPEAKER_00", "SPEAKER_01"}
 
     listed = client.get("/api/sessions").json()
     assert [s["id"] for s in listed["sessions"]] == [sid]
@@ -47,7 +49,10 @@ def test_session_lifecycle(client, audio_bytes, data_dir):
     assert client.delete(f"/api/sessions/{sid}").status_code == 200
     assert client.get(f"/api/sessions/{sid}").status_code == 404
     assert not (data_dir / "sessions" / sid).exists()
-    assert list((data_dir / "jobs").glob("*.json")) == []
+    # state, documents and jobs went with the session (foreign keys, requirement 43)
+    with main.app.state.db.read() as conn:
+        for table in ("sessions", "session_documents", "session_states", "summaries", "jobs"):
+            assert conn.exec_driver_sql(f"SELECT COUNT(*) FROM {table}").scalar() == 0, table
 
 
 def test_audio_supports_range_requests(client, audio_bytes):

@@ -759,3 +759,46 @@ Knöpfe in eine zweite Zeile zu schieben. Bundle +13 kB (gzip +3 kB). Browsertes
 | npm audit | Produktionsabhängigkeiten 0 Meldungen (die 21 Meldungen betreffen wie zuvor nur Entwicklungswerkzeuge) |
 | Browser (Testhost, Chromium, `scripts/e2e/icons_screens.py`) | 17 Ansichten vorher (main) und nachher (Vorschau-Container) an Wegwerf-Kopien in „Smoke-Test“: Passwortregeln, Start (Upload/Live), Benutzermenü, Aufnahme, Zuordnung, Suche, Papierkorb, Bearbeitungsmodus, Sprecher, Einstellungen, „nur Ansicht“, Protokollseite, Export, Verwaltung (3 Reiter) |
 | Browsertests nach dem Einspielen (Testhost) | feature_35, features_30, features_32, features_17_21, features_23_24, features_25_29, feature_41 bestanden. Nebenbei behoben: features_30 wartete per `wait_for_function` (scheitert an der CSP seit Anforderung 35, jetzt abgefragt), features_23_24/browser_flow klicken den ersten der zwei Word-Links (seit Anforderung 37) |
+
+## Erweiterung (2026-12-18): Anforderung 43
+
+### 43. Daten in einer Datenbank
+Die JSON-Dateien unter `./data` sind zu flach und zu unsicher: keine Transaktionen über mehrere Dateien, keine
+Fremdschlüssel, keine stimmige Sicherung im laufenden Betrieb, keine Abfragen. Die strukturierten Daten kommen in eine
+Datenbank (ADR-0013); die Daten der Testumgebung werden geprüft übernommen.
+- **Ziele:** Integrität (Transaktionen, Fremdschlüssel), konsistente Sicherung, Abfragen. Verschlüsselung gehört
+  nicht dazu (Datenträger, ggf. eigene Anforderung).
+- **Datenbank:** SQLite in `data/protokoll.db` im Backend-Prozess (eine Instanz, ein Prozess), WAL, Fremdschlüssel;
+  SQLAlchemy Core synchron, Schema-Versionen mit Alembic, Update beim Start mit Kopie vorher. PostgreSQL erst bei
+  den in ADR-0013 genannten Kriterien.
+- **Inhalt:** Tabellen für Konten, Anmeldungen, Gruppen, Mitgliedschaften, Sitzungen, Zusammenfassungen je TOP
+  mit Vorversion, Jobs, Gruppeneinstellungen, Sprecherprofile und das Änderungsprotokoll (nur Einfügen,
+  Aufbewahrung per Löschabfrage); Arbeitsstand, Transkript und Embeddings als JSON-Spalte. Ton, PDFs und das
+  Corporate Design bleiben Dateien. API und Frontend unverändert. Die Sitzungssperre bleibt im Arbeitsspeicher.
+- **Betrieb:** Start verweigert, solange JSON-Daten nicht übernommen sind; tägliche Kopie nach `data/backups/`
+  (7 behalten), `python -m backup`; Löschen erst Datenbank, dann Dateien, verwaiste Ordner räumt der Start auf;
+  Datenbank und Kopien `0600`, Ordner `0700`.
+- **Übernahme:** `python -m migrate_json` als ausdrücklicher, idempotenter Befehl; Unstimmigkeiten brechen ohne
+  Schreiben ab und werden einzeln mit Vorschlag vorgelegt; Prüfung Feld für Feld gegen die Originale; JSON-Dateien
+  bleiben bis zur Freigabe (`--remove-json --yes`). Kein doppeltes Schreiben, kein Rück-Export.
+- **Testumgebung:** Sicherung von `./data`, Generalprobe auf einer Kopie in einem Vorschau-Container mit allen
+  Browsertests, Einspielen in einer kurzen Wartungspause nach Rückfrage, danach dieselben Browsertests.
+
+### Stand der Umsetzung 43 (2026-12-18)
+
+Backend: `db.py` (Engine, Tabellen, Transaktionen `read()`/`write()` mit `BEGIN IMMEDIATE`, Startsperre bei nicht
+übernommenen JSON-Daten, Schema-Update mit Kopie), `migrations/` (Alembic, `0001_anfangsschema`), `backup.py`
+(Online-Kopie, tägliche Rotation, `python -m backup`), `migrate_json.py` (Prüfen, Übernehmen, Feld-für-Feld-Abgleich,
+`--check`, `--remove-json --yes`); alle Stores (`auth`, `groups`, `sessions`, `summaries`, `jobs`, `settings_store`,
+`speakers`, `audit`) auf der Datenbank. Der Abschluss einer Zusammenfassung und ihres Jobs ist eine Transaktion
+(`JobContext.on_success`). Nebenbei behoben: `_session_view` las die Sitzung vor dem Jobstatus und konnte „fertig“
+mit veralteten Zahlen melden. Frontend: `auditText.ts` zeigt beim Aufräumen des Änderungsprotokolls die Anzahl.
+
+| Nachweis | |
+|---|---|
+| pytest | 162 bestanden, 1 übersprungen (lokal ohne die 2 ffmpeg-Tests), davon 15 neu in `test_database.py` (Übernahme mit Abgleich, Unstimmigkeit ohne Schreiben, Abgleichfehler verwirft die Datenbank, Probelauf, Startsperre Backend und Befehl, `--remove-json` nur mit Marker und `--yes`, Neuinstallation, tägliche Kopie stimmig/rotiert/`0600`, manuelle Kopie, Kopie vor Schema-Update, abgebrochenes Löschen beim Start aufgeräumt, viele Waisen bleiben stehen, Gruppe mit Sitzungen nicht löschbar) und 1 in `test_jobs.py` (letzter Schreibvorgang und Abschluss in einer Transaktion) |
+| Vitest | `auditText.test.ts` 3/3 (Anzahl „N Einträge“/„1 Eintrag“, alte Dateiliste) |
+| Übernahme (Kopie der Testhost-Daten) | 15 Konten, 7 Anmeldungen, 9 Gruppen, 26 Sitzungen (26 Arbeitsstände, 64 Dokumente, 97 TOP-Zusammenfassungen), 6 Gruppeneinstellungen, 24 Sprecherprofile, 225 Jobs, 1134 Protokolleinträge aus 375 JSON-Dateien; genau 1 Fund (fehlgeschlagener Job einer gelöschten Sitzung aus der 401-Störung vom 2026-12-17), ohne ihn Abgleich fehlerfrei, zweiter Lauf ändert nichts |
+| Generalprobe (Testhost, Vorschau-Container auf einer Kopie) | `--check` zeigt denselben Fund; Backend verweigert den Start vor der Übernahme mit Hinweis; Übernahme mit Abgleich, `protokoll.db` `0600`, tägliche Kopie angelegt. Browsertests bestanden: feature_35, features_17_21, features_23_24, features_25_29, features_30, features_32, feature_31 Block 1, feature_41 (mit echter Neugenerierung). Auf einer leeren Neuinstallation: Dateien `0600`, Kopienordner `0700`, feature_31 Block 1 und 4 bestanden |
+| Vergleich mit der alten Version | feature_31 Block 2–4, feature_41 an der Originalsitzung und browser_flow scheitern auf einer JSON-Kopie mit der alten Version identisch (Annahmen der Skripte über Daten der Umgebung von Anforderung 31 bzw. ein veralteter Text in browser_flow), also keine Folge der Datenbank |
+| Einspielen auf dem Testhost (2026-12-18) | Dienste gestoppt, `./data` und Code gesichert, verwaister Job verworfen, `--check` ohne Fund, Übernahme mit Abgleich (224 Jobs, sonst wie oben), Backend gesund, tägliche Kopie angelegt. Browsertests danach bestanden: feature_35, features_17_21, features_23_24, features_25_29, features_30, features_32, feature_31 Block 1, feature_41; keine Fehler im Backend-Log |

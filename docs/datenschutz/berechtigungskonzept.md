@@ -28,12 +28,12 @@ geregelt werden.
 
 | Daten | Ablage | Schutzbedarf (Vorschlag) | Begründung |
 |---|---|---|---|
-| Ton der Sitzung, Transkript, Tagesordnung, Zuordnungen, Protokollentwurf, Exporte | `data/sessions/<id>/` | hoch | enthält auch nichtöffentliche Sitzungsteile (Personal-, Grundstücks-, Vergabeangelegenheiten) |
-| Stimm-Fingerabdrücke in Sitzungen und **Sprecherprofilen** | `data/sessions/<id>/`, `data/groups/<id>/` | sehr hoch | biometrische Daten zur Identifizierung, Art. 9 DSGVO (ADR-0004) |
-| Konten (Benutzername, Anzeigename, Rolle, Passwort-Hash) | `data/auth/` | normal bis hoch | Zugangsdaten; Passwörter nur als Argon2id-Hash |
-| Anmeldungen (Gerät, IP, letzte Nutzung) | `data/auth/` | normal | personenbezogene Nutzungsdaten |
-| Änderungsprotokoll | `data/audit/` | hoch | Beschäftigtendaten, eignet sich zur Verhaltenskontrolle (Personalrat) |
-| Gruppeneinstellungen (Protokolltypen, Hervorhebungsbegriffe) | `data/groups/<id>/` | normal | keine personenbezogenen Daten vorgesehen |
+| Ton der Sitzung, Transkript, Tagesordnung, Zuordnungen, Protokollentwurf, Exporte | Ton in `data/sessions/<id>/`, alles andere in der Datenbank `data/protokoll.db` | hoch | enthält auch nichtöffentliche Sitzungsteile (Personal-, Grundstücks-, Vergabeangelegenheiten) |
+| Stimm-Fingerabdrücke in Sitzungen und **Sprecherprofilen** | Datenbank | sehr hoch | biometrische Daten zur Identifizierung, Art. 9 DSGVO (ADR-0004) |
+| Konten (Benutzername, Anzeigename, Rolle, Passwort-Hash) | Datenbank | normal bis hoch | Zugangsdaten; Passwörter nur als Argon2id-Hash |
+| Anmeldungen (Gerät, IP, letzte Nutzung) | Datenbank | normal | personenbezogene Nutzungsdaten |
+| Änderungsprotokoll | Datenbank | hoch | Beschäftigtendaten, eignet sich zur Verhaltenskontrolle (Personalrat) |
+| Gruppeneinstellungen (Protokolltypen, Hervorhebungsbegriffe) | Datenbank | normal | keine personenbezogenen Daten vorgesehen |
 | Geheimnisse (`HF_TOKEN`, `LLM_API_KEY`) | Secrets-Datei / `.env` des Servers | hoch | Zugang zu externen Diensten |
 
 Die endgültige Schutzbedarfsfeststellung trifft der Betreiber (z. B. nach BSI-Standard 200-2).
@@ -265,8 +265,8 @@ Löschungen gar nicht. Offen und organisatorisch aufzufangen:
    Protokolltypen ändern. Eine Rolle „nur lesen“ gibt es nicht.
 2. **Kein Vier-Augen-Prinzip in der Verwaltung:** Ein Administrator kann allein weitere Administratoren ernennen und
    sich selbst in Gruppen eintragen. Beides steht im Änderungsprotokoll und wird bei der Rezertifizierung geprüft.
-3. **Das Änderungsprotokoll ist nur gegen die Anwendung geschützt,** nicht gegen den Serverbetrieb (Dateien unter
-   `data/audit/`). Wer beides prüfen muss, leitet es zusätzlich an ein zentrales Log-System weiter.
+3. **Das Änderungsprotokoll ist nur gegen die Anwendung geschützt,** nicht gegen den Serverbetrieb (Tabelle in
+   `data/protokoll.db`). Wer beides prüfen muss, leitet es zusätzlich an ein zentrales Log-System weiter.
 4. **Die Verwaltung zeigt Administratoren Titel fremder Sitzungen** in der Warnung vor einer kürzeren
    Aufbewahrungsfrist (höchstens 20). Das ist für die Aufgabe nötig und wird nicht eigens protokolliert; die
    Friständerung selbst schon.

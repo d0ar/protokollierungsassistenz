@@ -3,7 +3,7 @@ import pytest
 
 from speakers import MAX_SAMPLES, ProfileNotFound, ProfileStore
 from test_api import create_session, wait_transcribed
-from conftest import gurl
+from conftest import a_group, gurl
 
 
 def vec(*xs):
@@ -13,7 +13,7 @@ def vec(*xs):
 def test_profiles_only_created_explicitly_and_matched(tmp_path, monkeypatch):
     monkeypatch.setenv("SPEAKER_AUTO_THRESHOLD", "0.9")
     monkeypatch.setenv("SPEAKER_SUGGEST_THRESHOLD", "0.6")
-    store = ProfileStore(tmp_path)
+    store = ProfileStore(tmp_path, a_group(tmp_path))
     assert store.match({"S0": vec(1, 0)}) == {"S0": None}
 
     p = store.add_sample(vec(1, 0, 0), "sess1", "SPEAKER_00", name="Frau Müller")
@@ -26,13 +26,13 @@ def test_profiles_only_created_explicitly_and_matched(tmp_path, monkeypatch):
 
 
 def test_own_session_samples_do_not_match_themselves(tmp_path):
-    store = ProfileStore(tmp_path)
+    store = ProfileStore(tmp_path, a_group(tmp_path))
     store.add_sample(vec(1, 0), "sess1", "SPEAKER_00", name="X")
     assert store.match({"SPEAKER_00": vec(1, 0)}, session_id="sess1") == {"SPEAKER_00": None}
 
 
 def test_sample_limit_relink_merge_delete(tmp_path):
-    store = ProfileStore(tmp_path)
+    store = ProfileStore(tmp_path, a_group(tmp_path))
     p = store.add_sample(vec(1, 0), "s0", "A", name="Herr Schulz")
     for i in range(1, MAX_SAMPLES + 3):
         p = store.add_sample(vec(1, 0), f"s{i}", "A", profile_id=p["id"])

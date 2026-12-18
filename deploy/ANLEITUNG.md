@@ -59,8 +59,10 @@ docker compose ps                        # backend wird nach 1–3 min "healthy"
 curl -s http://localhost:3000/health     # {"status":"healthy","models_loaded":true,…}
 ```
 
-`./data` enthält alle Sitzungen, Konten, Gruppen und Sprecherprofile. Bitte auf einem **verschlüsselten
-Datenträger** ablegen und sichern (Backups ebenfalls verschlüsselt).
+`./data` enthält die Datenbank `protokoll.db` (Sitzungen, Konten, Gruppen, Sprecherprofile, Änderungsprotokoll),
+die Aufnahmen und unter `./data/backups/` die täglichen Kopien der Datenbank (die letzten 7). Bitte auf einem
+**verschlüsselten Datenträger** ablegen und `./data` regelmäßig auf einen anderen Rechner sichern (Backups ebenfalls
+verschlüsselt). Kopie der Datenbank auf Knopfdruck: `docker compose exec backend python -m backup`.
 
 ## 5. Erstes Administratorkonto
 
@@ -149,8 +151,24 @@ docker compose pull
 docker compose up -d
 ```
 
-Daten in `./data` bleiben erhalten; nötige Umstellungen macht die Anwendung beim Start selbst. Zurück zur
-vorherigen Version: alte `VERSION` eintragen, `pull`, `up -d`. Vorher `./data` sichern.
+Daten in `./data` bleiben erhalten; Änderungen am Datenbankschema macht die Anwendung beim Start selbst und
+legt vorher eine Kopie der Datenbank in `./data/backups/` an. Zurück zur vorherigen Version: alte `VERSION`
+eintragen, `pull`, `up -d`. Vorher `./data` sichern.
+
+**Einmalig beim Wechsel von einer Version ohne Datenbank** (bis Dezember 2026 lagen die Daten in JSON-Dateien):
+Das Backend startet erst, wenn die Daten übernommen sind (`docker compose logs backend` nennt den Befehl).
+
+```bash
+docker compose stop backend frontend
+tar czf ~/pa-daten-vor-datenbank.tgz data                                   # Sicherung
+docker compose run --rm --no-deps backend python -m migrate_json --check   # Probelauf
+docker compose run --rm --no-deps backend python -m migrate_json           # Übernahme mit Prüfung
+docker compose up -d
+```
+
+Meldet die Übernahme „FUNDE“, wurde nichts geschrieben: die genannten Einträge klären und erneut aufrufen. Die
+JSON-Dateien bleiben liegen, bis `docker compose run --rm --no-deps backend python -m migrate_json --remove-json --yes`
+sie löscht.
 
 ## Häufige Fragen
 
@@ -163,3 +181,4 @@ vorherigen Version: alte `VERSION` eintragen, `pull`, `up -d`. Vorher `./data` s
 | Speicher der Grafikkarte reicht nicht | `WHISPER_BATCH_SIZE=8` (oder 4) in `.env`, dann `docker compose up -d` |
 | Konto gesperrt / Passwort vergessen | Administrator setzt es in der Verwaltung zurück; Notfall: Befehl aus Schritt 5 |
 | Protokolle ansehen | `docker compose logs -f backend` |
+| Backend startet nicht: „JSON-Daten gefunden, aber noch nicht in die Datenbank übernommen“ | Übernahme wie in Schritt 8 beschrieben |
