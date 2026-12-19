@@ -62,9 +62,7 @@ with sync_playwright() as p:
     shot(page, "start-live")
 
     # ----- recording view (own disposable session) -----
-    select = page.get_by_label("Gruppe der neuen Sitzung")
-    if select.count():
-        select.select_option(value=e2e_signin.group_id())
+    e2e_signin.choose_group(page)
     page.get_by_label("Titel").fill("E2E Icons Aufnahme")
     button(page, "Weiter zur Aufnahme").click()
     page.wait_for_url(re.compile(r"\?s="))

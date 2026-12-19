@@ -75,10 +75,21 @@ def group_id(name=None):
 
 
 def choose_group(page):
-    """On the start page: pick the test group for the new session (shown only with several groups)."""
+    """On the start page: pick the test group for the new session.
+
+    The page offers the same groups as /api/groups and shows the choice only with several of
+    them, but draws it only once its session list has loaded. So decide from the API and then
+    wait for the choice: a single check right after sign-in found nothing yet and skipped the
+    group silently, which left the upload button disabled.
+    """
+    groups = api("/api/groups")["groups"]
+    if len(groups) < 2:
+        return
+    gid = group_id()
     select = page.get_by_label("Gruppe der neuen Sitzung")
-    if select.count():
-        select.select_option(value=group_id())
+    expect(select).to_be_visible(timeout=15_000)
+    select.select_option(value=gid)
+    expect(select).to_have_value(gid)
 
 
 def delete_session(sid, step=print):
