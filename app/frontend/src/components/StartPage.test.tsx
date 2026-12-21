@@ -66,6 +66,42 @@ describe('StartPage (requirement 30)', () => {
     expect((screen.getByLabelText('Protokolltyp') as HTMLSelectElement).value).toBe('pt-1');
   });
 
+  const onePerson = () => screen.getByRole('checkbox', { name: /Nur eine Person spricht/ }) as HTMLInputElement;
+  const chooseType = (id: string) => fireEvent.change(screen.getByLabelText('Protokolltyp'), { target: { value: id } });
+
+  it('"one person speaks" follows the protocol type: only the dictation type presets it', async () => {
+    await setup();
+    chooseType('standard');
+    expect(onePerson().checked).toBe(false);
+    chooseType('diktat');
+    expect(onePerson().checked).toBe(true);
+    const pdf = new File(['%PDF'], 'einladung.pdf', { type: 'application/pdf' });
+    fireEvent.change(document.querySelector('input[accept*="pdf"]')!, { target: { files: [pdf] } });
+    expect(onePerson().checked).toBe(true); // dictation chosen by hand, with an invitation too
+  });
+
+  it('a hand-set "one person speaks" stays when the type changes', async () => {
+    await setup();
+    fireEvent.click(onePerson()); // off with the dictation type
+    chooseType('standard');
+    chooseType('diktat');
+    expect(onePerson().checked).toBe(false);
+    fireEvent.click(onePerson()); // on with another type
+    chooseType('pt-1');
+    expect(onePerson().checked).toBe(true);
+  });
+
+  it('upload without invitation as "Standard" keeps the speaker recognition', async () => {
+    await setup();
+    chooseType('standard');
+    const audio = new File(['x'], 'sitzung.mp3', { type: 'audio/mpeg' });
+    fireEvent.change(document.querySelector('input[accept*="audio"]')!, { target: { files: [audio] } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Hochladen und transkribieren/ }));
+    });
+    expect(createSession.mock.calls[0]?.[2]).toMatchObject({ protocolTypeId: 'standard', singleSpeaker: false });
+  });
+
   it('sends the choices with the upload', async () => {
     const onOpen = await setup();
     const audio = new File(['x'], 'diktat.webm', { type: 'audio/webm' });

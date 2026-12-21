@@ -802,3 +802,21 @@ mit veralteten Zahlen melden. Frontend: `auditText.ts` zeigt beim Aufräumen des
 | Generalprobe (Testhost, Vorschau-Container auf einer Kopie) | `--check` zeigt denselben Fund; Backend verweigert den Start vor der Übernahme mit Hinweis; Übernahme mit Abgleich, `protokoll.db` `0600`, tägliche Kopie angelegt. Browsertests bestanden: feature_35, features_17_21, features_23_24, features_25_29, features_30, features_32, feature_31 Block 1, feature_41 (mit echter Neugenerierung). Auf einer leeren Neuinstallation: Dateien `0600`, Kopienordner `0700`, feature_31 Block 1 und 4 bestanden |
 | Vergleich mit der alten Version | feature_31 Block 2–4, feature_41 an der Originalsitzung und browser_flow scheitern auf einer JSON-Kopie mit der alten Version identisch (Annahmen der Skripte über Daten der Umgebung von Anforderung 31 bzw. ein veralteter Text in browser_flow), also keine Folge der Datenbank |
 | Einspielen auf dem Testhost (2026-12-18) | Dienste gestoppt, `./data` und Code gesichert, verwaister Job verworfen, `--check` ohne Fund, Übernahme mit Abgleich (224 Jobs, sonst wie oben), Backend gesund, tägliche Kopie angelegt. Browsertests danach bestanden: feature_35, features_17_21, features_23_24, features_25_29, features_30, features_32, feature_31 Block 1, feature_41; keine Fehler im Backend-Log |
+
+## Erweiterung (2026-12-21): Anforderung 44
+
+### 44. „Nur eine Person spricht“ folgt dem Protokolltyp
+Eine Aufnahme ohne Einladung, hochgeladen als „Standard“, lief ohne Sprechererkennung: Das Häkchen „Nur eine Person
+spricht“ hing an der fehlenden Einladung und blieb beim Wechsel des Protokolltyps stehen.
+- Das Häkchen ist voreingestellt, wenn der Typ „Diktat“ gewählt ist, bei jedem anderen Typ nicht; auch mit
+  Einladung, wenn dort „Diktat“ gewählt wird.
+- Ohne Einladung bleibt „Diktat“ der vorgeschlagene Typ (Anforderung 30); der Ablauf ohne Tagesordnung bleibt.
+- Wer das Häkchen selbst setzt oder entfernt, behält diese Wahl beim Wechsel des Typs.
+
+### Stand der Umsetzung 44 (2026-12-21)
+
+Frontend `StartPage.tsx`: der vorgeschlagene Typ hängt an der Einladung, das Häkchen am gewählten Typ.
+
+| Nachweis | |
+|---|---|
+| Vitest | 137/137, davon 3 neu in `StartPage.test.tsx` (Häkchen folgt dem Typ, auch mit Einladung; Wahl von Hand bleibt beim Typwechsel; Upload ohne Einladung als „Standard“ schickt `single_speaker: false`) |

@@ -65,7 +65,8 @@ Aufnahme wird alle 5 Sekunden auf den Server übertragen; bricht etwas ab (Tab g
 gesperrt), steht die Sitzung als „Aufnahme unterbrochen“ in der Liste und lässt sich fortsetzen oder abschließen.
 Nach dem Stopp wird transkribiert – ohne Einladung als **Diktat**: sofort zusammengefasst (Protokolltyp „Diktat“:
 Vermerk mit Anliegen, Kernaussagen, nächsten Schritten), die Sitzung öffnet auf der Protokollseite. „Nur eine
-Person spricht“ schaltet die Sprechererkennung ab.
+Person spricht“ schaltet die Sprechererkennung ab; das Häkchen ist beim Typ „Diktat“ voreingestellt, bei
+allen anderen Typen nicht (gilt auch beim Hochladen).
 
 Browser geben das Mikrofon **nur über https** (oder auf `localhost`) frei; über `http://<server>:3000` erscheint
 statt des Aufnahmeknopfs ein Hinweis ([https einrichten](installation.md#https-und-reverse-proxy)).

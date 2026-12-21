@@ -133,11 +133,12 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
   useEffect(() => onGroupChange?.(chosenGroup), [chosenGroup, onGroupChange]);
   // protocol types of the chosen group only
   const settings = groupSettings && groupSettings.group_id === chosenGroup ? groupSettings : null;
-  const singleSpeaker = single ?? !invitation;
   const types = settings?.protocol_types ?? [];
   const suggestedType =
-    singleSpeaker && types.some((t) => t.id === DICTATION_TYPE) ? DICTATION_TYPE : (settings?.default_type_id ?? null);
+    !invitation && types.some((t) => t.id === DICTATION_TYPE) ? DICTATION_TYPE : (settings?.default_type_id ?? null);
   const chosenType = typeId && types.some((t) => t.id === typeId) ? typeId : suggestedType;
+  // "one person speaks" follows the type (only a dictation presets it) until it is set by hand
+  const singleSpeaker = single ?? chosenType === DICTATION_TYPE;
   const noGroup = groups !== null && groups.length === 0;
   const options: SessionStartOptions = { title, protocolTypeId: chosenType, singleSpeaker, speakerName, groupId: chosenGroup };
   const multiGroup = (groups?.length ?? 0) > 1;
