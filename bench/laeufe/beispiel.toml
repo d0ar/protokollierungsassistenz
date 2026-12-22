@@ -1,0 +1,28 @@
+# Laufdatei: ein Lauf = ein laufender Server. Varianten sind Einstellungen, die auf diesem
+# Server ohne Neustart gehen. Ohne Angaben gelten die Werte der App. Den Schlüssel des
+# Endpunkts liest die Suite aus der Umgebungsvariable LLM_API_KEY, nie aus dieser Datei.
+
+umgebung       = "5090/strata"                     # frei wählbar: Rechner/Server-Software
+endpunkt       = "http://192.0.2.10:8080/v1"
+modell         = "qwen3.8-flash-next-iq3_s"        # so, wie /v1/models ihn listet
+quantisierung  = "IQ3_S"                           # nur Beschriftung
+beschreibung   = "Vergleichsbasis"
+wiederholungen = 3
+nvidia_smi     = false                             # true: GPU-Angaben des Rechners festhalten, auf dem die Suite läuft
+# aufgaben     = ["tagesordnung", "zuordnung", "zusammenfassung"]
+# prompt_pro_top = "mein-prompt.txt"              # Standard: prompt_llama.txt der App ("Standard")
+
+[[variante]]
+name = "denken-aus"
+extra_body = { chat_template_kwargs = { enable_thinking = false } }
+
+[[variante]]
+name = "denken-aus-16k"
+extra_body = { chat_template_kwargs = { enable_thinking = false } }
+kontext = 16384                                    # Kontext, mit dem die Zuordnung ihre Abschnitte plant
+
+[[variante]]
+name = "denken-an"
+extra_body = { chat_template_kwargs = { enable_thinking = true } }
+max_tokens = 16384
+# temperatur = { zusammenfassung = 0.7 }          # Standard: 0,1 / 0,1 / 0,3 wie in der App

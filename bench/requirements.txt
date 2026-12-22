@@ -1,0 +1,6 @@
+# Modellvergleich (python -m bench), Python >= 3.11. Only what the app's LLM pipeline
+# modules need, not the ML stack of the backend.
+openai>=1.0.0
+pdfplumber>=0.10.0
+# tests
+pytest

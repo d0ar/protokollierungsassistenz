@@ -63,6 +63,7 @@ Messungen: [Sprachmodell](docs/sprachmodell.md).
 | [Installation](docs/installation.md) | Systemanforderungen, die Wege A–C, https und Reverse-Proxy, Release in eine Registry, Fehlerbehebung |
 | [Betrieb](docs/betrieb.md) | Daten und Datensicherung, Update, Konten und Notfallzugang, Sicherheit, Corporate Design, Grafikkarte, alle Einstellungen |
 | [Sprachmodell](docs/sprachmodell.md) | Empfehlung, Anforderungen an andere Modelle, Denkmodus, LLM-Einstellungen |
+| [Modellvergleich](docs/modellvergleich.md) | Testsuite `bench/`: Sprachmodelle gleichartig messen (Geschwindigkeit, TOP-Erkennung, Zuordnung, Zahlen, Umfang, Halluzinationen) |
 | [Entwicklung](docs/entwicklung.md) | Projektstruktur, Tests, Entwicklungsumgebung, API-Endpunkte, Technik |
 | [deploy/ANLEITUNG.md](deploy/ANLEITUNG.md) | Schritt für Schritt für Weg A (liegt dem Startpaket bei) |
 | [Datenschutz](docs/datenschutz/) | Entwürfe: Berechtigungskonzept, DSFA, IT-Sicherheitskonzept, Löschkonzept |

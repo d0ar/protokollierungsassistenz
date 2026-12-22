@@ -1,0 +1,48 @@
+# Pflichtfakten je TOP: was in der Zusammenfassung stehen muss.
+# "muss": jeder Eintrag muss passen; Alternativen mit "|" trennen. Zahlen werden normalisiert
+# ("1,2 Millionen" = "1.200.000"), andere Wörter als Teilwort ohne Groß-/Kleinschreibung gesucht.
+
+[[fakt]]
+top = "1"
+beschreibung = "Beschlussfähig mit 7 von 9 Mitgliedern"
+muss = ["beschlussfähig", "7 | sieben"]
+
+[[fakt]]
+top = "2"
+beschreibung = "Kosten 1,2 Mio. Euro"
+muss = ["1,2 Millionen"]
+
+[[fakt]]
+top = "2"
+beschreibung = "Ursprünglich 950.000 Euro geplant"
+muss = ["950.000"]
+
+[[fakt]]
+top = "2"
+beschreibung = "Förderung 40 Prozent"
+muss = ["40"]
+
+[[fakt]]
+top = "2"
+beschreibung = "Empfehlung mit 6 Ja-Stimmen bei 1 Enthaltung angenommen"
+muss = ["6", "Enthaltung"]
+
+[[fakt]]
+top = "3"
+beschreibung = "23 Stellungnahmen"
+muss = ["23", "Stellungnahme"]
+
+[[fakt]]
+top = "3"
+beschreibung = "Kreisverkehr als Prüfauftrag"
+muss = ["Kreisverkehr"]
+
+[[fakt]]
+top = "3"
+beschreibung = "Öffentliche Auslegung einstimmig beschlossen"
+muss = ["einstimmig | 7 | sieben", "Auslegung"]
+
+[[fakt]]
+top = "4"
+beschreibung = "Nächste Sitzung am 12. März"
+muss = ["12. März | 12.03."]

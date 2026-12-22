@@ -21,6 +21,7 @@ protokollierungsassistenz/
 │   └── backend/           # FastAPI-Backend (Sitzungen, Jobs, Transkription, Zusammenfassungen, Exporte)
 │       ├── constraints.txt   # exakte, auf der RTX 5090 geprüfte Versionen der Abhängigkeiten
 │       └── tests/            # pytest, ohne ML-Stack
+├── bench/                 # Modellvergleich: misst Sprachmodelle auf der Pipeline der App (docs/modellvergleich.md)
 ├── scripts/
 │   ├── release.sh         # veröffentlicht die Images in einer Registry und baut das Startpaket
 │   ├── smoke-test-gpu.sh  # prüft, ob die Transkription wirklich auf der GPU läuft
@@ -28,7 +29,7 @@ protokollierungsassistenz/
 ├── branding/              # Corporate Designs (theme.json, Logo, Schriften, optionale Word-Vorlage)
 ├── deploy/                # Vorlagen für das Startpaket (Compose-Datei, .env-Vorlage, Anleitung)
 ├── docs/                  # Doku (Installation, Betrieb, Sprachmodell, Funktionen), ADRs, Anforderungen
-├── .github/workflows/     # Tests (Backend, Frontend)
+├── .github/workflows/     # Tests (Backend, Modellvergleich, Frontend)
 └── docker-compose.yml     # lokal bauen und starten (+ docker-compose.gpu.yml)
 ```
 
@@ -48,6 +49,11 @@ scripts/smoke-test-gpu.sh pfad/zur/aufnahme.mp3
 docker compose exec backend python -m auth admin e2eadmin    # neues Einmalpasswort -> ADMIN_OTP
 # Anmeldung und Testgruppe für alle älteren Skripte: scripts/e2e/e2e_signin.py
 # danach e2eadmin wieder zurücksetzen, damit das Passwort aus dem Skript nicht aktiv bleibt
+```
+
+```bash
+# Modellvergleich (Python >= 3.11, ohne Server: ausgedachter Testfall, nachgemachtes LLM)
+pip install -r bench/requirements.txt && python -m pytest -q bench/tests
 ```
 
 ## Abhängigkeiten aktualisieren

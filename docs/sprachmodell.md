@@ -47,7 +47,7 @@ qwen3.8-flash-next. Wer ein anderes Modell wählt, achtet auf:
   Backend aus `/v1/models` (Strata, vLLM); sonst `LLM_CONTEXT_TOKENS` setzen.
 - **Grafikspeicher**: Teilt sich das Modell die Grafikkarte mit der Transkription, braucht diese bis zu 7,8 GB
   (bei `WHISPER_BATCH_SIZE=8`), siehe [Betrieb](betrieb.md#grafikkarte).
-- **Prüfen**: eine echte Sitzung hochladen und Tagesordnung, automatische Zuordnung und Zusammenfassungen mit dem
+- **Prüfen**: mit dem [Modellvergleich](modellvergleich.md) (`python -m bench`) gegen eine eingefrorene Sitzung messen, oder eine echte Sitzung hochladen und Tagesordnung, automatische Zuordnung und Zusammenfassungen mit dem
   bisherigen Modell vergleichen.
 
 `qwen3:8b` in `.env.example` ist nur ein Beispiel für Ollama auf kleinen Grafikkarten. Mit langen Sitzungen ist es

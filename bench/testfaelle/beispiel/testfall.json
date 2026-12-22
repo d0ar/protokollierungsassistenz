@@ -1,0 +1,340 @@
+{
+ "name": "beispiel",
+ "quelle": {
+  "hinweis": "ausgedachte Sitzung mit Musternamen, darf ins Repository"
+ },
+ "gremium": "Bauausschuss",
+ "datum": "19.02.2027",
+ "tagesordnung": [
+  {
+   "id": "t1",
+   "number": "1",
+   "title": "Feststellung der Beschlussfähigkeit und der Tagesordnung"
+  },
+  {
+   "id": "t2",
+   "number": "2",
+   "title": "Sanierung der Grundschule am Lindenweg"
+  },
+  {
+   "id": "t3",
+   "number": "3",
+   "title": "Bebauungsplan Nr. 14 „Gewerbegebiet Nord“ – Beschluss zur öffentlichen Auslegung"
+  },
+  {
+   "id": "t4",
+   "number": "4",
+   "title": "Verschiedenes"
+  }
+ ],
+ "sprechernamen": {
+  "SPEAKER_00": "Frau Becker",
+  "SPEAKER_01": "Herr Schmidt",
+  "SPEAKER_02": "Frau Meyer"
+ },
+ "zuordnung": {
+  "s00002": "t1",
+  "s00003": "t1",
+  "s00004": "t1",
+  "s00005": "t1",
+  "s00006": "t1",
+  "s00007": "t2",
+  "s00008": "t2",
+  "s00009": "t2",
+  "s00010": "t2",
+  "s00011": "t2",
+  "s00012": "t2",
+  "s00013": "t2",
+  "s00014": "t2",
+  "s00015": "t2",
+  "s00016": "t2",
+  "s00017": "t2",
+  "s00018": "t2",
+  "s00019": "t3",
+  "s00020": "t3",
+  "s00021": "t3",
+  "s00022": "t3",
+  "s00023": "t3",
+  "s00024": "t3",
+  "s00025": "t3",
+  "s00026": "t3",
+  "s00027": "t3",
+  "s00028": "t3",
+  "s00029": "t3",
+  "s00030": "t3",
+  "s00031": "t4",
+  "s00032": "t4",
+  "s00033": "t4",
+  "s00034": "t4",
+  "s00035": "t4",
+  "s00036": "t4"
+ },
+ "saetze": [
+  {
+   "id": "s00000",
+   "speaker": "SPEAKER_03",
+   "text": "Können alle hören? Das Mikrofon ist jetzt an.",
+   "start": 0.0,
+   "end": 4.5
+  },
+  {
+   "id": "s00001",
+   "speaker": "SPEAKER_00",
+   "text": "Wir warten noch kurz auf Herrn Schmidt.",
+   "start": 4.9,
+   "end": 9.0
+  },
+  {
+   "id": "s00002",
+   "speaker": "SPEAKER_00",
+   "text": "Guten Abend, ich eröffne die Sitzung des Bauausschusses der Stadt Musterstadt.",
+   "start": 9.4,
+   "end": 16.1
+  },
+  {
+   "id": "s00003",
+   "speaker": "SPEAKER_00",
+   "text": "Wir kommen zu TOP 1, Feststellung der Beschlussfähigkeit und der Tagesordnung.",
+   "start": 16.5,
+   "end": 23.2
+  },
+  {
+   "id": "s00004",
+   "speaker": "SPEAKER_00",
+   "text": "Es sind sieben von neun Mitgliedern anwesend, damit sind wir beschlussfähig.",
+   "start": 23.6,
+   "end": 30.2
+  },
+  {
+   "id": "s00005",
+   "speaker": "SPEAKER_00",
+   "text": "Gibt es Änderungen zur Tagesordnung? Das ist nicht der Fall.",
+   "start": 30.6,
+   "end": 36.1
+  },
+  {
+   "id": "s00006",
+   "speaker": "SPEAKER_00",
+   "text": "Dann ist die Tagesordnung so festgestellt.",
+   "start": 36.5,
+   "end": 40.8
+  },
+  {
+   "id": "s00007",
+   "speaker": "SPEAKER_00",
+   "text": "Ich rufe TOP 2 auf, Sanierung der Grundschule am Lindenweg.",
+   "start": 41.2,
+   "end": 46.6
+  },
+  {
+   "id": "s00008",
+   "speaker": "SPEAKER_01",
+   "text": "Danke. Die Kostenschätzung liegt inzwischen bei 1,2 Millionen Euro.",
+   "start": 47.0,
+   "end": 53.0
+  },
+  {
+   "id": "s00009",
+   "speaker": "SPEAKER_01",
+   "text": "Ursprünglich waren 950.000 Euro eingeplant, die Mehrkosten kommen vor allem vom Dach.",
+   "start": 53.4,
+   "end": 60.6
+  },
+  {
+   "id": "s00010",
+   "speaker": "SPEAKER_02",
+   "text": "Das ist eine erhebliche Steigerung. Gibt es Fördermittel?",
+   "start": 61.0,
+   "end": 66.3
+  },
+  {
+   "id": "s00011",
+   "speaker": "SPEAKER_01",
+   "text": "Ja, das Land fördert 40 Prozent der förderfähigen Kosten.",
+   "start": 66.7,
+   "end": 72.0
+  },
+  {
+   "id": "s00012",
+   "speaker": "SPEAKER_02",
+   "text": "Wann sollen die Arbeiten beginnen?",
+   "start": 72.4,
+   "end": 76.2
+  },
+  {
+   "id": "s00013",
+   "speaker": "SPEAKER_01",
+   "text": "Baubeginn wäre in den Sommerferien, also ab dem 6. Juli.",
+   "start": 76.6,
+   "end": 81.8
+  },
+  {
+   "id": "s00014",
+   "speaker": "SPEAKER_01",
+   "text": "Fertig sein soll die Schule bis Ende Oktober.",
+   "start": 82.2,
+   "end": 86.7
+  },
+  {
+   "id": "s00015",
+   "speaker": "SPEAKER_02",
+   "text": "Ich halte die Sanierung für dringend, die Fenster sind seit Jahren undicht.",
+   "start": 87.1,
+   "end": 93.6
+  },
+  {
+   "id": "s00016",
+   "speaker": "SPEAKER_00",
+   "text": "Gibt es weitere Wortmeldungen? Dann lasse ich abstimmen.",
+   "start": 94.0,
+   "end": 99.2
+  },
+  {
+   "id": "s00017",
+   "speaker": "SPEAKER_00",
+   "text": "Wer der Beschlussempfehlung zur Sanierung zustimmt, den bitte ich um das Handzeichen.",
+   "start": 99.6,
+   "end": 106.8
+  },
+  {
+   "id": "s00018",
+   "speaker": "SPEAKER_00",
+   "text": "Das sind sechs Ja-Stimmen bei einer Enthaltung. Damit ist die Empfehlung angenommen.",
+   "start": 107.2,
+   "end": 114.3
+  },
+  {
+   "id": "s00019",
+   "speaker": "SPEAKER_00",
+   "text": "Wir kommen zu TOP 3, Bebauungsplan Nummer 14, Gewerbegebiet Nord.",
+   "start": 114.7,
+   "end": 120.5
+  },
+  {
+   "id": "s00020",
+   "speaker": "SPEAKER_02",
+   "text": "Der Entwurf sieht zwölf Gewerbeflächen auf insgesamt 8 Hektar vor.",
+   "start": 120.9,
+   "end": 126.8
+  },
+  {
+   "id": "s00021",
+   "speaker": "SPEAKER_02",
+   "text": "Im Beteiligungsverfahren sind 23 Stellungnahmen eingegangen.",
+   "start": 127.2,
+   "end": 132.7
+  },
+  {
+   "id": "s00022",
+   "speaker": "SPEAKER_02",
+   "text": "Die meisten betreffen den Verkehr auf der Kreisstraße.",
+   "start": 133.1,
+   "end": 138.2
+  },
+  {
+   "id": "s00023",
+   "speaker": "SPEAKER_01",
+   "text": "Wir sollten einen Kreisverkehr an der Einmündung prüfen lassen.",
+   "start": 138.6,
+   "end": 144.3
+  },
+  {
+   "id": "s00024",
+   "speaker": "SPEAKER_02",
+   "text": "Das nehmen wir als Prüfauftrag an die Verwaltung auf.",
+   "start": 144.7,
+   "end": 149.7
+  },
+  {
+   "id": "s00025",
+   "speaker": "SPEAKER_01",
+   "text": "Zum Lärmschutz: Ist ein Wall zur Wohnbebauung vorgesehen?",
+   "start": 150.1,
+   "end": 155.4
+  },
+  {
+   "id": "s00026",
+   "speaker": "SPEAKER_02",
+   "text": "Ja, ein Lärmschutzwall von drei Metern Höhe auf der Ostseite.",
+   "start": 155.8,
+   "end": 161.4
+  },
+  {
+   "id": "s00027",
+   "speaker": "SPEAKER_00",
+   "text": "Dann stimmen wir über die öffentliche Auslegung des Entwurfs ab.",
+   "start": 161.8,
+   "end": 167.6
+  },
+  {
+   "id": "s00028",
+   "speaker": "SPEAKER_00",
+   "text": "Das ist einstimmig, sieben Ja-Stimmen. Vielen Dank.",
+   "start": 168.0,
+   "end": 172.9
+  },
+  {
+   "id": "s00029",
+   "speaker": "SPEAKER_02",
+   "text": "Unter Verschiedenes würde ich noch kurz etwas zum Winterdienst sagen.",
+   "start": 173.3,
+   "end": 179.4
+  },
+  {
+   "id": "s00030",
+   "speaker": "SPEAKER_00",
+   "text": "Gern, das kommt gleich.",
+   "start": 179.8,
+   "end": 182.8
+  },
+  {
+   "id": "s00031",
+   "speaker": "SPEAKER_00",
+   "text": "Damit sind wir bei TOP 4, Verschiedenes.",
+   "start": 183.2,
+   "end": 187.4
+  },
+  {
+   "id": "s00032",
+   "speaker": "SPEAKER_02",
+   "text": "Der Winterdienst hat dieses Jahr zwei neue Streufahrzeuge bekommen.",
+   "start": 187.8,
+   "end": 193.8
+  },
+  {
+   "id": "s00033",
+   "speaker": "SPEAKER_02",
+   "text": "Die Kosten lagen bei 180.000 Euro und waren im Haushalt eingeplant.",
+   "start": 194.2,
+   "end": 200.2
+  },
+  {
+   "id": "s00034",
+   "speaker": "SPEAKER_01",
+   "text": "Wann ist die nächste Sitzung?",
+   "start": 200.6,
+   "end": 204.0
+  },
+  {
+   "id": "s00035",
+   "speaker": "SPEAKER_00",
+   "text": "Die nächste Sitzung ist am 12. März um 18 Uhr im Rathaus.",
+   "start": 204.4,
+   "end": 209.7
+  },
+  {
+   "id": "s00036",
+   "speaker": "SPEAKER_00",
+   "text": "Dann schließe ich die Sitzung. Vielen Dank und einen guten Heimweg.",
+   "start": 210.1,
+   "end": 216.1
+  },
+  {
+   "id": "s00037",
+   "speaker": "SPEAKER_03",
+   "text": "Das Mikrofon ist aus.",
+   "start": 216.5,
+   "end": 219.4
+  }
+ ]
+}

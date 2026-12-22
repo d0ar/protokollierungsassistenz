@@ -821,3 +821,54 @@ Frontend `StartPage.tsx`: der vorgeschlagene Typ hängt an der Einladung, das H�
 |---|---|
 | Vitest | 137/137, davon 3 neu in `StartPage.test.tsx` (Häkchen folgt dem Typ, auch mit Einladung; Wahl von Hand bleibt beim Typwechsel; Upload ohne Einladung als „Standard“ schickt `single_speaker: false`) |
 | Browser (Testhost, Chromium, `scripts/e2e/feature_44.py`, nach dem Einspielen 2026-12-27) | ohne Einladung „Diktat“ mit Häkchen; „Standard“ nimmt es weg, „Diktat“ setzt es; von Hand entferntes Häkchen bleibt beim Typwechsel; Upload als „Standard“ ohne Einladung angelegt mit `single_speaker: false`; keine Seitenfehler; Testsitzung gelöscht |
+
+## Erweiterung (2026-12-22): Anforderung 45
+
+### 45. Modellvergleich
+Eine kleine Testsuite, um Sprachmodelle möglichst gleichartig gegeneinander zu testen: unterschiedliche Modelle,
+Quantisierungen, Parameter, Kontextfenster und Umgebungen; Kennzahlen Geschwindigkeit, Genauigkeit bei
+TOP-Erkennung und TOP-Zuordnung, Genauigkeit von Zahlen, Umfang der Antworten, Halluzinationen. Abgestimmt per
+Grill-Me am 2026-12-22 (ADR-0014, Doku: `docs/modellvergleich.md`).
+- **Gegenstand:** die Pipeline der App mit ihren Prompts (`extract_tops`, `auto_assign`, Zusammenfassung „Standard“
+  pro TOP mit `prompt_llama.txt`); getauscht werden nur Endpunkt, Modell und Parameter. Jede Aufgabe bekommt die
+  richtigen Eingaben (Zuordnung die richtige Tagesordnung, Zusammenfassung die richtige Zuordnung). Kein Diktat.
+- **Testfälle:** eine echte, eingefrorene Sitzung vom Testrechner (Präsidium, 790 Sätze nach Korrekturen, 10 TOPs)
+  außerhalb des Repos; Tagesordnung und Zuordnung so übernommen, wie sie geprüft vorlagen. Im Repo ein ausgedachter
+  Testfall mit Musternamen für die Tests. Transkripte werden nicht neu erzeugt.
+- **Zahlen und Halluzinationen:** automatischer Belegtest (Zahlen, Daten, Beträge, Personennamen müssen in den Sätzen
+  des TOP vorkommen) und von Hand geschriebene Pflichtfakten je TOP (Entwurf von Claude, Prüfung durch das Team).
+  Ein LLM als Gutachter erst bei Bedarf, dann lokal.
+- **Umgebungen:** andere Server-Software und andere Hardware. Die Suite spricht nur Endpunkte an, startet keine
+  Server, hält `/v1/models` und auf Wunsch `nvidia-smi` fest. Last und parallele Anfragen sind kein Gegenstand.
+- **Ort:** `bench/` in diesem Repo, eigene kleine Abhängigkeiten (`openai`, `pdfplumber`, Python ≥ 3.11), Tests in
+  der CI. Testfälle und Ergebnisse auf dem Testrechner unter `~/workspace/pa-bench/`.
+- **Laufdatei:** TOML, ein Server je Datei, Varianten ohne Neustart (`extra_body`, `kontext` für die Planung der
+  Zuordnung, `max_tokens`, `temperatur` je Aufgabe); Standard sind die Werte der App; 3 Wiederholungen; API-Schlüssel
+  nur aus der Umgebung.
+- **Kennzahlen:** Wartezeit je Aufgabe, erster Text, Token/s, Eingabe-Token/s laut Server, Denk-Token, Aufrufe
+  (Zeiten als Median über die Wiederholungen nach einer Aufwärm-Anfrage, ohne Aufgaben mit Cache-Treffer; meldet der
+  Server nichts zum Cache, nur die 1. Wiederholung; Zusammenfassungen nacheinander). Ursprünglich vereinbart war
+  „nur 1. Wiederholung“; der erste Lauf zeigte, dass sie wegen des Aufwärmens zu langsam ist (15 s statt 4,5 s für
+  die Zuordnung) und der Cache sich pro Aufruf erkennen lässt, daher am 2026-12-22 geändert; TOP-Erkennung als F1 (Nummer normalisiert, Titel ab 90 %
+  Ähnlichkeit) mit fehlend/zu viel/Reihenfolge/Gremium/Datum; Zuordnung nach Sätzen und Redezeit, Abstand der
+  Grenzen, verpasste und falsche Wechsel (> 5 Sätze), verfehlte und unbekannte TOPs, Fehler an Abschnittsgrenzen; Umfang in
+  Zeichen, Wörtern und im Verhältnis zur Eingabe (ohne Wertung), Vorgaben des Prompts, abgeschnittene Antworten.
+- **Ergebnisse:** eine JSON-Datei je Lauf mit allen Antworten (vertraulich); `bench neu-bewerten` rechnet aus den
+  Antworten neu; `bench bericht` erzeugt eine Tabelle (Markdown und HTML) nur mit Zahlen, ohne Gesamtnote.
+
+### Stand der Umsetzung 45 (2026-12-22)
+
+`bench/`: `numbers.py` (Zahlen, Daten, Namen normalisiert; Belegtest; Pflichtfakten), `scoring.py` (Bewertung der drei
+Aufgaben), `testcase.py`, `runfile.py`, `llm.py` (konfiguriert den LLM-Client der App je Variante und misst jeden
+Aufruf: Dauer, erstes Token, erster Text, Token, zwischengespeicherte Token), `run.py` (Lauf, Neubewertung),
+`freeze.py` (Sitzung nur lesend einfrieren, Titel gegen die Einladung abgleichen), `report.py`, `__main__.py`
+(`einfrieren`, `pruefen`, `lauf`, `neu-bewerten`, `bericht`); ausgedachter Testfall `testfaelle/beispiel/`,
+Beispiel-Laufdatei `laeufe/beispiel.toml`. CI: neuer Job `test-bench`. App-Code unverändert.
+
+| Nachweis | |
+|---|---|
+| pytest `bench/tests` | 41 bestanden (lokal Python 3.11, Testrechner 3.13): Zahlwörter, Ordinalzahlen, Beträge mit Multiplikator, Daten in allen Schreibweisen, Namen ohne Funktionsbezeichnungen, Belegtest, gesprochene Jahreszahlen („für 24 und 25“), aber kein anderes Jahr im Datum, Pflichtfakten mit Alternativen; TOP-Abgleich mit Schreibvarianten, fehlend/zu viel/Titel falsch, Gremium mit vollem Namen; Zuordnung mit verschobener Grenze, um einen Satz zu frühem Beginn, falschem Wechsel, verfehltem TOP, Fehlern an Abschnittsgrenzen; Vorgaben des Prompts; Lauf Ende zu Ende mit nachgemachtem Server (Prompts der App, Temperatur je Variante, `extra_body`, Neubewertung identisch, Bericht ohne Sitzungstext); zu großer bzw. zu kleiner Kontext; Prüfung der Laufdatei; Zeiten als Median ohne Aufgaben mit Cache-Treffer, Rückfall ohne Cache-Signal |
+| Einfrieren (Testrechner) | Sitzung des Präsidiums: 790 Sätze, 789 zugeordnet, 10 TOPs, alle 10 Titel wörtlich in der Einladung; TOP 1 ohne Sätze (die ersten 27 Sätze sind gelöscht); 40 Pflichtfakten (Entwurf von Claude, vom Team ohne Änderung übernommen), 39 in den Sätzen ihres TOP belegt (beim Protokoll-TOP ist der Fakt anders formuliert als im Transkript) |
+| Vergleichsbasis (Testrechner 2026-12-22, Strata, qwen3.8-flash-next IQ3_S, Denken aus, 3 Wiederholungen, Planungs-Kontext 128k/16k/12k) | Tagesordnung 2,7 s, F1 100 % (Gremium, Datum, Reihenfolge richtig); Zuordnung 128k: 4,5 s in 1 Aufruf (25 225 Eingabe-Token, ≈ 6900 Eingabe-Token/s), 99,9 % der Sätze richtig (nur der eine Satz vor Sitzungsbeginn); 16k: 5,6 s in 3 Aufrufen, **76,3 %** (ein TOP-Wechsel im 1. Abschnitt verpasst, 184 Sätze bleiben beim vorigen TOP, in allen 3 Wiederholungen gleich); 12k: 6,8 s in 4 Aufrufen, 99,9 %; 9 Zusammenfassungen ≈ 40 s, erster Text nach 0,9 s, ≈ 104 Token/s; 0 unbelegte Angaben; Pflichtfakten 75–79 %, Zahlenfakten 39–45 % (stichprobenartig geprüft: die fehlenden stehen wirklich nicht im Text); Vorgaben in 96–100 % der TOPs eingehalten; ≈ 1950 Wörter. Der erste Lauf ohne Aufwärmen brauchte für die erste Zuordnung 15 s statt 4,5 s (daher die Aufwärm-Anfrage); dass sie auch einen Server nach langem Leerlauf auffängt, ist noch nicht gemessen |
+| Weitere Modelle (Testrechner 2026-12-27, je 3 Wiederholungen, Varianten Denken aus mit großem/16k/12k Kontext und Denken an) | Alle: Tagesordnung F1 100 %. **nemochonk-ultra** (Strata, 64k): Zuordnung 99,8 %/96,2 %/95,5 %, mit Denken 99,6 % in 61 s; Vorgaben ohne Denken nur 41–59 %, mit Denken 100 % (Zusammenfassungen 86 s, ≈ 27 600 Denk-Token). **kolibri-1.1** (llama.cpp, IQ2_XS): ohne Denken für die Zuordnung unbrauchbar (16,6 %/42,3 %/37,5 %, nur 2 Wechsel, dann reguläres Ende), mit Denken 99,7 % in 128–493 s, eine Wiederholung gescheitert; Zusammenfassungen 12 s, Vorgaben 22–37 %. **qwen4-35b-a3b** (Strata, Balanced, 256k): ≈ 235 Token/s, Tagesordnung 0,8 s, Zuordnung 3–4 s mit 96 % in allen drei Kontexten (derselbe Wechsel 26 Sätze zu früh, kein Einbruch bei 16k), mit Denken 99,6 % in 19 s; Zusammenfassungen 20 s; Pflichtfakten 78–83 %, mit Denken 94 % (Zahlenfakten 85 %); Vorgaben 74–82 %; 2 echte unbelegte Angaben in 12 Läufen (falsches Jahr in einem Datum, Name mit dem folgenden Wort verklebt). Dabei zwei Fehlalarme des Prüfers gefunden und behoben, alle Ergebnisse neu bewertet: gesprochene Jahreszahlen („für 24 und 25“) galten als unbelegt; ein Gremium mit vollem Namen galt als falsch |
+| Befunde für die App (nicht in diesem Zweig geändert) | (1) In Abschnitten kann die Zuordnung einen TOP-Wechsel mit schwachem Hinweis verpassen, der im ganzen Transkript erkannt wird (16k); (2) `plan_windows` hängt einen winzigen letzten Abschnitt an (16k: 2 Sätze, 12k: 1 Satz), der einen eigenen Aufruf kostet und bei 16k als „kein TOP“ zurückkam; Kandidat für eine eigene Anforderung (Rest an den vorletzten Abschnitt hängen) |

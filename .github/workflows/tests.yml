@@ -30,6 +30,18 @@ jobs:
           PA_SKIP_MODELS: '1'
         run: python -m pytest -q
 
+  test-bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies of the model comparison
+        run: pip install -r bench/requirements.txt
+      - name: pytest (fake LLM, sample test case)
+        run: python -m pytest -q bench/tests
+
   test-frontend:
     runs-on: ubuntu-latest
     defaults:
