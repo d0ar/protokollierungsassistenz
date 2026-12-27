@@ -820,3 +820,4 @@ Frontend `StartPage.tsx`: der vorgeschlagene Typ hängt an der Einladung, das H�
 | Nachweis | |
 |---|---|
 | Vitest | 137/137, davon 3 neu in `StartPage.test.tsx` (Häkchen folgt dem Typ, auch mit Einladung; Wahl von Hand bleibt beim Typwechsel; Upload ohne Einladung als „Standard“ schickt `single_speaker: false`) |
+| Browser (Testhost, Chromium, `scripts/e2e/feature_44.py`, nach dem Einspielen 2026-12-27) | ohne Einladung „Diktat“ mit Häkchen; „Standard“ nimmt es weg, „Diktat“ setzt es; von Hand entferntes Häkchen bleibt beim Typwechsel; Upload als „Standard“ ohne Einladung angelegt mit `single_speaker: false`; keine Seitenfehler; Testsitzung gelöscht |
