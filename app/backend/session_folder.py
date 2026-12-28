@@ -96,7 +96,10 @@ def _command(minutes: list[list[Path]], target: Path) -> list[str]:
                 labels.append(f"[{count}:a]")
                 count += 1
         mix = f"amix=inputs={len(labels)}:duration=longest," if len(labels) > 1 else ""
-        chains.append(f"{''.join(labels)}{mix}{fmt},atrim=duration={MINUTE_SECONDS},asetpts=PTS-STARTPTS[m{i}]")
+        # cut by samples: ffmpeg 4.4 trims a duration by the timestamps, which the recording software
+        # writes in milliseconds, and left about 25 ms too much per minute (7 s in three hours)
+        chains.append(f"{''.join(labels)}{mix}{fmt},atrim=end_sample={MINUTE_SECONDS * SAMPLE_RATE},"
+                      f"asetpts=PTS-STARTPTS[m{i}]")
     joined = "".join(f"[m{i}]" for i in range(len(minutes)))
     graph = ";".join(chains) + f";{joined}concat=n={len(minutes)}:v=0:a=1[a]"
     return ["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[a]",
