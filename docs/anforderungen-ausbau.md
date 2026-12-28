@@ -886,7 +886,9 @@ Grill-Me am 2026-12-27 (kein ADR).
   höchstens einer Minute (Probeaufnahmen) sind abgewählt. Der Titel ist mit dem Ordnernamen vorbelegt. Bei mehreren
   Kanälen (C001, C002 …) der Hinweis, dass sie zusammengemischt werden.
 - **Hochladen:** eine Anfrage mit allen gewählten Minuten, mit Fortschritt und „Abbrechen“ wie bei einer Datei;
-  Einladung, Protokolltyp, „Nur eine Person spricht“ und Gruppe wie bisher.
+  Einladung, Protokolltyp, „Nur eine Person spricht“ und Gruppe wie bisher; nur schlägt die Seite für einen Ordner
+  auch ohne Einladung den Standardtyp der Gruppe vor (mit Sprechererkennung) statt „Diktat“, denn aus dem
+  Sitzungssaal kommen Sitzungen mit mehreren Personen (nach dem Browser-Test am 2026-12-28 ergänzt).
 - **Server:** prüft jede Minute mit ffprobe, sortiert nach Zeit, mischt die Kanäle einer Minute und fügt alles ohne
   Stille für die Lücken zu einer MP3 zusammen; die WMA-Dateien werden gelöscht. Eine unlesbare Minute wird zu 60 s
   Stille und an der Sitzung vermerkt (Hinweis während der Transkription und in der Liste); abgelehnt wird nur, wenn
@@ -905,7 +907,7 @@ Abschnittsliste in `StartPage.tsx`, Hinweis in `ProcessingView.tsx`, `FolderIcon
 | Nachweis | |
 |---|---|
 | pytest | 171 bestanden, davon 6 neu in `test_session_folder.py` mit erzeugtem Ordner (wmav2): Dateinamen und Abschnitte; Zusammenfügen über eine Lücke, zwei Kanäle gemischt, unlesbare Minute als Stille (Dauer ≈ 180 s); Ablehnung ohne lesbare Minute und ohne Minuten; Hochladen über die API (Titel, MP3, keine WMA-Reste, keine temporären Ordner, Transkription läuft, Änderungsprotokoll); fremde Dateien abgelehnt ohne angelegte Sitzung; einzelne WMA als MP3 |
-| Vitest | 152/152, davon 7 neu in `sessionFolder.test.ts` und 8 neu in `StartPage.test.tsx` (Abschnitte, einzelne Minute abgewählt, Titel; nur gewählte Minuten in Zeitfolge; ohne Abschnitt kein Hochladen; gezogener Ordner; Ordner ohne Minuten-Dateien; Datei ersetzt den Ordner; Vermerk in der Liste; Hinweis in der Verarbeitung) |
+| Vitest | 153/153, davon 7 neu in `sessionFolder.test.ts` und 9 neu in `StartPage.test.tsx` (Abschnitte, einzelne Minute abgewählt, Titel; ohne Einladung Standardtyp statt „Diktat“; nur gewählte Minuten in Zeitfolge; ohne Abschnitt kein Hochladen; gezogener Ordner; Ordner ohne Minuten-Dateien; Datei ersetzt den Ordner; Vermerk in der Liste; Hinweis in der Verarbeitung) |
 | Browser (Testhost, Chromium, `scripts/e2e/feature_46.py`, echter Sitzungsordner in der Gruppe „Smoke-Test“, 2026-12-28) | Ordner über „Ordner wählen“ gelesen, Titel = Ordnername; zwei Abschnitte (1 Min abgewählt, 177 Min gewählt); hochgeladen und zusammengefügt zu einer MP3 von 10 620 s (= 177 × 60 s), 1 Kanal, keine stillen Minuten; Hinweis in der Verarbeitung; Transkription läuft; Änderungsprotokoll `session_created` mit 177 Minuten, 1 Abschnitt, 0 stillen Minuten; keine Seitenfehler; Testsitzung gelöscht, keine temporären Ordner übrig |
 | Befund beim ersten Lauf | Die MP3 war 7 s zu lang (10 627 s): ffmpeg 4.4 im Backend-Image schneidet `atrim=duration=60` nach den Zeitstempeln, die die Aufnahmesoftware in Millisekunden schreibt (≈ 25 ms je Minute zu viel); mit ffmpeg 7.1 und mit erzeugten Dateien trat das nicht auf. Jetzt wird nach Samples geschnitten (`atrim=end_sample`), mit ffmpeg 4.4 und 7.1 exakt |
 

@@ -14,7 +14,7 @@ KI-Zusammenfassung pro TOP → **Export**.
   Unterordnern und schickt nur sie, die übrigen Dateien (Pegel, Marker, Projektdateien) bleiben liegen. Vor dem
   Hochladen zeigt die Seite die **Abschnitte** ohne Lücke (z. B. „14.12.2026 18:00–20:57, 177 Min“); einzelne
   Minuten (meist Probeaufnahmen) sind abgewählt, jeder Abschnitt lässt sich ab- oder zuwählen. Der Titel ist der
-  Ordnername. Der Server fügt die Minuten in Zeitfolge zu einer MP3 zusammen (Lücken werden geschlossen, mehrere
+  Ordnername; vorgeschlagen wird der Standardtyp der Gruppe mit Sprechererkennung, auch ohne Einladung. Der Server fügt die Minuten in Zeitfolge zu einer MP3 zusammen (Lücken werden geschlossen, mehrere
   Kanäle zusammengemischt) und löscht die WMA-Dateien. Eine unlesbare Minute wird durch 60 s Stille ersetzt und an
   der Sitzung vermerkt; abgelehnt wird der Ordner nur, wenn keine Minute lesbar ist.
 - **Sitzungen bleiben erhalten**: Alles liegt auf dem Server (`./data`). Transkription und Zusammenfassungen

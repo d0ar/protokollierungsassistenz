@@ -16,7 +16,7 @@ import time
 
 from playwright.sync_api import expect, sync_playwright
 
-from e2e_signin import api, choose_group, delete_session, new_context, sign_in
+from e2e_signin import api, choose_group, delete_session, group_id, new_context, sign_in
 
 OUT = os.environ.get("OUT_DIR", "/out")
 FOLDER = sys.argv[1].rstrip("/")
@@ -44,6 +44,11 @@ with sync_playwright() as p:
         expect(page.get_by_text(f"Sitzungsordner „{name}“")).to_be_visible()
         expect(panel.get_by_label("Titel")).to_have_value(name)
         step("folder read, title is the folder name")
+        kind = page.get_by_label("Protokolltyp")
+        default_type = api(f"/api/groups/{group_id()}/settings")["default_type_id"]
+        expect(kind).to_have_value(default_type)
+        expect(page.get_by_role("checkbox", name=re.compile("Nur eine Person spricht"))).not_to_be_checked()
+        step(f"without invitation: default type {default_type!r}, speaker recognition on")
 
         boxes = panel.get_by_role("checkbox")
         chosen = 0
@@ -71,6 +76,7 @@ with sync_playwright() as p:
         assert session["audio_filename"].endswith(".mp3"), session["audio_filename"]
         assert report["minutes"] == chosen, report
         assert report["silent_minutes"] == [], report
+        assert session["options"]["single_speaker"] is False, session["options"]
         assert abs(session["duration_seconds"] - chosen * 60) < 5, session["duration_seconds"]
         step(f"uploaded: {session['duration_seconds']:.0f} s MP3, {len(report['blocks'])} block(s), "
              f"{report['channels']} channel(s), no silent minutes")

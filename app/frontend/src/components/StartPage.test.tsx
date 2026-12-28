@@ -366,6 +366,18 @@ describe('StartPage with a session folder (requirement 46)', () => {
     expect(onOpen).toHaveBeenCalledWith('ordner');
   });
 
+  it('without invitation the default type with speaker recognition is suggested, not the dictation', async () => {
+    await setup();
+    expect((screen.getByLabelText('Protokolltyp') as HTMLSelectElement).value).toBe('diktat');
+    pick(folderFiles());
+    expect((screen.getByLabelText('Protokolltyp') as HTMLSelectElement).value).toBe('pt-1');
+    expect((screen.getByRole('checkbox', { name: /Nur eine Person spricht/ }) as HTMLInputElement).checked).toBe(false);
+    await act(async () => {
+      fireEvent.click(uploadButton());
+    });
+    expect(createSessionFromFolder.mock.calls[0]?.[3]).toMatchObject({ protocolTypeId: 'pt-1', singleSpeaker: false });
+  });
+
   it('a block can be added or left out; without any block nothing is uploaded', async () => {
     await setup();
     pick(folderFiles());
