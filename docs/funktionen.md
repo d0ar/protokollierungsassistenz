@@ -6,6 +6,17 @@ KI-Zusammenfassung pro TOP → **Export**.
 
 ## Sitzungen und Tagesordnung
 
+- **Aufnahme hochladen**: MP3, WAV, M4A, WebM, OGG oder WMA (bis 2 GB), per Auswahl oder Ziehen auf das Feld.
+  WMA wird beim Hochladen in MP3 umgewandelt.
+- **Sitzungsordner der Aufnahmesoftware**: Statt einer Datei lässt sich der ganze Ordner wählen („Ordner wählen“)
+  oder auf das Feld ziehen. Die Aufnahmesoftware legt je Minute und Kanal eine WMA-Datei an
+  (`…_JJJJ_MM_TT_HHMM_d.wma` in Unterordnern nach Tag, Stunde und Kanal); der Browser sucht diese Dateien in allen
+  Unterordnern und schickt nur sie, die übrigen Dateien (Pegel, Marker, Projektdateien) bleiben liegen. Vor dem
+  Hochladen zeigt die Seite die **Abschnitte** ohne Lücke (z. B. „14.12.2026 18:00–20:57, 177 Min“); einzelne
+  Minuten (meist Probeaufnahmen) sind abgewählt, jeder Abschnitt lässt sich ab- oder zuwählen. Der Titel ist der
+  Ordnername. Der Server fügt die Minuten in Zeitfolge zu einer MP3 zusammen (Lücken werden geschlossen, mehrere
+  Kanäle zusammengemischt) und löscht die WMA-Dateien. Eine unlesbare Minute wird durch 60 s Stille ersetzt und an
+  der Sitzung vermerkt; abgelehnt wird der Ordner nur, wenn keine Minute lesbar ist.
 - **Sitzungen bleiben erhalten**: Alles liegt auf dem Server (`./data`). Transkription und Zusammenfassungen
   laufen als Jobs weiter, auch wenn der Browser geschlossen ist, und setzen nach einem Neustart automatisch fort.
   Die Startseite listet die letzten Sitzungen; gelöscht wird 7 Tage nach der letzten Änderung (je Gruppe

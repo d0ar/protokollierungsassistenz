@@ -28,6 +28,7 @@ import {
   IconDownload,
   IconFileTypeDocx,
   IconFileTypePdf,
+  IconFolder,
   IconHourglass,
   IconInfoCircle,
   IconLock,
@@ -119,6 +120,8 @@ export const SpeakersIcon = icon(IconUsers, 'SpeakersIcon');
 export const RecognizedIcon = icon(IconUserCheck, 'RecognizedIcon');
 export const MicrophoneIcon = icon(IconMicrophone, 'MicrophoneIcon');
 export const ScreenIcon = icon(IconDeviceDesktop, 'ScreenIcon');
+/** session folder of the recording software (requirement 46) */
+export const FolderIcon = icon(IconFolder, 'FolderIcon');
 export const PdfIcon = icon(IconFileTypePdf, 'PdfIcon');
 export const WordIcon = icon(IconFileTypeDocx, 'WordIcon');
 export const PlayIcon = icon(IconPlayerPlay, 'PlayIcon');

@@ -41,7 +41,9 @@ from transcript import apply_edits
 logger = logging.getLogger(__name__)
 
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
-AUDIO_EXTENSIONS = (".mp3", ".wav", ".m4a", ".webm", ".ogg", ".opus")
+AUDIO_EXTENSIONS = (".mp3", ".wav", ".m4a", ".webm", ".ogg", ".opus", ".wma")
+# browsers cannot play these: stored as MP3 (requirement 46)
+CONVERT_EXTENSIONS = (".wma",)
 # browser recordings (MediaRecorder) by MIME type; Safari records MP4/AAC
 RECORDING_EXTENSIONS = {"audio/webm": ".webm", "audio/ogg": ".ogg", "audio/mp4": ".m4a"}
 
@@ -187,6 +189,14 @@ class SessionStore:
         audio_file = f"audio{ext}"
         with open(directory / audio_file, "wb") as f:
             shutil.copyfileobj(audio, f, length=1024 * 1024)
+        if ext in CONVERT_EXTENSIONS:
+            try:
+                concat_audio([directory / audio_file], directory / "audio.mp3")
+            except RecordingError:
+                shutil.rmtree(directory, ignore_errors=True)
+                raise
+            (directory / audio_file).unlink()
+            audio_file = "audio.mp3"
         meta.update(
             audio_filename=audio_filename,
             audio_file=audio_file,

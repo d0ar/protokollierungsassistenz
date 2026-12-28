@@ -1,5 +1,6 @@
 import type { Job, Session, WorkState } from '../types';
-import { CheckIcon } from './Icons';
+import { minuteLabel } from '../lib/sessionFolder';
+import { CheckIcon, FolderIcon, WarningIcon } from './Icons';
 
 interface ProcessingViewProps {
   session: Session;
@@ -16,6 +17,34 @@ const PHASES = [
   { at: 65, label: 'Sprechererkennung' },
   { at: 85, label: 'Zusammenführen' },
 ];
+
+/** Where the audio came from, when it was joined from a session folder (requirement 46). */
+export function FolderImportNote({ session }: { session: Session }) {
+  const f = session.folder_import;
+  if (!f) return null;
+  const silent = f.silent_minutes;
+  return (
+    <div className="mt-6 space-y-2 text-sm">
+      <p className="flex items-start gap-2 text-gray-600">
+        <FolderIcon className="mt-0.5" />
+        <span>
+          Aus dem Sitzungsordner „{f.folder}“ zusammengefügt: {f.minutes} Minuten in {f.blocks.length}{' '}
+          {f.blocks.length === 1 ? 'Abschnitt' : 'Abschnitten'}
+          {f.channels > 1 ? `, ${f.channels} Kanäle zusammengemischt` : ''}.
+        </span>
+      </p>
+      {silent.length > 0 && (
+        <p className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-300 rounded-lg text-amber-900" role="alert">
+          <WarningIcon className="mt-0.5" />
+          <span>
+            {silent.length === 1 ? 'Eine Minute war' : `${silent.length} Minuten waren`} nicht lesbar und{' '}
+            {silent.length === 1 ? 'wurde' : 'wurden'} durch Stille ersetzt: {silent.map(minuteLabel).join(', ')}.
+          </span>
+        </p>
+      )}
+    </div>
+  );
+}
 
 /** Transcription progress; the job keeps running when the page is closed. */
 export default function ProcessingView({ session, job, state, extracting, onDelete }: ProcessingViewProps) {
@@ -58,6 +87,7 @@ export default function ProcessingView({ session, job, state, extracting, onDele
             );
           })}
         </ol>
+        {session.folder_import && <FolderImportNote session={session} />}
         {job && job.attempts > 1 && !failed && (
           <p className="mt-4 text-xs text-amber-700">Nach einem Neustart des Servers automatisch fortgesetzt (Versuch {job.attempts}).</p>
         )}

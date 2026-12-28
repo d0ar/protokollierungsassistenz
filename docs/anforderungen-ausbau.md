@@ -872,3 +872,38 @@ Beispiel-Laufdatei `laeufe/beispiel.toml`. CI: neuer Job `test-bench`. App-Code 
 | Vergleichsbasis (Testrechner 2026-12-22, Strata, qwen3.8-flash-next IQ3_S, Denken aus, 3 Wiederholungen, Planungs-Kontext 128k/16k/12k) | Tagesordnung 2,7 s, F1 100 % (Gremium, Datum, Reihenfolge richtig); Zuordnung 128k: 4,5 s in 1 Aufruf (25 225 Eingabe-Token, ≈ 6900 Eingabe-Token/s), 99,9 % der Sätze richtig (nur der eine Satz vor Sitzungsbeginn); 16k: 5,6 s in 3 Aufrufen, **76,3 %** (ein TOP-Wechsel im 1. Abschnitt verpasst, 184 Sätze bleiben beim vorigen TOP, in allen 3 Wiederholungen gleich); 12k: 6,8 s in 4 Aufrufen, 99,9 %; 9 Zusammenfassungen ≈ 40 s, erster Text nach 0,9 s, ≈ 104 Token/s; 0 unbelegte Angaben; Pflichtfakten 75–79 %, Zahlenfakten 39–45 % (stichprobenartig geprüft: die fehlenden stehen wirklich nicht im Text); Vorgaben in 96–100 % der TOPs eingehalten; ≈ 1950 Wörter. Der erste Lauf ohne Aufwärmen brauchte für die erste Zuordnung 15 s statt 4,5 s (daher die Aufwärm-Anfrage); dass sie auch einen Server nach langem Leerlauf auffängt, ist noch nicht gemessen |
 | Weitere Modelle (Testrechner 2026-12-27, je 3 Wiederholungen, Varianten Denken aus mit großem/16k/12k Kontext und Denken an) | Alle: Tagesordnung F1 100 %. **nemochonk-ultra** (Strata, 64k): Zuordnung 99,8 %/96,2 %/95,5 %, mit Denken 99,6 % in 61 s; Vorgaben ohne Denken nur 41–59 %, mit Denken 100 % (Zusammenfassungen 86 s, ≈ 27 600 Denk-Token). **kolibri-1.1** (llama.cpp, IQ2_XS): ohne Denken für die Zuordnung unbrauchbar (16,6 %/42,3 %/37,5 %, nur 2 Wechsel, dann reguläres Ende), mit Denken 99,7 % in 128–493 s, eine Wiederholung gescheitert; Zusammenfassungen 12 s, Vorgaben 22–37 %. **qwen4-35b-a3b** (Strata, Balanced, 256k): ≈ 235 Token/s, Tagesordnung 0,8 s, Zuordnung 3–4 s mit 96 % in allen drei Kontexten (derselbe Wechsel 26 Sätze zu früh, kein Einbruch bei 16k), mit Denken 99,6 % in 19 s; Zusammenfassungen 20 s; Pflichtfakten 78–83 %, mit Denken 94 % (Zahlenfakten 85 %); Vorgaben 74–82 %; 2 echte unbelegte Angaben in 12 Läufen (falsches Jahr in einem Datum, Name mit dem folgenden Wort verklebt). Dabei zwei Fehlalarme des Prüfers gefunden und behoben, alle Ergebnisse neu bewertet: gesprochene Jahreszahlen („für 24 und 25“) galten als unbelegt; ein Gremium mit vollem Namen galt als falsch |
 | Befunde für die App (nicht in diesem Zweig geändert) | (1) In Abschnitten kann die Zuordnung einen TOP-Wechsel mit schwachem Hinweis verpassen, der im ganzen Transkript erkannt wird (16k); (2) `plan_windows` hängt einen winzigen letzten Abschnitt an (16k: 2 Sätze, 12k: 1 Satz), der einen eigenen Aufruf kostet und bei 16k als „kein TOP“ zurückkam; Kandidat für eine eigene Anforderung (Rest an den vorletzten Abschnitt hängen) |
+
+## Erweiterung (2026-12-27): Anforderung 46
+
+### 46. Sitzungsordner der Aufnahmesoftware verarbeiten
+Die Aufnahmesoftware des Sitzungssaals legt eine Sitzung als Ordner ab: je Minute und Kanal eine WMA-Datei
+(`<Ordner>/<JJJJ_MM_TT>/<HH>/C001/…_JJJJ_MM_TT_HHMM_d.wma`, wmav2, 44,1 kHz, mono), daneben Pegeldateien (`.lev`) und
+verschlüsselte Projekt- und Markerdateien. Diese Aufnahmen sollen sich ohne Umweg verarbeiten lassen. Abgestimmt per
+Grill-Me am 2026-12-27 (kein ADR).
+- **Eingang:** Im Reiter „Datei hochladen“ nimmt das Ablagefeld auch einen ganzen Ordner an, dazu gibt es einen Knopf
+  „Ordner wählen“. Der Browser sucht in allen Unterordnern die Minuten-Dateien und schickt nur diese.
+- **Vor dem Hochladen:** Abschnitte lückenloser Minuten mit Datum, Uhrzeit und Länge, einzeln abwählbar; Abschnitte von
+  höchstens einer Minute (Probeaufnahmen) sind abgewählt. Der Titel ist mit dem Ordnernamen vorbelegt. Bei mehreren
+  Kanälen (C001, C002 …) der Hinweis, dass sie zusammengemischt werden.
+- **Hochladen:** eine Anfrage mit allen gewählten Minuten, mit Fortschritt und „Abbrechen“ wie bei einer Datei;
+  Einladung, Protokolltyp, „Nur eine Person spricht“ und Gruppe wie bisher.
+- **Server:** prüft jede Minute mit ffprobe, sortiert nach Zeit, mischt die Kanäle einer Minute und fügt alles ohne
+  Stille für die Lücken zu einer MP3 zusammen; die WMA-Dateien werden gelöscht. Eine unlesbare Minute wird zu 60 s
+  Stille und an der Sitzung vermerkt (Hinweis während der Transkription und in der Liste); abgelehnt wird nur, wenn
+  keine Minute lesbar ist.
+- **Außerdem:** einzelne WMA-Dateien werden angenommen und als MP3 gespeichert; das Änderungsprotokoll vermerkt bei
+  `session_created` Ordner, Minuten, Abschnitte und stille Minuten. Marker werden nicht ausgewertet; die Benennung
+  bleibt neutral („Sitzungsordner der Aufnahmesoftware“).
+
+### Stand der Umsetzung 46 (2026-12-28)
+
+Backend: `session_folder.py` (Minuten aus dem Dateinamen, Abschnitte, Prüfung mit ffprobe, ein ffmpeg-Aufruf mit
+`amix`/`concat`, Stille per `anullsrc`), Endpunkt `POST /api/sessions/folder` in `main.py`, WMA-Umwandlung in
+`sessions.py`. Frontend: `lib/sessionFolder.ts` (Ordner lesen, auch gezogen über `webkitGetAsEntry`), Ordnerauswahl und
+Abschnittsliste in `StartPage.tsx`, Hinweis in `ProcessingView.tsx`, `FolderIcon`.
+
+| Nachweis | |
+|---|---|
+| pytest | 171 bestanden, davon 6 neu in `test_session_folder.py` mit erzeugtem Ordner (wmav2): Dateinamen und Abschnitte; Zusammenfügen über eine Lücke, zwei Kanäle gemischt, unlesbare Minute als Stille (Dauer ≈ 180 s); Ablehnung ohne lesbare Minute und ohne Minuten; Hochladen über die API (Titel, MP3, keine WMA-Reste, keine temporären Ordner, Transkription läuft, Änderungsprotokoll); fremde Dateien abgelehnt ohne angelegte Sitzung; einzelne WMA als MP3 |
+| Vitest | 152/152, davon 7 neu in `sessionFolder.test.ts` und 8 neu in `StartPage.test.tsx` (Abschnitte, einzelne Minute abgewählt, Titel; nur gewählte Minuten in Zeitfolge; ohne Abschnitt kein Hochladen; gezogener Ordner; Ordner ohne Minuten-Dateien; Datei ersetzt den Ordner; Vermerk in der Liste; Hinweis in der Verarbeitung) |
+

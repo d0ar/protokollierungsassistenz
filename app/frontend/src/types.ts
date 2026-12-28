@@ -75,6 +75,17 @@ export interface Session {
   group_name?: string | null;
   /** days after the last change until the session is deleted (retention of its group) */
   retention_days?: number;
+  /** made from a session folder of the recording software (requirement 46) */
+  folder_import?: FolderImport | null;
+}
+
+export interface FolderImport {
+  folder: string;
+  minutes: number;
+  blocks: { start: string; minutes: number }[];
+  channels: number;
+  /** minutes (ISO local time) that were unreadable and replaced by silence */
+  silent_minutes: string[];
 }
 
 /** A group as the signed-in person sees it (ADR-0010). */

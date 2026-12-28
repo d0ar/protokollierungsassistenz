@@ -340,6 +340,20 @@ export function createSession(
   return uploadForm<Session>('/api/sessions', form, upload.onProgress, upload.signal);
 }
 
+/** A session folder of the recording software: the WMA minutes of the chosen blocks (requirement 46). */
+export function createSessionFromFolder(
+  folderName: string,
+  minutes: { file: File; path: string }[],
+  invitation: File | null,
+  options: SessionStartOptions = { singleSpeaker: false },
+  upload: { onProgress?: (p: UploadProgress) => void; signal?: AbortSignal } = {},
+): Promise<Session> {
+  const form = startForm(options, invitation);
+  form.append('folder_name', folderName);
+  for (const m of minutes) form.append('minutes', m.file, m.path);
+  return uploadForm<Session>('/api/sessions/folder', form, upload.onProgress, upload.signal);
+}
+
 // ----- Live recordings (requirement 30) -----
 
 export function createRecording(mime: string, invitation: File | null, options: SessionStartOptions): Promise<Session> {

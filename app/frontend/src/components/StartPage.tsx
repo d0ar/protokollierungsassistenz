@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import {
   createRecording,
   createSession,
+  createSessionFromFolder,
   deleteSession,
   listSessions,
   moveSession,
@@ -11,10 +12,22 @@ import {
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { useAuth } from '../lib/auth';
 import { pickMime, recordingSupport } from '../lib/recorder';
+import {
+  blockLabel,
+  chosenFiles,
+  chosenMinutes,
+  defaultBlocks,
+  droppedFolder,
+  minuteLabel,
+  pickedFolder,
+  readFolder,
+  type FolderFile,
+  type SessionFolder,
+} from '../lib/sessionFolder';
 import { formatDuration } from '../lib/transcript';
 import { megabytes, remainingText, type UploadState } from '../lib/upload';
 import type { Group, Session, SettingsView } from '../types';
-import { ForwardIcon, MicrophoneIcon, PdfIcon, RecordIcon, UploadIcon } from './Icons';
+import { FolderIcon, ForwardIcon, MicrophoneIcon, PdfIcon, RecordIcon, UploadIcon } from './Icons';
 
 interface StartPageProps {
   backendAvailable: boolean | null;
@@ -24,7 +37,10 @@ interface StartPageProps {
   onGroupChange?: (groupId: string | null) => void;
 }
 
-const AUDIO_NAME = /\.(mp3|wav|m4a|webm|ogg|opus)$/i;
+const AUDIO_NAME = /\.(mp3|wav|m4a|webm|ogg|opus|wma)$/i;
+const NO_MINUTES = 'Im Ordner wurden keine Minuten-Dateien der Aufnahmesoftware (…_JJJJ_MM_TT_HHMM_d.wma) gefunden.';
+/** React does not know the attribute; it lets <input type="file"> choose a whole folder */
+const DIRECTORY_PICKER = { webkitdirectory: '' } as Record<string, string>;
 const DICTATION_TYPE = 'diktat';
 /** a recording without a chunk for this long is shown as interrupted */
 const RECORDING_STALE_SECONDS = 30;
@@ -44,6 +60,23 @@ function statusText(s: Session): { text: string; tone: 'ok' | 'busy' | 'error'; 
   const summaries = s.active_jobs.filter((j) => j.kind === 'summarize').length;
   if (summaries) return { text: `${summaries} Zusammenfassung(en) in Arbeit`, tone: 'busy' };
   return { text: `${s.top_count} TOPs · ${s.sentence_count} Sätze`, tone: 'ok' };
+}
+
+/** " · aus Sitzungsordner" plus the minutes replaced by silence (requirement 46). */
+function FolderNote({ session }: { session: Session }) {
+  const f = session.folder_import;
+  if (!f) return null;
+  const silent = f.silent_minutes.length;
+  return (
+    <>
+      {' · aus Sitzungsordner'}
+      {silent > 0 && (
+        <span className="text-amber-700" title={`Unlesbar, durch Stille ersetzt: ${f.silent_minutes.map(minuteLabel).join(', ')}`}>
+          {` · ${silent} Min. unlesbar`}
+        </span>
+      )}
+    </>
+  );
 }
 
 function UploadStatus({ upload, onCancel }: { upload: UploadState; onCancel: () => void }) {
@@ -113,6 +146,10 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
   const [newGroup, setNewGroup] = useLocalStorage<string>('start:group', '');
   const isAdmin = useAuth().status?.account?.role === 'admin';
   const [audio, setAudio] = useState<File | null>(null);
+  // requirement 46: a session folder of the recording software instead of one file
+  const [folder, setFolder] = useState<SessionFolder | null>(null);
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const folderInput = useRef<HTMLInputElement>(null);
   const [invitation, setInvitation] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [upload, setUpload] = useState<UploadState | null>(null);
@@ -179,8 +216,37 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
     return () => window.removeEventListener('beforeunload', warn);
   }, [upload]);
 
+  const folderMinutes = folder ? chosenMinutes(folder, chosen) : 0;
+  const hasUpload = !!audio || folderMinutes > 0;
+
+  const chooseAudio = (f: File | null) => {
+    setAudio(f);
+    if (f && folder) {
+      setFolder(null);
+      setTitle(''); // the folder name is no title for this file
+    }
+  };
+  const chooseFolder = (files: FolderFile[]) => {
+    const f = readFolder(files);
+    if (!f) {
+      setError(NO_MINUTES);
+      return;
+    }
+    setError(null);
+    setAudio(null);
+    setFolder(f);
+    setChosen(defaultBlocks(f));
+    setTitle(f.name);
+  };
+  const toggleBlock = (key: string) =>
+    setChosen((c) => {
+      const next = new Set(c);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+
   const start = async () => {
-    if (source === 'upload' && !audio) return;
+    if (source === 'upload' && !hasUpload) return;
     setUploading(true);
     setError(null);
     try {
@@ -189,11 +255,15 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
         const controller = new AbortController();
         cancelUpload.current = controller;
         const startedAt = Date.now();
-        setUpload({ loaded: 0, total: audio!.size, startedAt, at: startedAt });
-        s = await createSession(audio!, invitation, options, {
-          signal: controller.signal,
-          onProgress: (p) => setUpload({ ...p, startedAt, at: Date.now() }),
-        });
+        const progress = { signal: controller.signal, onProgress: (p: { loaded: number; total: number }) => setUpload({ ...p, startedAt, at: Date.now() }) };
+        if (folder) {
+          const files = chosenFiles(folder, chosen);
+          setUpload({ loaded: 0, total: files.reduce((n, f) => n + f.file.size, 0), startedAt, at: startedAt });
+          s = await createSessionFromFolder(folder.name, files, invitation, { ...options, title: title.trim() || folder.name }, progress);
+        } else {
+          setUpload({ loaded: 0, total: audio!.size, startedAt, at: startedAt });
+          s = await createSession(audio!, invitation, options, progress);
+        }
       } else {
         s = await createRecording(pickMime(), invitation, options);
       }
@@ -212,8 +282,18 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
     e.preventDefault();
     setDrag(null);
     const f = e.dataTransfer.files?.[0];
+    if (kind === 'audio') {
+      if (uploading) return;
+      // the entries have to be taken now: the drop data is gone after the event
+      droppedFolder(e.dataTransfer.items ?? [])
+        .then((files) => {
+          if (files) chooseFolder(files);
+          else if (f && (f.type.startsWith('audio/') || AUDIO_NAME.test(f.name))) chooseAudio(f);
+        })
+        .catch(() => setError('Der Ordner kann nicht gelesen werden.'));
+      return;
+    }
     if (!f) return;
-    if (kind === 'audio' && (f.type.startsWith('audio/') || AUDIO_NAME.test(f.name))) setAudio(f);
     if (kind === 'pdf' && (f.type === 'application/pdf' || /\.pdf$/i.test(f.name))) setInvitation(f);
   };
 
@@ -276,24 +356,63 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
               onDrop={drop('audio')}
               onClick={() => !uploading && audioInput.current?.click()}
               className={`cursor-pointer border-2 border-dashed rounded-lg p-6 text-center transition-colors ${
-                drag === 'audio' ? 'border-primary-500 bg-primary-50' : audio ? 'border-green-400 bg-green-50' : 'border-gray-300 hover:border-gray-400'
+                drag === 'audio'
+                  ? 'border-primary-500 bg-primary-50'
+                  : audio || folder
+                    ? 'border-green-400 bg-green-50'
+                    : 'border-gray-300 hover:border-gray-400'
               }`}
             >
-              <MicrophoneIcon className="w-10 h-10 mb-2 text-gray-500" />
-              <div className="text-sm font-medium text-gray-800">{audio ? audio.name : 'Aufnahme auswählen oder hierher ziehen'}</div>
+              {folder ? <FolderIcon className="w-10 h-10 mb-2 text-gray-500" /> : <MicrophoneIcon className="w-10 h-10 mb-2 text-gray-500" />}
+              <div className="text-sm font-medium text-gray-800">
+                {audio ? audio.name : folder ? `Sitzungsordner „${folder.name}“` : 'Aufnahme auswählen oder hierher ziehen'}
+              </div>
               {upload ? (
                 <UploadStatus upload={upload} onCancel={() => cancelUpload.current?.abort()} />
               ) : (
-                <div className="text-xs text-gray-500 mt-1">
-                  {audio ? `${(audio.size / 1e6).toFixed(1)} MB` : 'MP3, WAV, M4A, WebM, OGG (max. 2 GB) – erforderlich'}
-                </div>
+                <>
+                  <div className="text-xs text-gray-500 mt-1">
+                    {audio
+                      ? `${(audio.size / 1e6).toFixed(1)} MB`
+                      : folder
+                        ? `${folderMinutes} von ${folder.blocks.reduce((n, b) => n + b.minutes.length, 0)} Minuten gewählt`
+                        : 'MP3, WAV, M4A, WebM, OGG, WMA (max. 2 GB) – erforderlich'}
+                  </div>
+                  <div className="text-xs text-gray-500 mt-2">
+                    oder einen Sitzungsordner der Aufnahmesoftware{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!uploading) folderInput.current?.click();
+                      }}
+                      className="ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-100"
+                    >
+                      <FolderIcon /> Ordner wählen
+                    </button>
+                  </div>
+                </>
               )}
               <input
                 ref={audioInput}
                 type="file"
-                accept="audio/*,.mp3,.wav,.m4a,.webm,.ogg,.opus"
+                accept="audio/*,.mp3,.wav,.m4a,.webm,.ogg,.opus,.wma"
                 className="hidden"
-                onChange={(e) => setAudio(e.target.files?.[0] ?? null)}
+                onChange={(e) => chooseAudio(e.target.files?.[0] ?? null)}
+              />
+              <input
+                ref={folderInput}
+                type="file"
+                {...DIRECTORY_PICKER}
+                multiple
+                aria-label="Sitzungsordner"
+                className="hidden"
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => {
+                  const files = e.target.files;
+                  if (files?.length) chooseFolder(pickedFolder(files));
+                  e.target.value = '';
+                }}
               />
             </div>
           )}
@@ -318,6 +437,41 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
             <input ref={pdfInput} type="file" accept=".pdf,application/pdf" className="hidden" onChange={(e) => setInvitation(e.target.files?.[0] ?? null)} />
           </div>
         </div>
+        {source === 'upload' && folder && (
+          <div className="mt-4 border border-gray-200 rounded-lg p-4 space-y-3" role="group" aria-label="Sitzungsordner">
+            <label className="block text-xs text-gray-600">
+              Titel
+              <input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={folder.name}
+                className="mt-1 w-full px-2 py-1.5 text-sm border border-gray-300 rounded"
+              />
+            </label>
+            <fieldset>
+              <legend className="text-xs text-gray-600 mb-1">Abschnitte ohne Lücke – nur die gewählten werden hochgeladen</legend>
+              <ul className="space-y-1">
+                {folder.blocks.map((b) => (
+                  <li key={b.key}>
+                    <label className="inline-flex items-center gap-2 text-sm text-gray-800 tabular-nums">
+                      <input type="checkbox" checked={chosen.has(b.key)} disabled={uploading} onChange={() => toggleBlock(b.key)} />
+                      {blockLabel(b)}
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </fieldset>
+            {folder.blocks.some((b) => b.minutes.length === 1) && (
+              <p className="text-xs text-gray-500">Einzelne Minuten sind meist Probeaufnahmen und deshalb nicht gewählt.</p>
+            )}
+            {folder.channels > 1 && (
+              <p className="text-xs text-gray-600">
+                Die Aufnahme hat {folder.channels} Kanäle; sie werden zu einer Spur zusammengemischt.
+              </p>
+            )}
+            {folderMinutes === 0 && <p className="text-xs text-amber-800">Bitte mindestens einen Abschnitt wählen.</p>}
+          </div>
+        )}
         {noGroup && (
           <p className="mt-4 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
             Sie sind noch keiner Gruppe zugeordnet und können deshalb keine Sitzungen anlegen. Bitte wenden Sie sich an
@@ -382,10 +536,12 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
         </div>
         {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
         <div className="mt-4 flex justify-end gap-2">
-          {(audio || invitation) && !uploading && (
+          {(audio || folder || invitation) && !uploading && (
             <button
               onClick={() => {
                 setAudio(null);
+                if (folder) setTitle('');
+                setFolder(null);
                 setInvitation(null);
               }}
               className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg"
@@ -396,7 +552,7 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
           {source === 'upload' ? (
             <button
               onClick={start}
-              disabled={!audio || uploading || backendAvailable === false || !chosenGroup}
+              disabled={!hasUpload || uploading || backendAvailable === false || !chosenGroup}
               className="inline-flex items-center gap-1.5 px-5 py-2 text-sm rounded-lg bg-primary-600 text-white hover:bg-primary-700 disabled:bg-gray-200 disabled:text-gray-400"
             >
               {uploading ? (
@@ -482,6 +638,7 @@ export default function StartPage({ backendAvailable, onOpen, settings: groupSet
                           ? ` · ${(s.audio_bytes / 1e6).toFixed(1)} MB gesichert`
                           : ` · ${formatDuration(s.duration_seconds)}`}
                         {s.invitation_filename ? ' · mit Einladung' : ''}
+                        <FolderNote session={s} />
                       </div>
                     </button>
                     {multiGroup &&

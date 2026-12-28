@@ -2,11 +2,13 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProtocolType, SettingsView } from '../types';
 import { authStore } from '../lib/auth';
+import { FolderImportNote } from './ProcessingView';
 import StartPage from './StartPage';
 
 const { UploadCancelled } = vi.hoisted(() => ({ UploadCancelled: class extends Error {} }));
 
 const createSession = vi.fn(async (..._args: unknown[]) => ({ id: 'new' }));
+const createSessionFromFolder = vi.fn(async (..._args: unknown[]) => ({ id: 'ordner' }));
 const moveSession = vi.fn(async (..._args: unknown[]) => ({}));
 const bau = { id: 'g-bau', name: 'Bauamt', retention_days: 7 };
 const jugend = { id: 'g-jugend', name: 'Jugendamt', retention_days: 30 };
@@ -15,6 +17,7 @@ vi.mock('../api', () => ({
   listSessions: async () => ({ ...listed, retention_days: 7 }),
   deleteSession: vi.fn(),
   createSession: (...args: unknown[]) => createSession(...args),
+  createSessionFromFolder: (...args: unknown[]) => createSessionFromFolder(...args),
   createRecording: vi.fn(),
   moveSession: (...args: unknown[]) => moveSession(...args),
   UploadCancelled,
@@ -286,5 +289,189 @@ describe('StartPage (requirement 30)', () => {
     await act(async () => fail(new Error('Upload abgebrochen – Verbindung unterbrochen. Bitte erneut versuchen.')));
     expect(screen.getByText(/Verbindung unterbrochen/)).toBeTruthy();
     expect(screen.getByText('sitzung.mp3')).toBeTruthy();
+  });
+});
+
+// ----- requirement 46: session folder of the recording software -----
+
+describe('StartPage with a session folder (requirement 46)', () => {
+  beforeEach(() => {
+    createSession.mockClear();
+    createSessionFromFolder.mockClear();
+    localStorage.clear();
+    listed = { sessions: [], groups: [bau] };
+    authStore.reset();
+  });
+
+  const ROOT = 'Ausschuss 20261214';
+  /** a minute file as the recording software names it, with its path in the folder */
+  const minute = (hhmm: string, channel = 'C001') => {
+    const path = `${ROOT}/2026_12_14/${hhmm.slice(0, 2)}/${channel}/0815_01_0815_2026_12_14_${hhmm}_d.wma`;
+    const file = new File(['x'.repeat(10)], path.split('/').pop()!, { type: 'audio/x-ms-wma' });
+    Object.defineProperty(file, 'webkitRelativePath', { value: path });
+    return file;
+  };
+  const other = (name: string) => {
+    const file = new File(['x'], name);
+    Object.defineProperty(file, 'webkitRelativePath', { value: `${ROOT}/${name}` });
+    return file;
+  };
+  // a test minute at 17:26, then 18:00–18:02 on two channels, plus files that are not sent
+  const folderFiles = () => [
+    minute('1726'),
+    minute('1800'),
+    minute('1800', 'C002'),
+    minute('1801'),
+    minute('1801', 'C002'),
+    minute('1802'),
+    other('Meeting.dat'),
+    other('0815_2026_12_14_1800_d.lev'),
+  ];
+  const pick = (files: File[]) => fireEvent.change(screen.getByLabelText('Sitzungsordner', { selector: 'input' }), { target: { files } });
+  const blockBox = (label: RegExp) => screen.getByRole('checkbox', { name: label }) as HTMLInputElement;
+  const uploadButton = () => screen.getByRole('button', { name: /Hochladen und transkribieren/ }) as HTMLButtonElement;
+
+  it('shows the blocks: a single minute is left out, the title is the folder name', async () => {
+    await setup();
+    pick(folderFiles());
+    expect(screen.getByText(`Sitzungsordner „${ROOT}“`)).toBeTruthy();
+    expect(blockBox(/14\.12\.2026 17:26, 1 Min/).checked).toBe(false);
+    expect(blockBox(/14\.12\.2026 18:00–18:03, 3 Min/).checked).toBe(true);
+    expect(screen.getByText('3 von 4 Minuten gewählt')).toBeTruthy();
+    expect(screen.getByText(/2 Kanäle; sie werden zu einer Spur zusammengemischt/)).toBeTruthy();
+    expect((screen.getByLabelText('Titel') as HTMLInputElement).value).toBe(ROOT);
+  });
+
+  it('uploads only the minute files of the chosen blocks, in time order', async () => {
+    const onOpen = await setup();
+    pick(folderFiles());
+    fireEvent.change(screen.getByLabelText('Titel'), { target: { value: 'Ausschusssitzung' } });
+    await act(async () => {
+      fireEvent.click(uploadButton());
+    });
+    expect(createSession).not.toHaveBeenCalled();
+    const [name, files, invitation, options, upload] = createSessionFromFolder.mock.calls[0]!;
+    expect(name).toBe(ROOT);
+    expect((files as { path: string }[]).map((f) => f.path.split('_').slice(-2).join('_'))).toEqual([
+      '1800_d.wma',
+      '1800_d.wma',
+      '1801_d.wma',
+      '1801_d.wma',
+      '1802_d.wma',
+    ]);
+    expect((files as { path: string }[])[1]!.path).toContain('/C002/');
+    expect(invitation).toBeNull();
+    expect(options).toMatchObject({ title: 'Ausschusssitzung', groupId: 'g-bau' });
+    expect(upload).toMatchObject({ signal: expect.any(AbortSignal) });
+    expect(onOpen).toHaveBeenCalledWith('ordner');
+  });
+
+  it('a block can be added or left out; without any block nothing is uploaded', async () => {
+    await setup();
+    pick(folderFiles());
+    fireEvent.click(blockBox(/17:26/));
+    expect(screen.getByText('4 von 4 Minuten gewählt')).toBeTruthy();
+    fireEvent.click(blockBox(/17:26/));
+    fireEvent.click(blockBox(/18:00/));
+    expect(uploadButton().disabled).toBe(true);
+    expect(screen.getByText('Bitte mindestens einen Abschnitt wählen.')).toBeTruthy();
+  });
+
+  it('a dropped folder is read with all its subfolders', async () => {
+    await setup();
+    const fileEntry = (f: File) => ({
+      isFile: true,
+      isDirectory: false,
+      name: f.name,
+      fullPath: `/${(f as File & { webkitRelativePath: string }).webkitRelativePath}`,
+      file: (ok: (f: File) => void) => ok(f),
+    });
+    const files = folderFiles();
+    let read = false;
+    const dir = {
+      isFile: false,
+      isDirectory: true,
+      name: ROOT,
+      fullPath: `/${ROOT}`,
+      createReader: () => ({
+        readEntries: (ok: (e: unknown[]) => void) => {
+          ok(read ? [] : files.map(fileEntry));
+          read = true;
+        },
+      }),
+    };
+    const zone = screen.getByText('Aufnahme auswählen oder hierher ziehen');
+    await act(async () => {
+      fireEvent.drop(zone, { dataTransfer: { files: [], items: [{ webkitGetAsEntry: () => dir }] } });
+    });
+    expect(screen.getByText(`Sitzungsordner „${ROOT}“`)).toBeTruthy();
+    expect(blockBox(/18:00–18:03, 3 Min/).checked).toBe(true);
+  });
+
+  it('a folder without minute files is refused', async () => {
+    await setup();
+    pick([other('Meeting.dat'), other('notizen.txt')]);
+    expect(screen.getByText(/keine Minuten-Dateien der Aufnahmesoftware/)).toBeTruthy();
+    expect(uploadButton().disabled).toBe(true);
+  });
+
+  it('a single file replaces the folder and its title', async () => {
+    await setup();
+    pick(folderFiles());
+    const audio = new File(['x'], 'sitzung.wma', { type: 'audio/x-ms-wma' });
+    fireEvent.change(document.querySelector('input[accept*="audio"]')!, { target: { files: [audio] } });
+    expect(screen.queryByRole('group', { name: 'Sitzungsordner' })).toBeNull();
+    await act(async () => {
+      fireEvent.click(uploadButton());
+    });
+    expect(createSession.mock.calls[0]?.[2]).toMatchObject({ title: '' });
+  });
+
+  it('the list names sessions from a folder and the minutes replaced by silence', async () => {
+    listed = {
+      sessions: [
+        {
+          id: 'a',
+          title: 'Sitzung a',
+          created_at: 1_796_000_000,
+          updated_at: 1_796_000_000,
+          duration_seconds: 180,
+          audio_bytes: 1,
+          invitation_filename: null,
+          transcription: { status: 'completed' },
+          active_jobs: [],
+          top_count: 0,
+          sentence_count: 3,
+          lock: null,
+          group_id: 'g-bau',
+          folder_import: {
+            folder: ROOT,
+            minutes: 3,
+            blocks: [{ start: '2026-12-14T18:00', minutes: 3 }],
+            channels: 1,
+            silent_minutes: ['2026-12-14T18:01'],
+          },
+        },
+      ],
+      groups: [bau],
+    };
+    await setup();
+    expect(screen.getByText(/aus Sitzungsordner/)).toBeTruthy();
+    expect(screen.getByText(/1 Min\. unlesbar/).getAttribute('title')).toContain('14.12. 18:01');
+  });
+
+  it('the processing view says where the audio came from and which minutes are silent', () => {
+    const s = {
+      folder_import: {
+        folder: ROOT,
+        minutes: 177,
+        blocks: [{ start: '2026-12-14T18:00', minutes: 177 }],
+        channels: 2,
+        silent_minutes: ['2026-12-14T18:41', '2026-12-14T18:42'],
+      },
+    };
+    render(<FolderImportNote session={s as never} />);
+    expect(screen.getByText(/177 Minuten in 1 Abschnitt, 2 Kanäle zusammengemischt/)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toMatch(/2 Minuten waren nicht lesbar .* 14\.12\. 18:41, 14\.12\. 18:42/);
   });
 });

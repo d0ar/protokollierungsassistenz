@@ -63,6 +63,8 @@ from settings_store import STANDARD_TYPE_ID, ProtocolTypes, SettingsError, Setti
 from speakers import ProfileNotFound, ProfileStore
 from summaries import SummaryStore, prompt_hash
 from storage import data_dir
+from session_folder import FolderError, group_minutes, minute_start
+from session_folder import assemble as assemble_folder
 from backup import daily_backup
 from db import JsonNotMigrated, backups_dir, database
 from summarize import stream_summary, top_label
@@ -642,9 +644,9 @@ def _session_view(meta: dict[str, Any]) -> dict[str, Any]:
 
 def _validate_audio(upload: UploadFile) -> None:
     allowed_types = ["audio/mpeg", "audio/wav", "audio/x-wav", "audio/mp4", "audio/x-m4a", "audio/mp3",
-                     "audio/webm", "audio/ogg", "audio/opus"]
+                     "audio/webm", "audio/ogg", "audio/opus", "audio/x-ms-wma"]
     if upload.content_type not in allowed_types and not (upload.filename or "").lower().endswith(AUDIO_EXTENSIONS):
-        raise HTTPException(status_code=400, detail="Ungültiger Dateityp. Erlaubt: MP3, WAV, M4A, WebM, OGG, Opus")
+        raise HTTPException(status_code=400, detail="Ungültiger Dateityp. Erlaubt: MP3, WAV, M4A, WebM, OGG, Opus, WMA")
 
 
 def _session_options(group_id: str, protocol_type_id: Optional[str], single_speaker: bool,
@@ -692,8 +694,16 @@ def _create_session(audio: UploadFile, invitation: Optional[UploadFile], options
     _validate_audio(audio)
     if invitation is not None:
         _validate_pdf(invitation)
+    try:
+        meta = _store().create(audio.file, audio.filename or "aufnahme.mp3", options, title=title, group_id=group_id)
+    except RecordingError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return _start_new_session(meta, invitation)
+
+
+def _start_new_session(meta: dict[str, Any], invitation: Optional[UploadFile]) -> dict[str, Any]:
+    """Invitation, transcription and agenda extraction of a session that was just created."""
     store = _store()
-    meta = store.create(audio.file, audio.filename or "aufnahme.mp3", options, title=title, group_id=group_id)
     if invitation is not None:
         meta = store.save_invitation(meta["id"], invitation.file, invitation.filename or "einladung.pdf")
     meta = _start_transcription(meta)
@@ -985,6 +995,53 @@ def create_session(
     meta = _create_session(audio, invitation, options, title=(title or "").strip() or None, group_id=group)
     audit(http, "session_created", session=meta["id"], title=meta.get("title") or meta.get("audio_filename"),
           group=group)
+    return _session_view(meta)
+
+
+@app.post("/api/sessions/folder")
+def create_session_from_folder(
+    http: Request,
+    minutes: List[UploadFile] = File(...),
+    folder_name: str = Form(...),
+    invitation: Optional[UploadFile] = File(None),
+    title: Optional[str] = Form(None),
+    protocol_type_id: Optional[str] = Form(None),
+    single_speaker: bool = Form(False),
+    speaker_name: Optional[str] = Form(None),
+    group_id: Optional[str] = Form(None),
+):
+    """A session folder of the recording software: WMA minutes joined into one MP3 (requirement 46)."""
+    group = _target_group(http, group_id)
+    _require_models()
+    if invitation is not None:
+        _validate_pdf(invitation)
+    options = _session_options(group, protocol_type_id, single_speaker, speaker_name, invitation is not None)
+    folder = (folder_name or "").strip()[:200] or "Sitzungsordner"
+    work = Path(tempfile.mkdtemp(prefix="ordner-"))
+    try:
+        files = []
+        for i, upload in enumerate(minutes):
+            start = minute_start(upload.filename or "")
+            if start is None:
+                raise HTTPException(status_code=400, detail=f"Keine Minuten-Datei der Aufnahmesoftware: {upload.filename}")
+            path = work / f"{i:04d}.wma"
+            with open(path, "wb") as f:
+                shutil.copyfileobj(upload.file, f, length=1024 * 1024)
+            files.append((start, path))
+        target = work / "audio.mp3"
+        try:
+            report = assemble_folder(group_minutes(files), target, folder)
+        except FolderError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        with open(target, "rb") as f:
+            meta = _store().create(f, f"{folder}.mp3", options, title=(title or "").strip() or folder, group_id=group)
+        meta = _store().update(meta["id"], folder_import=report)
+        meta = _start_new_session(meta, invitation)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    audit(http, "session_created", session=meta["id"], title=meta.get("title"), group=group,
+          folder=folder, minutes=report["minutes"], blocks=len(report["blocks"]),
+          silent_minutes=len(report["silent_minutes"]))
     return _session_view(meta)
 
 
