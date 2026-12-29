@@ -66,10 +66,17 @@ REGISTRY="${REGISTRY%/}"
 
 command -v docker >/dev/null || fail "docker nicht gefunden"
 
+# One value from .env. The file is written for docker compose and may hold values with spaces
+# that bash cannot source (e.g. PASSWORD_EXTRA_WORDS), so only the keys needed here are read.
+env_value() {
+  { [ -f .env ] && sed -n "s/^$1=//p" .env | tail -1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; } || true
+}
+
 # image names of this installation (as setup.sh / docker compose use them)
-[ -f .env ] && { set -a; . ./.env; set +a; }
-LOCAL_BACKEND="${BACKEND_GPU_IMAGE:-protokollierungsassistenz/backend:gpu}"
-LOCAL_FRONTEND="${FRONTEND_IMAGE:-protokollierungsassistenz/frontend:local}"
+LOCAL_BACKEND="${BACKEND_GPU_IMAGE:-$(env_value BACKEND_GPU_IMAGE)}"
+LOCAL_BACKEND="${LOCAL_BACKEND:-protokollierungsassistenz/backend:gpu}"
+LOCAL_FRONTEND="${FRONTEND_IMAGE:-$(env_value FRONTEND_IMAGE)}"
+LOCAL_FRONTEND="${LOCAL_FRONTEND:-protokollierungsassistenz/frontend:local}"
 
 # ----- version -----
 COMMIT="unbekannt (kein Git-Checkout)"
@@ -92,6 +99,7 @@ info "Version $VERSION (Commit $COMMIT) → $REGISTRY"
 # ----- build (optional) -----
 if $BUILD; then
   SECRETS_FILE="${SECRETS_FILE:-$HOME/.config/protokollierungsassistenz/secrets.env}"
+  HF_TOKEN="${HF_TOKEN:-$(env_value HF_TOKEN)}"
   if [ -z "${HF_TOKEN:-}" ] && [ -f "$SECRETS_FILE" ]; then
     set -a; . "$SECRETS_FILE"; set +a
   fi
